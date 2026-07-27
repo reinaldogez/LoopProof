@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Biblioteca da segunda passada de revisao, carregada com source pelo gate de build.
+#
+# Nada aqui roda ao ser carregado: sao apenas definicoes de funcao. Espelha a forma de
+# lib-tasks.sh (leak_scan_staged) — uma verificacao sobre o indice que, se falhar, deixa
+# o chamador manter a tarefa viva. A diferenca e que esta verificacao chama um modelo.
+#
+# Contrato com o gate:
+#   review_gate <repo_root> — retorna 0 se limpo (ou indisponivel por infra), nao-zero
+#   se houver finding. Escreve os findings em .review-pending ao lado dos outros
+#   marcadores; remove .review-pending quando limpa. O gate decide o que fazer com o
+#   nao-zero (mesma mecanica do leak: tarefa volta para em-andamento, conta tentativa).
+#
+# Classificacao infra-vs-codigo: se a invocacao do modelo falhar por rede/rate-limit/
+# binario ausente, isso NAO e o agente falhando — a funcao devolve 0 (libera o turno) e
+# registra o motivo, para nao travar o loop por indisponibilidade. So um finding real
+# devolve nao-zero. Simetrico ao exit 1 de infra do build-gate.
+
+# review_pending_path <here> — caminho do marcador efemero, irmao de .build-pending.
+review_pending_path() {
+  printf '%s/.review-pending\n' "$1"
+}
+
+# _review_invoke <diff_file> <task_block_file> — chama o task-reviewer headless em modo
+# auto e imprime o relatorio na saida padrao. Retorna:
+#   0  reviewer respondeu (relatorio no stdout — pode ou nao ter finding)
+#   3  reviewer indisponivel por infra (rede/binario) — NAO e veredito
+# O prompt fixa modo auto (sem linha de supressao) e passa diff + bloco da tarefa.
+_review_invoke() {
+  local diff_file="$1" block_file="$2" out st
+  command -v claude >/dev/null 2>&1 || return 3
+
+  # O corpo do prompt: instrucoes de modo + os dois insumos. O agente task-reviewer
+  # carrega seus proprios eixos/precedentes/exclusoes; aqui so entregamos os dados e
+  # fixamos o modo de saida.
+  local prompt
+  prompt="$(cat <<'EOF'
+Modo: auto. Emita o relatorio SEM a linha de supressao (o leitor e o proximo turno do
+agente, nao um humano). Revise o diff preparado abaixo contra o bloco da tarefa.
+Reporte apenas findings com confianca >= 0.8. Se nao houver, diga isso em uma linha.
+
+=== BLOCO DA TAREFA ===
+EOF
+)"
+  prompt+=$'\n'"$(cat "$block_file" 2>/dev/null)"
+  prompt+=$'\n\n=== DIFF PREPARADO ===\n'
+  prompt+="$(cat "$diff_file" 2>/dev/null)"
+
+  # --agent seleciona o subagente; --print roda headless. Falha de processo (rede,
+  # rate-limit) cai no ramo de infra.
+  #
+  # RALPH_IN_REVIEW marca a reentrancia: a invocacao aninhada carrega o mesmo hook de Stop
+  # do projeto e reentraria no gate ao terminar, gerando outra revisao sem fundo. O gate
+  # le essa variavel no primeiro guarda e sai.
+  #
+  # O limite de tempo existe porque o gate inteiro tem teto de execucao e a revisao e o
+  # unico passo sem limite proprio: sem ele, uma revisao presa consome o teto e derruba o
+  # gate antes do commit, em vez de degradar. Estourar o limite devolve status diferente de
+  # zero, que ja cai no ramo de infra abaixo e libera o turno sem veredito.
+  if command -v timeout >/dev/null 2>&1; then
+    out="$(printf '%s' "$prompt" \
+      | RALPH_IN_REVIEW=1 timeout 300 claude --print --agent task-reviewer 2>/dev/null)"
+  else
+    out="$(printf '%s' "$prompt" \
+      | RALPH_IN_REVIEW=1 claude --print --agent task-reviewer 2>/dev/null)"
+  fi
+  st=$?
+  if [ "$st" -ne 0 ]; then
+    return 3
+  fi
+  printf '%s' "$out"
+  return 0
+}
+
+# _review_has_finding <report> — heuristica de veredito sobre o texto do relatorio.
+# O reviewer emite cabecalhos "# Finding <n>:" so quando ha finding >= 0.8; a ausencia
+# deles e o sinal de limpo. Deliberadamente simples e textual — nenhuma analise do
+# conteudo, que e trabalho do humano na leitura.
+_review_has_finding() {
+  printf '%s' "$1" | grep -qE '^# Finding [0-9]+:'
+}
+
+# review_gate <repo_root> <here> — orquestra a segunda passada sobre o indice atual.
+#   here = diretorio dos marcadores (mesmo de .build-pending/.turn-task).
+# Retorna 0 = liberado (limpo, ou infra), nao-zero = finding presente.
+review_gate() {
+  local repo_root="$1" here="$2"
+  local pending; pending="$(review_pending_path "$here")"
+
+  # Sempre reescreve do zero: o marcador reflete a ULTIMA rodada, nunca acumula finding
+  # velho de uma tarefa ja resolvida por fora. Mesmo principio do .build-pending, que o
+  # gate remove por inteiro ao ficar verde.
+  rm -f "$pending"
+
+  # O diff a revisar e o que esta preparado agora (pre-commit, dentro do gate).
+  local diff_file block_file report st turn_task
+  diff_file="$(mktemp)"; block_file="$(mktemp)"
+  git -C "$repo_root" diff --cached > "$diff_file" 2>/dev/null
+
+  # Bloco da tarefa do turno, para o eixo de escopo. Sem fila, segue com bloco vazio —
+  # o reviewer ainda avalia os demais eixos e declara a lacuna.
+  turn_task="$(cat "$here/.turn-task" 2>/dev/null || true)"
+  if [ -n "$turn_task" ]; then
+    local queue range start end
+    queue="$(tasks_file 2>/dev/null || true)"
+    if [ -n "$queue" ]; then
+      range="$(task_block_range "$queue" "$turn_task")"
+      if [ -n "$range" ]; then
+        start="${range% *}"; end="${range#* }"
+        sed -n "${start},${end}p" "$queue" > "$block_file" 2>/dev/null
+      fi
+    fi
+  fi
+
+  report="$(_review_invoke "$diff_file" "$block_file")"; st=$?
+  rm -f "$diff_file" "$block_file"
+
+  # Infra: reviewer indisponivel. Nao e veredito — libera o turno, registra e sai limpo.
+  if [ "$st" -eq 3 ]; then
+    echo "review: indisponivel (rede/rate-limit/binario) — liberando o turno sem veredito." >&2
+    return 0
+  fi
+
+  if _review_has_finding "$report"; then
+    {
+      echo "# Pendencias de revisao — transitorio"
+      echo
+      echo "Findings da revisao da tarefa ${turn_task:-atual} que reprovaram o ultimo turno."
+      echo "Corrija-os; a tarefa permanece em-andamento ate a revisao passar. Se algum for"
+      echo "falso positivo, rode a revisao em modo manual sobre este commit para obter a"
+      echo "linha de supressao e cole-a nos precedentes do task-reviewer."
+      echo
+      printf '%s\n' "$report"
+    } > "$pending"
+    echo "review: finding(s) registrados em .review-pending — turno retido." >&2
+    return 1
+  fi
+
+  # Limpo: garante ausencia do marcador e libera.
+  rm -f "$pending"
+  echo "review: sem findings >= 0.8." >&2
+  return 0
+}
