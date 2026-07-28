@@ -1,0 +1,31 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+
+  <!-- Postura de rigor do build, escolhida pelo perfil em vigor. Um perfil trata aviso como
+       erro e o outro nao; a mesma violacao de estilo aparece como build vermelho num e como
+       estilo vermelho no outro, que e exatamente a diferenca que o fixture precisa provar. -->
+  <PropertyGroup Condition="'$(PROVA_TWAE)' == 'true'">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PROVA_TWAE)' != 'true'">
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- Injecao de falha por variavel de ambiente. Editar arquivo a mao nao e reproduzivel e
+       o agente pode desfazer a plantacao ao "consertar"; uma variavel lida em tempo de
+       compilacao e de teste nao tem esse problema. -->
+  <PropertyGroup Condition="'$(PROVA_INJETAR)' == 'build'">
+    <DefineConstants>$(DefineConstants);PROVA_QUEBRA_BUILD</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(PROVA_INJETAR)' == 'estilo'">
+    <DefineConstants>$(DefineConstants);PROVA_QUEBRA_ESTILO</DefineConstants>
+  </PropertyGroup>
+
+</Project>

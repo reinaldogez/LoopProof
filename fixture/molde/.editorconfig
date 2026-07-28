@@ -1,0 +1,14 @@
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 4
+end_of_line = lf
+insert_final_newline = true
+
+# Severidade de aviso, e nao erro: sob o perfil que nao trata aviso como erro, o build fica
+# verde com a violacao presente e quem reprova e a etapa de estilo. Essa e a unica montagem
+# em que os dois passos do portao sao distinguiveis um do outro.
+csharp_style_var_for_built_in_types = true:warning
+csharp_style_var_when_type_is_apparent = true:warning
+dotnet_diagnostic.IDE0007.severity = warning

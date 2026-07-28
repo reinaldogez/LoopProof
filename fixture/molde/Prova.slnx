@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/Prova.Nucleo/Prova.Nucleo.csproj" />
+  <Project Path="src/Prova.Api/Prova.Api.csproj" />
+  <Project Path="tests/Prova.Tests.Unit/Prova.Tests.Unit.csproj" />
+  <Project Path="tests/Prova.Tests.Api/Prova.Tests.Api.csproj" />
+  <Project Path="tests/Prova.Nucleo.Tests/Prova.Nucleo.Tests.csproj" />
+</Solution>
