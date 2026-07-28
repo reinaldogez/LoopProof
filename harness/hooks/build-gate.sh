@@ -71,6 +71,14 @@ fi
 # Agora a segunda parada REVERIFICA. O que impede o laco dentro do turno e um teto proprio
 # de reentradas, alem do teto de tentativas que ja bloqueia a tarefa. Ao estourar, o turno e
 # liberado alto, sem commit — que e o pior caso antigo, agora como excecao e nao como regra.
+#
+# A reverificacao declara o estado dos dois marcadores. Se um deles nao sobreviver ate aqui, a
+# reverificacao roda cega: sem `.build-pending` o escopo afetado fica desconhecido e a selecao
+# de suite deixa de valer, e sem `.turn-task` o fechamento e o commit por tarefa sao pulados
+# por inteiro. Os dois casos terminam em turno liberado sem commit, e nada mais no fluxo diz
+# qual dos dois aconteceu.
+marcador_estado() { [ -f "$1" ] && printf 'presente' || printf 'ausente'; }
+
 if [ "$stop_hook_active" = "true" ]; then
   reentradas=0
   [ -f "$reentry_file" ] && reentradas="$(cat "$reentry_file" 2>/dev/null || echo 0)"
@@ -83,6 +91,7 @@ if [ "$stop_hook_active" = "true" ]; then
     exit 0
   fi
   echo "build-gate: segunda parada do turno — reverificando o portao (${reentradas})." >&2
+  echo "build-gate: marcadores na reverificacao — .build-pending: $(marcador_estado "$flag"), .turn-task: $(marcador_estado "$turn_task_file")." >&2
 fi
 
 # Nenhum dos dois marcadores → o turno nao tocou codigo nem fila. Custo zero. O registro da

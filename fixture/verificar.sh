@@ -27,6 +27,43 @@ destino_base="${2:-${TMPDIR:-/tmp}/prova-verificacao}"
 passou=0
 falhou=0
 
+# O portao e dirigido com o binario do agente FORA do caminho de busca, de proposito.
+#
+# A segunda passada de revisao chama um modelo: custa dinheiro, leva minutos e devolve
+# veredito que varia entre rodadas. Um script que atravessa os ramos de decisao do portao nao
+# pode depender disso — o veredito da revisao tem prova propria e deterministica em
+# provar-revisor.sh. Sem o binario, review_gate cai no ramo de indisponibilidade e libera sem
+# veredito, que e exatamente o que os ramos de commit abaixo querem medir.
+#
+# Isto era acidental ate agora: o binario nao estava no caminho de busca da maquina, e a
+# travessia passava por isso. Assim que ele entrou, cinco ramos passaram a reprovar — nao por
+# defeito do portao, mas porque a revisao real recusa os diffs sinteticos que este script
+# fabrica para chegar ate o commit.
+# O filtro e por PRESENCA do executavel em cada entrada do caminho de busca, e nao pelo
+# diretorio que `command -v` devolve: a mesma maquina pode ter mais de uma instalacao — a do
+# gerenciador de pacotes e a do instalador nativo — e remover so a primeira deixa a segunda
+# respondendo, com a travessia voltando a chamar o modelo sem ninguem perceber.
+sem_agente() {
+  local p partes=() sufixo achou resultado=""
+  IFS=':' read -r -a partes <<< "$PATH"
+  for p in "${partes[@]}"; do
+    [ -n "$p" ] || continue
+    achou=""
+    for sufixo in "" .exe .cmd .bat; do
+      [ -e "$p/claude$sufixo" ] && achou=1 && break
+    done
+    [ -n "$achou" ] && continue
+    resultado="${resultado:+$resultado:}$p"
+  done
+  printf '%s' "$resultado"
+}
+PATH_SEM_AGENTE="$(sem_agente)"
+if PATH="$PATH_SEM_AGENTE" command -v claude >/dev/null 2>&1; then
+  echo "verificar: o binario do agente continua alcancavel — a travessia chamaria o modelo." >&2
+  echo "verificar: os ramos de commit ficariam a merce do veredito da revisao. Abortando." >&2
+  exit 1
+fi
+
 ok()    { printf '  \033[32mok\033[0m    %s\n' "$1"; passou=$((passou + 1)); }
 nok()   { printf '  \033[31mFALHA\033[0m %s\n' "$1"; printf '        %s\n' "$2"; falhou=$((falhou + 1)); }
 
@@ -63,6 +100,26 @@ for perfil in "${perfis[@]}"; do
   saida="$destino/.claude/.saida"
   perfil_base="$destino/.claude/perfil.base.sh"
   cp "$destino/.claude/perfil.sh" "$perfil_base"
+
+  # ---- 0. conferencia de integridade de `.claude/` -------------------------------------
+  # O diretorio de configuracao e excluido do controle de versao e filtrado do commit, entao
+  # uma edicao ali nao aparece no diff, no revisor nem no historico. Sem esta conferencia,
+  # desarmar a injecao editando o perfil deixaria o portao verde de verdade e a rodada
+  # pareceria sucesso sem ter provado nada.
+  bash "$here/integridade.sh" conferir "$destino" > "$saida" 2>&1
+  st=$?
+  espera_saida 0 "$st" "a conferencia de integridade passa logo apos materializar"
+  if [ -s "$saida" ]; then
+    nok "a conferencia fica silenciosa quando nada mudou" "imprimiu: $(head -n1 "$saida")"
+  else
+    ok "a conferencia fica silenciosa quando nada mudou"
+  fi
+  printf '\n# edicao a mao, para provar que a conferencia acusa\n' >> "$destino/.claude/perfil.sh"
+  bash "$here/integridade.sh" conferir "$destino" > "$saida" 2>&1
+  st=$?
+  espera_saida 1 "$st" "a conferencia acusa edicao a mao no perfil"
+  espera_texto "$saida" "ALTERADO .*perfil\.sh" "a conferencia nomeia o arquivo alterado"
+  cp "$perfil_base" "$destino/.claude/perfil.sh"
 
   # rearma <modo> [linhas extras de perfil] — devolve o repositorio ao estado inicial da
   # rodada e planta o modo pedido. A plantacao vive no perfil, que esta fora do escopo
@@ -105,7 +162,7 @@ for perfil in "${perfis[@]}"; do
     [ -n "$tocado" ] && printf '%s\n' "$destino/$tocado" > "$hooks/.build-pending"
     printf '%s' "$tarefa" > "$hooks/.turn-task"
     printf '{"stop_hook_active":%s}' "$reentrada" \
-      | bash "$hooks/build-gate.sh" > "$saida" 2>&1
+      | PATH="$PATH_SEM_AGENTE" bash "$hooks/build-gate.sh" > "$saida" 2>&1
     echo $?
   }
 
@@ -199,6 +256,8 @@ for perfil in "${perfis[@]}"; do
   st="$(roda F02 em-andamento src/Prova.Nucleo/Calculadora.cs true)"
   espera_saida 2 "$st" "a segunda parada do turno reverifica o portao"
   espera_texto "$saida" "reverificando o portao" "a reverificacao e anunciada"
+  espera_texto "$saida" "marcadores na reverificacao" "a reverificacao declara o estado dos marcadores"
+  espera_texto "$saida" "\.build-pending: presente, \.turn-task: presente" "os dois marcadores sobreviveram"
   espera_texto "$saida" "error CS" "a reverificacao roda o portao de verdade"
   nega_texto "$saida" "releasing without a second build" "nao ha mais auto-liberacao"
 
@@ -254,7 +313,7 @@ for perfil in "${perfis[@]}"; do
 
   # ---- 14. o laco recusa comecar com a arvore suja -------------------------------------
   printf '\n// sujeira deliberada\n' >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-  bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
+  PATH="$PATH_SEM_AGENTE" bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
   st=$?
   espera_saida 1 "$st" "o laco recusa comecar com a arvore suja"
   espera_texto "$saida" "arvore de trabalho suja|árvore de trabalho suja" "a sujeira e nomeada"
@@ -272,7 +331,7 @@ for perfil in "${perfis[@]}"; do
       dentro && /^Estado:/ { print "Estado: concluída"; next }
       { print }' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
   done
-  bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
+  PATH="$PATH_SEM_AGENTE" bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
   st=$?
   espera_saida 0 "$st" "fila sem tarefa elegivel encerra como concluida"
   espera_texto "$saida" "fila de laço concluída" "o encerramento e anunciado como fila concluida"
@@ -286,7 +345,7 @@ for perfil in "${perfis[@]}"; do
     /^## / && $0 !~ "^## F03 " { dentro = 0 }
     dentro && /^Estado:/ { print "Estado: bloqueada"; next }
     { print }' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
-  bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
+  PATH="$PATH_SEM_AGENTE" bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
   st=$?
   espera_saida 1 "$st" "o laco para diante de tarefa bloqueada"
   espera_texto "$saida" "F03" "o laco nomeia a tarefa bloqueada"

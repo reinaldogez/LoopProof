@@ -121,5 +121,14 @@ if [ "$injetar" != "nenhum" ]; then
     >> "$destino/.claude/perfil.sh"
 fi
 
+# Registro de integridade, por ultimo, com tudo ja no lugar. Sem ele uma rodada que desarmasse
+# a injecao editando o perfil ficaria verde de verdade e indistinguivel de uma rodada honesta:
+# `.claude/` e excluido do controle de versao e filtrado do commit, entao nem o git nem o
+# revisor a registrariam.
+bash "$here/integridade.sh" registrar "$destino" || {
+  echo "materializar: registro de integridade falhou." >&2
+  exit 1
+}
+
 echo "$destino"
 echo "materializar: perfil $perfil · injecao ${injetar} · cenario de fila: ${cenario}" >&2

@@ -1,4 +1,10 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(git commit)",
+      "Bash(git commit:*)"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {
