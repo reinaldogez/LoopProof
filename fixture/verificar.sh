@@ -260,7 +260,26 @@ for perfil in "${perfis[@]}"; do
   espera_texto "$saida" "arvore de trabalho suja|árvore de trabalho suja" "a sujeira e nomeada"
   git -C "$destino" checkout -q -- . 2>/dev/null || true
 
-  # ---- 15. o laco nomeia a tarefa bloqueada -------------------------------------------
+  # ---- 15. fila sem tarefa elegivel encerra como concluida, nao como erro --------------
+  # F05 e de laco e esta pendente, mas depende de tarefa manual, que nunca conclui. Uma
+  # verificacao que olhasse so fila e estado acharia trabalho, gastaria uma iteracao inteira
+  # para o agente descobrir que nao ha, e encerraria pelo caminho de erro.
+  rearma nenhum
+  for t in F01 F02 F03; do
+    awk -v id="$t" '
+      $0 ~ "^## " id " " { dentro = 1 }
+      /^## / && $0 !~ "^## " id " " { dentro = 0 }
+      dentro && /^Estado:/ { print "Estado: concluída"; next }
+      { print }' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
+  done
+  bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
+  st=$?
+  espera_saida 0 "$st" "fila sem tarefa elegivel encerra como concluida"
+  espera_texto "$saida" "fila de laço concluída" "o encerramento e anunciado como fila concluida"
+  espera_texto "$saida" "F05.*depende de F04" "a tarefa travada por dependencia manual e nomeada"
+  nega_texto "$saida" "não produziu commit" "nao encerra pelo caminho de erro"
+
+  # ---- 16. o laco nomeia a tarefa bloqueada -------------------------------------------
   rearma nenhum
   awk '
     $0 ~ "^## F03 " { dentro = 1 }

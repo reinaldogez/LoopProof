@@ -183,6 +183,19 @@ campos que precisam sem ele.
 
 ## 5. O que ainda falta — em ordem
 
+Duas coisas diferentes aparecem aqui, e confundi-las custa tempo:
+
+- **O repositório de prova** — criado por `fixture/materializar.sh`, descartável, com fila,
+  tarefas rápidas e falha plantada. É onde se testa o **harness**. Etapa 1 acontece nele.
+- **O repositório de destino** (`fcg-catalog`) — onde o harness vai de fato trabalhar. Etapas
+  2 e 3 acontecem nele, e **não são simuláveis**: não são testes, são consultas. O
+  repositório tem o sinalizador de rigor ligado? Os caminhos das suítes são estes? O
+  histórico já vaza? Simular seria inventar a resposta.
+
+Ponha o repositório de prova **fora** de qualquer diretório que tenha um `CLAUDE.md` acima
+dele. O agente lê `CLAUDE.md` de todos os diretórios-pai, e um contrato herdado de outro
+serviço faz a rodada de teste medir outra coisa, em silêncio.
+
 A ordem importa: cada etapa só faz sentido depois da anterior.
 
 ### Etapa 1 — o agente no laço, no fixture (barato, repetível)

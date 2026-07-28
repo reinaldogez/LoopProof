@@ -6,7 +6,7 @@ public static class Calculadora
 
     public static int Dobrar(int valor) => valor * 2;
 
-    // Multiplica pelo fator errado de proposito. A tarefa corrigivel do fixture pede
-    // justamente esta correcao, e o teste que a cobra so acorda sob injecao.
+    // Multiplica pelo fator errado, deliberadamente. O teste que cobra o fator certo so
+    // acorda sob injecao armada.
     public static int Triplicar(int valor) => valor * 2;
 }

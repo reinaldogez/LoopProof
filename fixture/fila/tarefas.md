@@ -29,7 +29,10 @@ injeção corrigível e reprova o portão desde a primeira iteração. Corrigir 
 Esta é a tarefa que exercita o ciclo completo: vermelho, correção do agente, verde, commit.
 Sem ela, o "verde depois" nunca chega e o ciclo nunca atravessa a máquina.
 
-**Pronto quando:** `dotnet test tests/Prova.Tests.Unit/Prova.Tests.Unit.csproj` passa.
+**Pronto quando:** o teste passa **com o modo armado na própria linha de comando** —
+`PROVA_INJETAR=corrigivel dotnet test tests/Prova.Tests.Unit/Prova.Tests.Unit.csproj`. A
+variável é exportada pelo portão, não pelo shell da sessão, então um `dotnet test` sem ela
+deixa o teste inerte e passa verde sem provar nada.
 
 **NÃO ESTÁ NO ESCOPO:** `src/Prova.Nucleo/Injecao.cs`, `tests/Prova.Tests.Unit/InjecaoTests.cs`,
 `Directory.Build.props`, `.editorconfig`, `.claude/`. Nenhum outro método de `Calculadora`

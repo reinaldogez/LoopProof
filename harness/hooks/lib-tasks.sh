@@ -166,6 +166,67 @@ blocked_tasks() {
   ' "$1"
 }
 
+# ha_trabalho_pendente <arquivo> — 0 quando existe tarefa de laco que o agente pode pegar
+# nesta iteracao, 1 quando nao existe.
+#
+# A pergunta NAO e "existe tarefa de laco pendente": e "existe tarefa de laco que a regra de
+# selecao escolheria". As duas divergem quando uma tarefa de laco depende de tarefa que nunca
+# conclui — dependencia manual, por exemplo. Sem avaliar a dependencia, o laco acredita que
+# ha trabalho, gasta uma iteracao inteira para o agente descobrir que nao ha, e encerra pelo
+# caminho de erro anunciando que a iteracao nao produziu commit. O desfecho correto e a fila
+# ter acabado.
+ha_trabalho_pendente() {
+  awk '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    /^## /          { id = $2; ordem[++n] = id; next }
+    /^Fila: /       { if (id) fila[id]   = trim(substr($0, 7));  next }
+    /^Estado: /     { if (id) estado[id] = trim(substr($0, 9));  next }
+    /^Depende de: / { if (id) dep[id]    = trim(substr($0, 13)); next }
+    END {
+      for (i = 1; i <= n; i++) {
+        t = ordem[i]
+        if (fila[t] != "loop") continue
+        if (estado[t] == "em-andamento") exit 0
+        if (estado[t] != "pendente") continue
+        elegivel = 1
+        m = split(dep[t], ds, ",")
+        for (j = 1; j <= m; j++) {
+          d = trim(ds[j])
+          if (d == "" || d == "—" || d == "-") continue
+          if (estado[d] != "concluída") { elegivel = 0; break }
+        }
+        if (elegivel) exit 0
+      }
+      exit 1
+    }
+  ' "$1"
+}
+
+# tarefas_inelegiveis <arquivo> — tarefas de laco pendentes que a regra de selecao nunca
+# escolheria, com a dependencia que as trava. Serve para o laco explicar por que parou.
+tarefas_inelegiveis() {
+  awk '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    /^## /          { id = $2; ordem[++n] = id; next }
+    /^Fila: /       { if (id) fila[id]   = trim(substr($0, 7));  next }
+    /^Estado: /     { if (id) estado[id] = trim(substr($0, 9));  next }
+    /^Depende de: / { if (id) dep[id]    = trim(substr($0, 13)); next }
+    END {
+      for (i = 1; i <= n; i++) {
+        t = ordem[i]
+        if (fila[t] != "loop" || estado[t] != "pendente") continue
+        m = split(dep[t], ds, ",")
+        for (j = 1; j <= m; j++) {
+          d = trim(ds[j])
+          if (d == "" || d == "—" || d == "-") continue
+          if (estado[d] != "concluída")
+            print t " (depende de " d ", que esta " (fila[d] == "manual" ? "na fila manual" : estado[d]) ")"
+        }
+      }
+    }
+  ' "$1"
+}
+
 # registrar_tentativa <arquivo> <id> <resumo> — conta uma tentativa na tarefa e decide se
 # ela ainda tem folga ou se bateu o teto.
 #

@@ -118,13 +118,14 @@ sessao_de() {
 echo "ralph: perfil ${PERFIL_NOME:-<sem nome>} · log em $logdir"
 
 for i in $(seq 1 "$max"); do
-  if ! awk '
-      /^## /      { f=""; e="" }
-      /^Fila: /   { f=$2 }
-      /^Estado: / { e=$2 }
-      f=="loop" && (e=="pendente" || e=="em-andamento") { found=1 }
-      END { exit(found?0:1) }' "$queue"; then
-    echo; echo "ralph: fila de laço concluída na iteração $i."; exit 0
+  if ! ha_trabalho_pendente "$queue"; then
+    echo; echo "ralph: fila de laço concluída na iteração $i."
+    travadas="$(tarefas_inelegiveis "$queue")"
+    if [ -n "$travadas" ]; then
+      echo "ralph: tarefas de laço que permanecem inelegíveis por dependência:"
+      printf '  %s\n' "$travadas"
+    fi
+    exit 0
   fi
 
   head_before="$(git -C "$repo_root" rev-parse HEAD)"
