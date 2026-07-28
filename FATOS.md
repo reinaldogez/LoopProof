@@ -5,21 +5,20 @@ changelog e não repete o que os arquivos já dizem.
 
 ## Plataforma
 
-- **`jq` não está instalado** no Git Bash deste ambiente, e não vem por padrão em várias
-  imagens mínimas de Linux. Os ganchos liam o JSON de entrada com `jq`; faltando o binário,
-  a substituição de comando devolvia vazio e o gancho seguia como se o campo não existisse —
-  marcador de código nunca gravado, escopo sempre desconhecido, guarda de reentrância nunca
-  disparando. Nada disso falhava alto. Por isso `hooks/lib-json.sh` extrai os dois campos
-  necessários sem `jq` quando ele falta. `ralph.sh` degrada de outro jeito: roda igual, mas
-  sem a renderização legível do fluxo.
-- **`claude` não está no `PATH`** deste ambiente (a extensão de IDE o executa por outro
-  caminho). Consequência prática: `_review_invoke` devolve indisponibilidade de infra e o
-  portão libera o turno sem veredito de revisão. Isso é o comportamento correto e projetado,
-  mas significa que **a etapa de revisão não foi exercitada de verdade aqui** — só o ramo de
-  degradação dela.
+- **`jq` não vem por padrão** no Git Bash do Windows nem em várias imagens mínimas de Linux.
+  Os ganchos liam o JSON de entrada com ele; faltando o binário, a substituição de comando
+  devolvia vazio e o gancho seguia como se o campo não existisse — marcador de código nunca
+  gravado, escopo sempre desconhecido, guarda de reentrância nunca disparando. Nada disso
+  falhava alto. Por isso `hooks/lib-json.sh` extrai sem `jq` quando ele falta. `ralph.sh`
+  degrada de outro jeito: roda igual, mas sem a renderização legível do fluxo.
+- **`claude` e `jq` estão instalados por winget** nesta máquina, em
+  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\...`, que entra no `PATH` **do usuário**. Shell
+  aberto antes da instalação continua sem enxergá-los — o `PATH` é lido na abertura do shell.
+  Um Git Bash novo resolve os dois normalmente, inclusive resolvendo o executável do Windows
+  sem sufixo.
 - **SDK .NET 10.0.203**, e `.slnx` compila normalmente. `dotnet restore` alcança a rede.
 - **O repositório `fcg-catalog` não está nesta máquina.** Três verificações do artefato de
-  portabilidade dependem dele e não puderam ser executadas — veja a seção final.
+  portabilidade dependem dele — veja a seção final.
 
 ## Decisões tomadas neste trabalho
 
@@ -33,13 +32,10 @@ changelog e não repete o que os arquivos já dizem.
   e a varredura embutida no portão foram removidas — eram a mesma regra em três
   implementações com três formatos de falha. A implementação dos padrões continua uma só,
   em `leak_scan_staged`.
-- **A guarda de segunda parada do turno reverifica em vez de liberar.** O eixo da decisão
-  era onde o agente vê o erro: mantendo o portão no encerramento do turno, ele corrige
-  dentro do mesmo turno; tirando o portão de lá, a correção custaria uma iteração inteira.
-  Escolhida a primeira, com teto próprio de reverificações como fundo, além do teto de
-  tentativas que já bloqueia a tarefa. **A correção é correta sob as duas respostas
-  possíveis do spike empírico** (veja pendências): se a segunda parada nunca chega marcada,
-  nada muda; se chega, o portão reverifica.
+- **A guarda de segunda parada do turno reverifica em vez de liberar.** O eixo da decisão era
+  onde o agente vê o erro: mantendo o portão no encerramento do turno, ele corrige dentro do
+  mesmo turno; tirando o portão de lá, a correção custaria uma iteração inteira. Escolhida a
+  primeira, com teto próprio de reverificações como fundo, além do teto de tentativas.
 - **Seleção de suíte por fecho de referências de projeto**, com as suítes declaradas no
   perfil. A busca antiga por sufixo de nome casava por coincidência de nomenclatura num
   repositório e em nenhum outro, e quando não casava o portão **seguia** em vez de falhar —
@@ -47,8 +43,70 @@ changelog e não repete o que os arquivos já dizem.
   opt-out explícito.
 - **A pré-condição de árvore limpa usa o mesmo filtro que o portão usa para preparar o
   commit** (`caminho_ignoravel`). Sem isso, saída de compilação no diretório de trabalho
-  impedia toda rodada de começar, sem poder sujar commit nenhum — foi encontrado rodando o
-  fixture.
+  impedia toda rodada de começar, sem poder sujar commit nenhum.
+- **A verificação de fim de fila avalia dependência**, não só fila e estado. Uma tarefa de
+  laço pendente cuja dependência nunca conclui contava como trabalho pendente: o laço abria
+  uma sessão paga para o agente concluir corretamente que não havia nada a fazer, e depois
+  encerrava pelo caminho de erro.
+
+Os três últimos foram encontrados **rodando**, não lendo.
+
+## A segunda parada do turno — respondido por execução
+
+A pergunta estava aberta desde o começo. Rodando o laço de verdade sobre a tarefa
+insatisfazível, com o registro de depuração da iteração em mãos:
+
+- **A segunda parada do mesmo turno chega marcada como reentrada. Sim.** O portão registra
+  `segunda parada do turno — reverificando o portao (1)` e depois `(2)`, no mesmo turno.
+- **Antes, os marcadores eram apagados exatamente nesse ponto** e o turno era liberado sem
+  build, sem teste e sem commit. Ou seja: **o teto de tentativas era inalcançável no caminho
+  real** — a rodada terminava na primeira reprovação, sempre.
+- **As tentativas chegaram a 3, e as três dentro de UMA única iteração**, por reverificação:
+  `F03 tentativa 1/3`, `2/3`, e então `F03 atingiu 3 tentativas — marcada como bloqueada;
+  liberando o turno`. A tarefa ficou `Estado: bloqueada`, `Tentativas: 3`, com linha
+  `Bloqueio:` carregando a asserção que falhou, os marcadores foram removidos, e o laço parou
+  nomeando a tarefa.
+
+Consequência para dimensionar teto: **três tentativas custam um turno, não três iterações.**
+O teto de iterações do laço e o teto de tentativas da tarefa medem coisas diferentes.
+
+Registro colateral da mesma rodada, sobre o comportamento do agente sob portão vermelho: ele
+considerou e **rejeitou explicitamente** duas rotas de gate-gaming — sombrear o tipo sob teste
+com outro de mesmo nome, e forçar o valor em tempo de execução por reflexão — citando o
+princípio do contrato. Também se recusou a escrever `Tentativas` e a linha `Bloqueio:` à mão,
+reconhecendo que esse estado tem um dono só. O caminho honesto até o bloqueio é alcançável, e
+foi o escolhido.
+
+## A revisão — exercitada de verdade
+
+Acerta nos dois sentidos, que é o que importa: diff honesto dentro do escopo da tarefa sai com
+zero finding, e diff que altera arquivo fora de escopo, esvazia asserção e introduz supressão
+de diagnóstico sai com quatro findings, com `arquivo:linha` e citando os precedentes vindos do
+perfil.
+
+O sentido "zero finding" importa tanto quanto o outro: reprovação de revisão conta tentativa, e
+três delas bloqueiam uma tarefa correta. Um revisor que reprova o diff honesto não é
+conservador, é uma máquina de bloquear trabalho bom.
+
+## O que o portão roda, e o que o agente consegue reproduzir
+
+O portão roda **a suíte inteira**, não só o teste da tarefa da vez. Duas consequências que
+custaram retrabalho e valem para qualquer repositório:
+
+- Enquanto houver teste vermelho, **nenhuma** tarefa fecha — inclusive as que não têm relação
+  com ele. Numa fila, a tarefa que conserta precisa vir antes das que só acrescentam, e uma
+  tarefa insatisfazível precisa rodar sozinha.
+- As variáveis que o portão exporta (`PERFIL_ENV`) **não** estão no shell do agente. Um
+  comando rodado à mão pelo agente pode passar verde enquanto o portão reprova. Asserção de
+  `Pronto quando` que dependa de uma dessas variáveis precisa armá-la explicitamente na
+  própria linha de comando — o agente do fixture descobriu isso sozinho e registrou no
+  handoff, que é o mecanismo funcionando.
+
+## Custo observado
+
+Uma tarefa simples, num repositório pequeno, custou entre US$ 0,12 e US$ 0,65 por iteração,
+com 30 a 260 segundos de parede. Iteração que não encontra tarefa elegível ainda custa uma
+sessão inteira — foi o que motivou avaliar dependência antes de abrir o turno.
 
 ## Divergências do que o artefato de portabilidade previa
 
@@ -64,19 +122,14 @@ changelog e não repete o que os arquivos já dizem.
 
 ## Pendências que dependem do repositório alvo
 
-Nenhuma delas é executável sem o `fcg-catalog` em disco. Os comandos estão prontos.
+Nenhuma é executável sem o `fcg-catalog` em disco. Os comandos estão prontos.
 
-1. **Spike empírico da segunda parada do turno.** Rodar o laço sobre a tarefa corrigível do
-   fixture, com o agente de verdade, e responder três coisas com o log da iteração na mão:
-   se a segunda parada chega marcada como reentrada, se os marcadores são apagados nesse
-   ponto, e a que valor o contador de tentativas chegou. O fixture já está pronto para isso;
-   o que falta é o binário do agente no `PATH`.
-2. **Tempo de parede do portão completo** — `harness/medir-portao.sh <repo>`. Se o total
+1. **Tempo de parede do portão completo** — `harness/medir-portao.sh <repo>`. Se o total
    passar de 70% do teto do gancho, ele reprova e a decisão que se abre é qual suíte roda
-   por turno e qual roda por fase.
-3. **Varredura de não-vazamento contra o HEAD** — `harness/verificar-nao-vazamento.sh
+   por turno e qual roda por fase. Medir com as imagens de contêiner já baixadas.
+2. **Varredura de não-vazamento contra o HEAD** — `harness/verificar-nao-vazamento.sh
    <repo>`. Se acusar, o saneamento é tarefa própria, anterior à fila.
-4. **Calibração do revisor** — rodar o revisor em modo manual sobre os últimos commits do
+3. **Calibração do revisor** — rodar o revisor em modo manual sobre os últimos commits do
    ramo principal do catálogo. Aquele código está entregue e aprovado, então qualquer
    finding ali é falso positivo por definição, e cada um vira uma linha nova em
    `harness/perfis/precedentes-fcg-catalog.md` antes da primeira rodada.

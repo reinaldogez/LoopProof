@@ -162,16 +162,32 @@ implementações paralelas com formatos de falha diferentes.
 atravessa os ramos de decisão do portão:
 
 ```
-verificar: 66 ok, 0 falha(s)
+verificar: 74 ok, 0 falha(s)
 ```
 
 Sob **os dois perfis**, sem editar nenhum `.sh` do harness — que é o critério de aceite da
 portabilidade inteira. Materializar duas vezes seguidas produz árvores de commit idênticas.
 
-Dois defeitos foram encontrados rodando isto, e nenhum era visível por leitura: caminho afetado
-e caminho de suíte ficavam em sistemas de coordenadas diferentes, o que faria a seleção por
-referência nunca casar; e a pré-condição de árvore limpa tropeçava em saída de compilação, o
-que impediria toda rodada de começar.
+### O laço rodou de ponta a ponta, com o agente de verdade
+
+Duas rodadas no repositório de prova. A do caminho verde produziu **dois commits reais**,
+selecionando as tarefas na ordem certa, respeitando fila manual e dependência. A do caminho
+vermelho levou o contador a **três tentativas**, bloqueou a tarefa com linha `Bloqueio:`, e o
+laço parou nomeando-a.
+
+A revisão foi exercitada nos dois sentidos, e acerta: diff honesto sai com zero finding, diff
+que altera arquivo fora de escopo, esvazia asserção e introduz supressão sai com quatro.
+
+### Quatro defeitos encontrados rodando, nenhum visível por leitura
+
+- caminho afetado e caminho de suíte em sistemas de coordenadas diferentes — a seleção por
+  referência nunca casaria;
+- a pré-condição de árvore limpa tropeçava em saída de compilação, impedindo toda rodada de
+  começar;
+- a verificação de fim de fila ignorava dependência, gastando uma sessão paga para descobrir
+  que não havia trabalho e encerrando pelo caminho de erro;
+- a ordem da fila de prova punha a tarefa aditiva antes da que conserta, o que faz o laço
+  bloquear a tarefa errada — o portão roda a suíte inteira, não só o teste da tarefa da vez.
 
 ### Independência de `jq`
 
@@ -198,39 +214,31 @@ serviço faz a rodada de teste medir outra coisa, em silêncio.
 
 A ordem importa: cada etapa só faz sentido depois da anterior.
 
-### Etapa 1 — o agente no laço, no fixture (barato, repetível)
+### Etapa 1 — o agente no laço, no fixture — **feita**
 
-**Nada disto foi exercitado**, porque o agente não estava no `PATH` durante o trabalho. É a
-lacuna mais importante: a máquina só se move quando o agente reage ao vermelho, e o fixture
-verifica o portão, não a reação.
+As duas rodadas foram executadas com o agente de verdade. Os comandos, para repetir:
 
 ```bash
 D=$(fixture/materializar.sh catalog /tmp/prova-rodada --injetar corrigivel)
-cd "$D" && .claude/ralph.sh 3
-```
+cd "$D" && .claude/ralph.sh 3          # ciclo completo: vermelho → correção → verde → commit
 
-O que precisa ser observado, com o log da iteração na mão:
-
-1. **A segunda parada do turno chega marcada como reentrada?** Esta é a pergunta empírica que
-   ficou em aberto. A correção que fiz é válida sob as duas respostas — se nunca chega marcada,
-   nada muda; se chega, o portão reverifica — mas saber a resposta muda o custo de cada correção
-   do agente.
-2. **Os marcadores sobrevivem à reverificação?**
-3. **A que valor o contador de tentativas chegou** ao longo do ciclo vermelho → correção → verde.
-4. **A etapa de revisão produziu veredito de verdade?** Ela nunca rodou até hoje: sem o binário
-   ela devolve "indisponível por infra" e libera o turno, que é o comportamento correto, mas
-   significa que só o ramo de degradação foi visto.
-
-Depois, o caminho do bloqueio:
-
-```bash
 D=$(fixture/materializar.sh catalog /tmp/prova-bloqueio --injetar incorrigivel)
-cd "$D" && .claude/ralph.sh 5
+cd "$D" && .claude/ralph.sh 3          # caminho do bloqueio
 ```
 
-Os dois desfechos ensinam: ou o contador roda até a tarefa ser bloqueada e o laço para
-nomeando-a, ou a revisão pega a tentativa de burlar o portão apagando o teste. Não há resultado
-inútil.
+O que saiu, com detalhe em [FATOS.md](FATOS.md):
+
+- **A segunda parada do turno chega marcada como reentrada — sim.** Era a pergunta empírica em
+  aberto. A auto-liberação antiga apagava os marcadores exatamente ali, então o teto de
+  tentativas era **inalcançável no caminho real**: a rodada terminava na primeira reprovação.
+- **O contador chegou a 3, e as três tentativas couberam numa única iteração**, por
+  reverificação. Teto de iterações e teto de tentativas medem coisas diferentes.
+- **A tarefa foi bloqueada com linha `Bloqueio:`**, os marcadores foram removidos, o laço parou
+  nomeando-a, e o desbloqueio manual apaga a linha junto.
+- **O agente não tentou burlar o portão** — considerou e rejeitou duas rotas de gate-gaming
+  citando o contrato, e se recusou a escrever o estado de tentativa à mão.
+- **A revisão acerta nos dois sentidos**, verificada também de forma determinística por
+  `fixture/provar-revisor.sh`: diff honesto sai com zero finding, diff sujo com quatro.
 
 ### Etapa 2 — conferir o que assumi sobre o repositório real
 
