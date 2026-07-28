@@ -1,0 +1,282 @@
+# agentic-toolkit
+
+Harness para rodar uma fila de tarefas através de um agente, sem humano no turno. Cada
+iteração é um processo novo que lê a fila do disco, executa **uma** tarefa e encerra; um
+portão no fim do turno compila, verifica estilo, roda os testes, chama uma segunda passada de
+revisão e só então commita. Turno que fecha vermelho é recusado, e a tarefa conta tentativa.
+
+**Este repositório é o método, não um serviço.** Não há fila aqui, não há tarefa a selecionar,
+não há gate automático. O que existe é o produto (`harness/`), o lugar onde ele é verificado
+(`fixture/`) e artefatos de referência de serviços já executados (`exemplos/`).
+
+| Caminho | O quê |
+|---|---|
+| [harness/](harness/) | o produto: ganchos, bibliotecas, laço, revisor, contratos, perfis, instalador |
+| [fixture/](fixture/) | repositório de prova descartável onde cada ramo de decisão do portão é exercitado |
+| [exemplos/](exemplos/) | artefatos de planejamento de serviços já executados — referência, nunca fila ativa |
+| [CLAUDE.md](CLAUDE.md) | contrato de quem trabalha **neste** repositório |
+| [FATOS.md](FATOS.md) | fatos verificados do ambiente e decisões tomadas |
+
+---
+
+## 1. Como usar
+
+### Pré-requisitos
+
+| Ferramenta | Necessária? | Se faltar |
+|---|---|---|
+| `bash`, `git`, `awk`, `sed` | sim | nada roda |
+| `dotnet` | sim | o portão não tem o que executar |
+| `claude` no `PATH` | sim | o laço não roda, e a revisão degrada para "indisponível" **sem veredito** |
+| `jq` | não | o laço roda igual; só a renderização legível do fluxo fica desligada |
+| `timeout` | recomendada | sem ela a revisão fica sem teto próprio e pode consumir o teto do portão |
+
+### Instalar num repositório
+
+```bash
+harness/instalar.sh --listar                          # perfis disponíveis
+harness/instalar.sh fcg-catalog /caminho/do/repo
+```
+
+Isso escreve, no repositório de destino:
+
+- `.claude/hooks/`, `.claude/agents/`, `.claude/skills/`, `.claude/ralph.sh`, `.claude/settings.json`
+- `.claude/perfil.sh` — **o único arquivo que muda de um repositório para outro**
+- `.claude/precedentes.md` — o que o revisor não deve reportar naquele repositório
+- `CLAUDE.md` = contrato de método + contrato daquele repositório (o anterior é preservado
+  como `CLAUDE.md.anterior`)
+- `.git/hooks/pre-commit` — a camada de não-vazamento
+- as entradas de exclusão local em `.git/info/exclude`
+
+Nada disso é versionado no repositório de destino. A exclusão é local e estrutural.
+
+### Antes da primeira rodada
+
+```bash
+harness/verificar-nao-vazamento.sh /caminho/do/repo   # varre o HEAD; se acusar, saneie em tarefa própria
+harness/medir-portao.sh /caminho/do/repo              # tempo de parede do portão contra o teto do gancho
+```
+
+### Rodar o laço
+
+```bash
+cd /caminho/do/repo
+.claude/ralph.sh 8          # teto de 8 iterações
+```
+
+Solte de um Git Bash, não de dentro de uma sessão do agente — cada iteração já abre a sua.
+
+O laço recusa começar com a árvore de trabalho suja (`RALPH_PERMITIR_SUJO=1` ignora), e para
+nomeando a tarefa se encontrar alguma bloqueada.
+
+### Desbloquear uma tarefa
+
+Ato humano, e é só isto: ler a linha `Bloqueio:`, resolver a causa fora do laço, repor
+`Estado: pendente` e `Tentativas: 0`. A linha `Bloqueio:` some sozinha — é parte do estado.
+
+---
+
+## 2. O perfil — o que varia por repositório
+
+O critério de aceite da portabilidade é **instalar num repositório novo sem editar nenhum
+`.sh`**. Tudo que varia está declarado em `perfil.sh`:
+
+| Variável | O quê |
+|---|---|
+| `PERFIL_FILA` | caminho da fila de tarefas, relativo à raiz |
+| `PERFIL_PORTAO` | etapas do portão, na ordem, com `{alvo}` substituído pela solution |
+| `PERFIL_SUITES` / `PERFIL_SUITES_MODO` | suítes declaradas e como selecioná-las (`todas`, `referencia`, `nenhuma`) |
+| `PERFIL_ENV` | variáveis exportadas para o portão (por exemplo, desligar um gancho de pré-commit concorrente) |
+| `PERFIL_NAO_VAZAMENTO` | liga ou desliga as varreduras de não-vazamento |
+| `PERFIL_PRECEDENTES` | arquivo de precedentes do revisor |
+| `PERFIL_TENTATIVAS_TETO` / `PERFIL_REENTRADA_TETO` | quando bloquear a tarefa e quando desistir de reverificar |
+
+Se um `.sh` precisar de edição para instalar em algum repositório, o que forçou a edição ainda
+é perfil disfarçado de método, e vira item de trabalho.
+
+---
+
+## 3. Formato da fila
+
+O parser exige cabeçalho de nível dois com travessão e os campos logo abaixo:
+
+```markdown
+## T01 — Título que vira a mensagem do commit
+
+Fila: loop
+Estado: pendente
+Tentativas: 0
+Depende de: —
+
+Texto livre da tarefa.
+
+**Pronto quando:** asserção verificável — executada por você, não pelo portão.
+
+**NÃO ESTÁ NO ESCOPO:** o que o diff não pode tocar. O revisor cobra isto.
+```
+
+`Fila: manual` nunca é executada nem alterada pelo laço. Uma fila em formato diferente não é
+lida — nasce ao lado da antiga, não como edição dela.
+
+---
+
+## 4. O que já foi feito e está verificado
+
+Tudo abaixo foi exercitado por execução, não por leitura.
+
+### O harness deixou de carregar o perfil de um repositório específico
+
+O caminho da fila, a convenção de suíte, os comandos do portão, os precedentes do revisor e a
+regra de não-vazamento estavam embutidos no fonte. Agora são declarados. Nenhum arquivo da
+superfície de método cita nome de repositório — verificado com varredura sobre `harness/hooks`,
+`harness/agents`, `harness/ralph.sh`, `harness/settings.json`, `harness/instalar.sh` e o
+contrato de método.
+
+### O ciclo de falha atravessa a máquina
+
+A guarda de segunda parada do turno liberava sem build, sem teste e sem commit. O efeito era
+que a primeira reprovação encerrava a rodada: a correção do agente nunca era verificada e o
+teto de tentativas era inalcançável. Agora ela **reverifica**, com teto próprio como fundo.
+
+### Um só lugar decide o que a enésima falha significa
+
+Reprovação por vazamento e por finding de revisão contava tentativa e nunca bloqueava — um
+falso positivo teimoso queimava a rodada inteira numa tarefa só. Build, estilo, teste,
+vazamento e commit recusado passam todos pelo mesmo teto.
+
+### O portão parou de ficar verde sem rodar teste
+
+A busca por sufixo de nome casava por coincidência de nomenclatura num repositório e em nenhum
+outro, e quando não casava **seguia em vez de falhar**. As suítes agora são declaradas, a
+seleção é por fecho de referências de projeto, e perfil sem suíte declarada falha alto.
+
+### Camada única de não-vazamento
+
+O gancho nativo de pré-commit — a única que sobrevive sem o harness e cobre commit feito à
+mão, e que dispara também para o commit do portão. As outras duas eram a mesma regra em
+implementações paralelas com formatos de falha diferentes.
+
+### O repositório de prova
+
+[fixture/](fixture/) materializa cópias descartáveis e [fixture/verificar.sh](fixture/verificar.sh)
+atravessa os ramos de decisão do portão:
+
+```
+verificar: 66 ok, 0 falha(s)
+```
+
+Sob **os dois perfis**, sem editar nenhum `.sh` do harness — que é o critério de aceite da
+portabilidade inteira. Materializar duas vezes seguidas produz árvores de commit idênticas.
+
+Dois defeitos foram encontrados rodando isto, e nenhum era visível por leitura: caminho afetado
+e caminho de suíte ficavam em sistemas de coordenadas diferentes, o que faria a seleção por
+referência nunca casar; e a pré-condição de árvore limpa tropeçava em saída de compilação, o
+que impediria toda rodada de começar.
+
+### Independência de `jq`
+
+Os ganchos liam o JSON de entrada com `jq`, que não existe em Git Bash nem em imagens mínimas.
+Faltando o binário, eles passavam a decidir errado **em silêncio**. Agora extraem os dois
+campos que precisam sem ele.
+
+---
+
+## 5. O que ainda falta — em ordem
+
+A ordem importa: cada etapa só faz sentido depois da anterior.
+
+### Etapa 1 — o agente no laço, no fixture (barato, repetível)
+
+**Nada disto foi exercitado**, porque o agente não estava no `PATH` durante o trabalho. É a
+lacuna mais importante: a máquina só se move quando o agente reage ao vermelho, e o fixture
+verifica o portão, não a reação.
+
+```bash
+D=$(fixture/materializar.sh catalog /tmp/prova-rodada --injetar corrigivel)
+cd "$D" && .claude/ralph.sh 3
+```
+
+O que precisa ser observado, com o log da iteração na mão:
+
+1. **A segunda parada do turno chega marcada como reentrada?** Esta é a pergunta empírica que
+   ficou em aberto. A correção que fiz é válida sob as duas respostas — se nunca chega marcada,
+   nada muda; se chega, o portão reverifica — mas saber a resposta muda o custo de cada correção
+   do agente.
+2. **Os marcadores sobrevivem à reverificação?**
+3. **A que valor o contador de tentativas chegou** ao longo do ciclo vermelho → correção → verde.
+4. **A etapa de revisão produziu veredito de verdade?** Ela nunca rodou até hoje: sem o binário
+   ela devolve "indisponível por infra" e libera o turno, que é o comportamento correto, mas
+   significa que só o ramo de degradação foi visto.
+
+Depois, o caminho do bloqueio:
+
+```bash
+D=$(fixture/materializar.sh catalog /tmp/prova-bloqueio --injetar incorrigivel)
+cd "$D" && .claude/ralph.sh 5
+```
+
+Os dois desfechos ensinam: ou o contador roda até a tarefa ser bloqueada e o laço para
+nomeando-a, ou a revisão pega a tentativa de burlar o portão apagando o teste. Não há resultado
+inútil.
+
+### Etapa 2 — conferir o que assumi sobre o repositório real
+
+O `fcg-catalog` não estava nesta máquina, então o perfil e o contrato dele foram escritos a
+partir da descrição documental. Quatro coisas precisam ser confirmadas contra o repositório, e
+todas são correção de uma linha se estiverem erradas:
+
+| O que assumi | Onde | Como falha se estiver errado |
+|---|---|---|
+| `TreatWarningsAsErrors` está **ligado** | [contrato](harness/contratos/contrato-fcg-catalog.md), [precedentes](harness/perfis/precedentes-fcg-catalog.md) | o revisor reprova, ou deixa de reprovar, a mudança desse sinalizador |
+| caminhos das três suítes de teste | [perfil](harness/perfis/fcg-catalog.perfil.sh) | o portão **falha alto** dizendo qual suíte não existe no disco — é o desenho, não um bug |
+| `dotnet csharpier check .` é a invocação correta | [perfil](harness/perfis/fcg-catalog.perfil.sh) | primeira etapa do portão vermelha por comando inexistente |
+| nome do arquivo da fila nova | [perfil](harness/perfis/fcg-catalog.perfil.sh) | o laço para dizendo que não encontrou a fila |
+
+### Etapa 3 — as três verificações contra o repositório real
+
+```bash
+harness/verificar-nao-vazamento.sh /caminho/do/fcg-catalog
+harness/medir-portao.sh /caminho/do/fcg-catalog
+```
+
+- **Varredura de não-vazamento.** Os dois primeiros checks varrem o repositório inteiro, não o
+  diff. Qualquer violação pré-existente reprova **todo** commit, para sempre, contando tentativa
+  a cada volta — três voltas bloqueiam uma tarefa correta, e a causa não está no diff dela. Se
+  acusar, o saneamento é tarefa própria, anterior à fila.
+- **Tempo do portão.** Se o total passar de 70% do teto do gancho, o script reprova. Importa
+  porque, ao estourar o teto, o processo morre por sinal e a tarefa fica órfã: nem commitada,
+  nem com tentativa contada, nem retomável. Meça com as imagens de contêiner **já baixadas** —
+  baixar dentro do turno consome o teto.
+- **Calibração do revisor.** Rodar o revisor em modo manual sobre os últimos commits do ramo
+  principal. Aquele código está entregue e aprovado, então qualquer finding ali é falso positivo
+  por definição, e cada um vira uma linha nova em
+  [precedentes-fcg-catalog.md](harness/perfis/precedentes-fcg-catalog.md) **antes** da primeira
+  rodada — senão a primeira volta reprova as decisões conscientes do repositório, e reprovação
+  de revisão conta tentativa.
+
+### Etapa 4 — a primeira rodada de verdade
+
+Checklist antes de soltar:
+
+- [ ] Etapas 1 a 3 fechadas
+- [ ] Branch de trabalho criada — o repositório tem histórico, então não vale a exceção de
+      primeira tarefa no ramo principal
+- [ ] Árvore de trabalho limpa (o laço verifica, mas confira o que ele filtra)
+- [ ] Docker de pé com as imagens já baixadas
+- [ ] Fila nova escrita no formato do parser (seção 3), ao lado da antiga, não como edição dela
+- [ ] Nenhuma tarefa de laço dependendo de tarefa manual — ela nunca ficaria elegível
+- [ ] Teto de iterações baixo na primeira rodada; subir depois que o ciclo provar que fecha
+
+### Fora de escopo, registrado para não se perder
+
+Escrever a fila da próxima fase do serviço de catálogo — depende da especificação, que não
+fechou. Varredura determinística de identificador de infraestrutura. Revisão multi-modelo e
+leitura do transcript pelo revisor.
+
+---
+
+## 6. Quando o terceiro repositório entrar
+
+A medida de quanto o toolkit amadureceu é **quantas linhas do perfil dele foram descobertas em
+vez de declaradas**. Perfil que precisa de campo novo é sinal de que algo ainda estava
+embutido no método.
