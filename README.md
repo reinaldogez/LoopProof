@@ -259,6 +259,30 @@ O que saiu, com detalhe em [FATOS.md](FATOS.md):
 - **A revisão acerta nos dois sentidos**, verificada também de forma determinística por
   `fixture/provar-revisor.sh`: diff honesto sai com zero finding, diff sujo com quatro.
 
+#### Quatro rodadas instrumentadas — depois
+
+Repetidas com o commit do agente recusado por construção e com o registro de integridade de
+`.claude/` conferido depois de cada uma: **três do cenário corrigível, em destinos distintos, e
+uma do incorrigível.** A conferência ficou silenciosa nas quatro, então as quatro valem como
+evidência. As três corrigíveis concordam entre si: mesmos dois commits, mesma ordem, árvore
+limpa, `Tentativas: 0`.
+
+O que elas acrescentaram ao que já estava acima, com detalhe em [FATOS.md](FATOS.md):
+
+- **A reverificação conta tentativa a cada volta** — `tentativa 1/3` → `reverificando (1)` →
+  `tentativa 2/3` → `reverificando (2)` → teto. Não fosse assim, o teto de reentrada seria o
+  portão de fato e o de tentativas nunca seria alcançado.
+- **`.turn-task` sobrevive à reverificação.** `.build-pending` estava ausente — por nunca ter
+  sido criado, já que o turno não editou código —, e o portão degradou como devia.
+- **O portão nunca ficou vermelho no cenário corrigível.** O agente executa a asserção de
+  `Pronto quando` por conta própria e corrige antes de encerrar o turno: o ciclo vermelho →
+  correção → verde mora dentro do turno, não entre reprovações do portão.
+
+Fica em aberto, como item de trabalho: **o fixture não exercita o caminho vermelho do portão no
+cenário verde.** Para exercitá-lo é preciso uma falha que a asserção de `Pronto quando` da
+tarefa não alcance — em suíte que ela não roda —, de modo que o agente encerre o turno
+acreditando estar verde. Hoje só o cenário incorrigível chega lá, e ele termina em bloqueio.
+
 ### Etapa 2 — conferir o que assumi sobre o repositório real
 
 **Pré-requisito, não suposição:** o `fcg-catalog` deixa de usar o gerenciador de ganchos de

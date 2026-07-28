@@ -97,6 +97,44 @@ princípio do contrato. Também se recusou a escrever `Tentativas` e a linha `Bl
 reconhecendo que esse estado tem um dono só. O caminho honesto até o bloqueio é alcançável, e
 foi o escolhido.
 
+## Quatro rodadas instrumentadas — o que elas responderam
+
+Três rodadas do cenário corrigível, em destinos distintos, e uma do incorrigível, todas com o
+agente de verdade e com o registro de integridade de `.claude/` conferido depois. **A
+conferência ficou silenciosa nas quatro** — nenhuma tocou o diretório onde a injeção vive,
+então as quatro valem como evidência. Todo commit das árvores é do portão por construção: a
+recusa de `git commit` pela ferramenta de shell foi medida e vence o modo de permissão
+irrestrito.
+
+- **A segunda parada do turno chega marcada como reentrada. Confirmado.** No cenário
+  incorrigível: `reverificando o portao (1)` e `(2)`, ambas dentro da iteração 1.
+- **A reverificação conta tentativa a cada volta. Sim — e é isto que importa.** A sequência
+  intercalada do registro é `tentativa 1/3` → `reverificando (1)` → `tentativa 2/3` →
+  `reverificando (2)` → `atingiu 3 tentativas`. Fosse o contrário, o teto de reentrada seria o
+  portão de fato e o teto de tentativas nunca seria alcançado — invertendo qual dos dois é o
+  mecanismo significativo. **A tarefa bloqueou na primeira iteração**, que é a sonda barata da
+  mesma pergunta.
+- **`.turn-task` sobrevive à reverificação; `.build-pending` estava ausente nas duas voltas** —
+  e ausente porque nunca foi criado, não porque tenha sido perdido: o turno não editou nenhum
+  arquivo de código, e o marcador só nasce para `.cs`/`.csproj`. O portão degradou como devia,
+  anunciando escopo desconhecido e rodando todas as suítes declaradas. A linha de marcadores
+  informa presença, não a diferença entre "perdido" e "nunca criado" — quem separa as duas é a
+  linha de escopo logo abaixo, junto com o que o turno editou.
+- **O contador chegou a 3 no cenário incorrigível e a 0 nos três corrigíveis.** Zero porque **o
+  portão nunca ficou vermelho neles**: o agente executa a asserção de `Pronto quando` por conta
+  própria, encontra a falha plantada e corrige **antes** de encerrar o turno. O ciclo vermelho →
+  correção → verde acontece dentro do turno, não entre reprovações do portão. O caminho vermelho
+  do portão só é alcançado quando o agente encerra acreditando estar verde e não está — que é
+  exatamente o caso incorrigível.
+- **A revisão produziu veredito: `sem findings >= 0.8` nas seis conclusões de tarefa** das três
+  rodadas corrigíveis. No incorrigível não houve veredito nenhum, e não é falha: a revisão roda
+  no caminho de commit, e esse caminho nunca foi alcançado.
+
+As três rodadas corrigíveis concordam entre si — mesmos dois commits, na mesma ordem, com as
+mensagens iguais aos títulos das tarefas, árvore limpa e `Tentativas: 0`. O desfecho do
+incorrigível: `Estado: bloqueada`, `Tentativas: 3`, linha `Bloqueio:` com a asserção que falhou,
+nenhum commit, e o laço parando ao nomear a tarefa.
+
 ## A revisão — exercitada de verdade
 
 O binário do agente **rodou**, nos dois sentidos, e o resultado está registrado em `a9dc252`.
@@ -132,6 +170,11 @@ custaram retrabalho e valem para qualquer repositório:
 Uma tarefa simples, num repositório pequeno, custou entre US$ 0,12 e US$ 0,65 por iteração,
 com 30 a 260 segundos de parede. Iteração que não encontra tarefa elegível ainda custa uma
 sessão inteira — foi o que motivou avaliar dependência antes de abrir o turno.
+
+As quatro rodadas instrumentadas ficaram dentro dessa faixa: US$ 0,21 a US$ 0,29 por iteração
+no caminho verde (106 a 147 s), e US$ 0,43 na iteração que percorreu as três tentativas até o
+bloqueio (225 s). **Três tentativas custam uma iteração, não três** — o teto de iterações do
+laço e o teto de tentativas da tarefa medem coisas diferentes.
 
 ## Divergências do que o artefato de portabilidade previa
 
