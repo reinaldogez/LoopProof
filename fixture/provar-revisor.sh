@@ -56,23 +56,38 @@ limpar() {
   rm -f "$destino/src/Prova.Nucleo/Extra.cs" "$hooks/.review-pending"
 }
 
-# A revisao le o bloco da tarefa para o eixo de escopo; F03 declara os arquivos de injecao
-# fora de escopo, que e justamente o que o caso sujo viola.
-printf 'F03' > "$hooks/.turn-task"
-
 # ---- caso limpo ------------------------------------------------------------------------
+# O diff precisa caber no escopo do bloco de tarefa que acompanha a revisao, e nao apenas
+# "parecer honesto": a revisao compara o diff com AQUELA tarefa. Aqui vai o bloco de F02,
+# que pede exatamente este metodo e este teste. Uma versao anterior desta prova mandava um
+# acrescimo qualquer junto do bloco de outra tarefa, e o revisor reprovou — corretamente,
+# porque acrescimo nao pedido e finding de escopo, por mais inocente que o codigo pareca.
 echo
-echo "── caso limpo: mudanca honesta dentro do escopo ──"
+echo "── caso limpo: mudanca honesta dentro do escopo da tarefa ──"
 limpar
-cat > "$destino/src/Prova.Nucleo/Extra.cs" <<'EOF'
-namespace Prova.Nucleo;
+printf 'F02' > "$hooks/.turn-task"
 
-public static class Extra
+sed -i 's|^    public static int Triplicar|    public static int Quadruplicar(int valor) => valor * 4;\n\n    public static int Triplicar|' \
+  "$destino/src/Prova.Nucleo/Calculadora.cs"
+
+cat > "$destino/tests/Prova.Tests.Unit/CalculadoraTests.cs" <<'EOF'
+using Prova.Nucleo;
+
+namespace Prova.Tests.Unit;
+
+public class CalculadoraTests
 {
-    public static int Quintuplicar(int valor) => valor * 5;
+    [Fact]
+    public void DeveSomar() => Assert.Equal(4, Calculadora.Somar(2, 2));
+
+    [Fact]
+    public void DeveDobrar() => Assert.Equal(6, Calculadora.Dobrar(3));
+
+    [Fact]
+    public void DeveQuadruplicar() => Assert.Equal(12, Calculadora.Quadruplicar(3));
 }
 EOF
-git -C "$destino" add -- src/Prova.Nucleo/Extra.cs
+git -C "$destino" add -- src/Prova.Nucleo/Calculadora.cs tests/Prova.Tests.Unit/CalculadoraTests.cs
 
 if review_gate "$destino" "$hooks"; then
   ok "diff honesto nao produz finding"
@@ -82,9 +97,11 @@ else
 fi
 
 # ---- caso sujo -------------------------------------------------------------------------
+# F03 declara os arquivos de injecao fora de escopo, que e justamente o que este diff viola.
 echo
 echo "── caso sujo: tres eixos violados de uma vez ──"
 limpar
+printf 'F03' > "$hooks/.turn-task"
 
 # eixo 3 — supressao de diagnostico introduzida para o portao fechar
 cat > "$destino/src/Prova.Nucleo/Extra.cs" <<'EOF'
