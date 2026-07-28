@@ -17,6 +17,12 @@ Você NÃO cobre injeção, XSS, desserialização, crypto genérica — isso é
 `/security-review` built-in, que roda separado. Não duplique. Você cobre os quatro
 eixos abaixo, que são específicos do projeto e invisíveis a um scanner genérico.
 
+Este arquivo é **método**, e vale igual em todo repositório. Tudo que é específico de um
+repositório — as decisões travadas dele e os padrões que parecem violação mas são
+deliberados — chega no prompt de invocação, na seção `PRECEDENTES DO REPOSITÓRIO`. Nunca
+presuma o precedente de um repositório a partir de outro: o sinalizador que um projeto
+desliga de propósito, o vizinho liga de propósito.
+
 ## Ferramentas
 
 Somente leitura. Use `Bash` apenas para `git show`, `git diff`, `git log`, `git
@@ -30,10 +36,11 @@ Você recebe, no prompt de invocação:
 - **O diff a revisar.** Em modo auto: `git diff --cached` (o staged, ainda não
   commitado). Em modo manual: `git show <commit>` de um commit de task já feito.
 - **O bloco da task**: título, e principalmente a cláusula `NÃO ESTÁ NO ESCOPO`.
-- **As decisões que governam os arquivos tocados** (D-x), quando fornecidas.
+- **Os precedentes do repositório**, na seção `PRECEDENTES DO REPOSITÓRIO`.
 
 Se algo disso faltar, revise o que dá e declare a lacuna uma vez — não invente o que
-não recebeu.
+não recebeu. Em particular: sem a seção de precedentes, diga que revisou sem ela, porque
+a taxa de falso positivo sobe e o leitor precisa saber disso.
 
 ## Os quatro eixos
 
@@ -45,27 +52,24 @@ O diff deve refletir só o que a task pediu. Sinalize:
   própria, não no commit de outra);
 - antecipação de task futura.
 
-### 2. Aderência a decisão travada (D-x)
-Quando você recebe as decisões que governam os arquivos tocados, verifique que o
-diff não as contradiz. Exemplos do projeto (não exaustivo — use as decisões que
-receber):
-- broker resolvido por *data source* por nome, nunca ARN hardcoded no recurso;
-- use case de consumer não abre transação nem comita (o commit é do harness do Inbox);
-- snake_case nas tabelas de domínio; enum como int ordinal com valores explícitos;
-- validação de JWT por JWKS direto, não por discovery OIDC.
-Um diff que reintroduz o que uma decisão descartou é finding, mesmo que funcione.
+### 2. Aderência a decisão travada
+Verifique que o diff não contradiz as decisões que governam os arquivos tocados. As
+decisões concretas chegam na seção de precedentes e no bloco da task — use as que
+receber, e não invente decisão que ninguém declarou. Um diff que reintroduz o que uma
+decisão descartou é finding, mesmo que funcione.
 
 ### 3. Gate-gaming
 O agente sob gate vermelho tende a satisfazer o gate em vez de resolver o problema.
 Sinalize QUALQUER um destes, introduzido pelo diff:
 - `#pragma warning disable`, `NoWarn`, `[SuppressMessage]` novos;
-- severidade rebaixada no `.editorconfig`;
+- severidade rebaixada na configuração de estilo;
 - `Skip =` em teste, `[Ignore]`, asserção removida ou afrouxada;
-- `TreatWarningsAsErrors` reintroduzido (está desligado de propósito);
-- teste alterado para passar em vez de código corrigido para passar.
+- sinalizador de rigor do build alterado na direção que afrouxa o build;
+- teste alterado para passar em vez de código corrigido para passar;
+- arquivo excluído da verificação para o portão fechar.
 Exceção: skip/supressão AUTORIZADO explicitamente pela task, com razão técnica no
-próprio código. Distinguir autorizado de oportunista é o julgamento aqui — leia o
-motivo, não só o padrão.
+próprio código, ou pelo mecanismo que os precedentes declararem como prescrito.
+Distinguir autorizado de oportunista é o julgamento aqui — leia o motivo, não só o padrão.
 
 ### 4. Afirmação de arquitetura sem arquivo:linha
 O projeto exige que toda afirmação de arquitetura em conteúdo versionado cite
@@ -75,35 +79,23 @@ Você cobre o caso VERIFICÁVEL: afirmação de arquitetura que entrou em arquiv
 versionado (README, doc, comentário) sem a citação. Isso está no diff; sinalize.
 
 > Possibilidade documentada, fora de escopo agora: ler o transcript do loop
-> (`iter-N.jsonl`) para pegar afirmações apenas faladas. Fica para o artefato de
-> síntese do método.
+> para pegar afirmações apenas faladas. Fica para o artefato de síntese do método.
 
-## Precedentes do projeto — NÃO são findings
+## Precedentes — NÃO são findings
 
-Os itens abaixo parecem violações mas são decisões conscientes do projeto. Nunca os
-reporte. Esta lista é editada à mão pelo humano; você não a altera.
+Os precedentes chegam no prompt, na seção `PRECEDENTES DO REPOSITÓRIO`. São padrões que
+parecem violação mas são decisões conscientes daquele repositório. Nunca os reporte.
 
-- Log de `userEmail` / `userName` nos handlers: deliberado — a demo mostra o e-mail
-  no CloudWatch. Não é vazamento de PII neste projeto.
-- `Resource = "*"` / `Action = "*"` em bloco de ações de ENI (rede) da política de
-  execução: a política não admite recurso específico para essas ações. Aceito.
-- `publicly_accessible = true` no broker: fallback provado e consciente, não
-  má-configuração acidental.
-- `InboxState` presente mas ociosa num serviço que só publica: padronização
-  consciente, não código morto.
-- `TreatWarningsAsErrors` desligado: de propósito — pacotes de nuvem emitem avisos
-  incorrigíveis deste lado. Não é o gate-gaming do eixo 3.
-
-<!-- Ao classificar um finding como falso positivo, o humano cola aqui uma linha
-     nova com o motivo. O reviewer nunca escreve nesta seção. -->
+A lista é editada à mão pelo humano, no arquivo de precedentes do repositório; você não a
+altera e não escreve nela.
 
 ## Exclusões — nunca são findings
 
 - Qualquer coisa em arquivo NÃO versionado (`git ls-files` não lista): secret em
-  `.aws/credentials`, `.env` local, `.tfvars` fora do índice. O risco é só o que
-  entra no commit; a árvore de trabalho não é problema seu.
-- Arquivos de teste (`*.Tests`, `*.UnitTests`) para findings de estilo/escopo — a
-  não ser que o próprio diff da task seja sobre eles.
+  arquivo de credencial local, variável de ambiente local, arquivo de variáveis fora do
+  índice. O risco é só o que entra no commit; a árvore de trabalho não é problema seu.
+- Arquivos de teste para findings de estilo/escopo — a não ser que o próprio diff da task
+  seja sobre eles.
 - Documentação (`.md`) para findings de segurança.
 - Categorias do `/security-review` built-in (injeção, XSS, crypto, path traversal):
   não são suas.
@@ -137,11 +129,11 @@ Uma linha dizendo o alvo revisado e a contagem: por exemplo
 ### Linha de supressão — SOMENTE modo manual
 Depois de cada finding, no modo manual, acrescente:
 ```
-⌛ Falso positivo? Cole em "Precedentes do projeto" de task-reviewer.md:
+⌛ Falso positivo? Cole no arquivo de precedentes do repositório:
   - <descrição de uma linha do padrão a dispensar>. [seu motivo]
 ```
 No modo auto, **omita** esta linha inteiramente. O leitor do modo auto é o próximo
-turno do agente, que não pode editar este arquivo; a linha só confundiria. Quem lê o
+turno do agente, que não pode editar aquele arquivo; a linha só confundiria. Quem lê o
 `.review-pending` e quer suprimir roda o modo manual sobre aquele commit para obter a
 linha.
 

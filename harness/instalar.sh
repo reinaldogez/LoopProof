@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Instala o harness num repositorio consumidor.
+#
+# Uso: harness/instalar.sh <perfil> <caminho-do-repositorio> [--forcar]
+#      harness/instalar.sh --listar
+#
+# O que a instalacao faz, e por que cada parte:
+#   * copia os ganchos, o laco, o revisor e as skills para `<repo>/.claude/`;
+#   * escreve `<repo>/.claude/perfil.sh` a partir do perfil escolhido — este arquivo e o
+#     unico lugar onde vive o que muda de repositorio para repositorio;
+#   * monta `<repo>/CLAUDE.md` juntando o contrato de metodo, identico em todo repositorio,
+#     ao contrato daquele repositorio;
+#   * instala o gancho nativo de pre-commit, que e a camada unica de nao-vazamento;
+#   * acrescenta as entradas de exclusao local, para que nada disso seja versionado.
+#
+# A exclusao e sempre local e estrutural, nunca por arquivo de ignore rastreado: um arquivo
+# rastreado que nomeasse os caminhos de planejamento ja seria o vazamento que ele deveria
+# impedir.
+#
+# O criterio de aceite da portabilidade e que este script baste — instalar num repositorio
+# novo sem editar nenhum `.sh` do harness. Se algum `.sh` precisar de edicao, o que forcou a
+# edicao ainda e perfil disfarcado de metodo.
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# De onde vem o perfil, o contrato do repositorio e os precedentes. O repositorio de prova
+# tem os seus proprios, fora da arvore do harness, e apontar para eles por variavel evita
+# misturar perfil de teste com perfil de repositorio real.
+perfis_dir="${HARNESS_PERFIS_DIR:-$here/perfis}"
+contratos_dir="${HARNESS_CONTRATOS_DIR:-$here/contratos}"
+
+listar() {
+  local p
+  echo "Perfis disponiveis:"
+  for p in "$perfis_dir"/*.perfil.sh; do
+    [ -e "$p" ] || continue
+    printf '  %s\n' "$(basename "$p" .perfil.sh)"
+  done
+}
+
+if [ "${1:-}" = "--listar" ]; then listar; exit 0; fi
+
+perfil="${1:-}"
+destino="${2:-}"
+forcar=""
+[ "${3:-}" = "--forcar" ] && forcar=1
+
+if [ -z "$perfil" ] || [ -z "$destino" ]; then
+  echo "uso: instalar.sh <perfil> <caminho-do-repositorio> [--forcar]" >&2
+  listar >&2
+  exit 1
+fi
+
+perfil_src="$perfis_dir/$perfil.perfil.sh"
+contrato_src="$contratos_dir/contrato-$perfil.md"
+precedentes_src="$perfis_dir/precedentes-$perfil.md"
+
+if [ ! -f "$perfil_src" ]; then
+  echo "instalar: perfil desconhecido: $perfil" >&2
+  listar >&2
+  exit 1
+fi
+if [ ! -f "$contrato_src" ]; then
+  echo "instalar: falta o contrato do repositorio: $contrato_src" >&2
+  exit 1
+fi
+if [ ! -d "$destino/.git" ]; then
+  echo "instalar: $destino nao e a raiz de um repositorio git." >&2
+  exit 1
+fi
+
+alvo="$destino/.claude"
+mkdir -p "$alvo/hooks" "$alvo/agents" "$alvo/skills"
+
+# Ganchos e bibliotecas. O gancho nativo de pre-commit nao vai para `.claude/`: ele e
+# instalado direto no diretorio de ganchos do controle de versao, mais abaixo.
+for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh mark-build-pending.sh; do
+  cp "$here/hooks/$f" "$alvo/hooks/$f"
+done
+cp "$here/agents/task-reviewer.md" "$alvo/agents/task-reviewer.md"
+cp "$here/ralph.sh" "$alvo/ralph.sh"
+cp "$here/ralph-como-achar-a-conversa.md" "$alvo/ralph-como-achar-a-conversa.md"
+chmod +x "$alvo/ralph.sh" "$alvo/hooks/"*.sh 2>/dev/null || true
+
+# Configuracao de ganchos. Preserva a configuracao local do repositorio, que costuma
+# guardar permissoes e nao pertence ao harness.
+cp "$here/settings.json" "$alvo/settings.json"
+
+# Perfil e precedentes.
+cp "$perfil_src" "$alvo/perfil.sh"
+if [ -f "$precedentes_src" ]; then
+  cp "$precedentes_src" "$alvo/precedentes.md"
+else
+  echo "instalar: aviso — nao ha arquivo de precedentes para $perfil; o revisor rodara sem." >&2
+fi
+
+# Skills de referencia daquele repositorio, quando existirem.
+if [ -d "$here/skills" ]; then
+  for d in "$here/skills"/*/; do
+    [ -d "$d" ] || continue
+    nome="$(basename "$d")"
+    case "$nome" in
+      "$perfil"-*) cp -r "$d" "$alvo/skills/$nome" ;;
+    esac
+  done
+fi
+
+# Contrato = metodo + repositorio. O metodo e identico em todo repositorio; o que varia
+# fica na segunda metade.
+contrato_destino="$destino/CLAUDE.md"
+if [ -f "$contrato_destino" ] && [ -z "$forcar" ]; then
+  cp "$contrato_destino" "$contrato_destino.anterior"
+  echo "instalar: contrato anterior preservado em $(basename "$contrato_destino").anterior" >&2
+fi
+{
+  cat "$here/contratos/contrato-metodo.md"
+  printf '\n\n---\n\n'
+  cat "$contrato_src"
+} > "$contrato_destino"
+
+# Camada unica de nao-vazamento: o gancho nativo de pre-commit. Nao rastreado por
+# construcao — vive no diretorio de ganchos do controle de versao.
+hooks_dir="$(git -C "$destino" rev-parse --git-path hooks 2>/dev/null || echo "$destino/.git/hooks")"
+case "$hooks_dir" in
+  /*|?:*) ;;
+  *) hooks_dir="$destino/$hooks_dir" ;;
+esac
+mkdir -p "$hooks_dir"
+cp "$here/hooks/pre-commit-nao-vazamento.sh" "$hooks_dir/pre-commit"
+chmod +x "$hooks_dir/pre-commit" 2>/dev/null || true
+
+# Exclusao local. Idempotente: so acrescenta a linha que ainda nao existe.
+exclude="$(git -C "$destino" rev-parse --git-path info/exclude 2>/dev/null || echo "$destino/.git/info/exclude")"
+case "$exclude" in
+  /*|?:*) ;;
+  *) exclude="$destino/$exclude" ;;
+esac
+mkdir -p "$(dirname "$exclude")"
+touch "$exclude"
+for linha in '.claude/' '.specify/' 'CLAUDE.md' 'CLAUDE.md.anterior'; do
+  grep -qxF "$linha" "$exclude" 2>/dev/null || printf '%s\n' "$linha" >> "$exclude"
+done
+
+echo "instalar: perfil $perfil instalado em $destino"
+echo "instalar: verifique o HEAD antes da primeira rodada — $here/verificar-nao-vazamento.sh $destino"

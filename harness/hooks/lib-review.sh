@@ -21,13 +21,20 @@ review_pending_path() {
   printf '%s/.review-pending\n' "$1"
 }
 
-# _review_invoke <diff_file> <task_block_file> — chama o task-reviewer headless em modo
-# auto e imprime o relatorio na saida padrao. Retorna:
+# _review_invoke <diff_file> <task_block_file> <precedentes_file> — chama o task-reviewer
+# headless em modo auto e imprime o relatorio na saida padrao. Retorna:
 #   0  reviewer respondeu (relatorio no stdout — pode ou nao ter finding)
 #   3  reviewer indisponivel por infra (rede/binario) — NAO e veredito
-# O prompt fixa modo auto (sem linha de supressao) e passa diff + bloco da tarefa.
+# O prompt fixa modo auto (sem linha de supressao) e passa diff, bloco da tarefa e os
+# precedentes do repositorio.
+#
+# Os precedentes viajam no prompt, e nao dentro da definicao do agente, porque sao variavel
+# de repositorio: o mesmo sinalizador de build que um projeto desliga de proposito, o
+# vizinho liga de proposito. Definicao com precedente embutido reprova, na primeira volta,
+# exatamente as decisoes conscientes do repositorio novo — e reprovacao de revisao conta
+# tentativa, entao tres delas bloqueiam uma tarefa correta.
 _review_invoke() {
-  local diff_file="$1" block_file="$2" out st
+  local diff_file="$1" block_file="$2" prec_file="$3" out st
   command -v claude >/dev/null 2>&1 || return 3
 
   # O corpo do prompt: instrucoes de modo + os dois insumos. O agente task-reviewer
@@ -43,6 +50,12 @@ Reporte apenas findings com confianca >= 0.8. Se nao houver, diga isso em uma li
 EOF
 )"
   prompt+=$'\n'"$(cat "$block_file" 2>/dev/null)"
+  prompt+=$'\n\n=== PRECEDENTES DO REPOSITÓRIO ===\n'
+  if [ -n "$prec_file" ] && [ -s "$prec_file" ]; then
+    prompt+="$(cat "$prec_file" 2>/dev/null)"
+  else
+    prompt+='(nenhum arquivo de precedentes declarado no perfil deste repositório)'
+  fi
   prompt+=$'\n\n=== DIFF PREPARADO ===\n'
   prompt+="$(cat "$diff_file" 2>/dev/null)"
 
@@ -112,7 +125,16 @@ review_gate() {
     fi
   fi
 
-  report="$(_review_invoke "$diff_file" "$block_file")"; st=$?
+  # Precedentes do repositorio, quando o perfil declara um arquivo. O caminho e relativo ao
+  # diretorio do harness instalado, irmao dos ganchos.
+  local prec_file=""
+  if [ -n "${PERFIL_PRECEDENTES:-}" ] && [ -f "$here/../${PERFIL_PRECEDENTES}" ]; then
+    prec_file="$here/../${PERFIL_PRECEDENTES}"
+  elif [ -n "${PERFIL_PRECEDENTES:-}" ] && [ -f "$here/${PERFIL_PRECEDENTES}" ]; then
+    prec_file="$here/${PERFIL_PRECEDENTES}"
+  fi
+
+  report="$(_review_invoke "$diff_file" "$block_file" "$prec_file")"; st=$?
   rm -f "$diff_file" "$block_file"
 
   # Infra: reviewer indisponivel. Nao e veredito — libera o turno, registra e sai limpo.

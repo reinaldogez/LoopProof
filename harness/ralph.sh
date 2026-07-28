@@ -1,0 +1,177 @@
+#!/usr/bin/env bash
+# Laço de execução da fila. Uma tarefa por iteração, processo novo a cada volta.
+#
+# Dependências: `git` e `claude`. `jq` é opcional — sem ele o laço roda igual, mas a
+# renderização legível do fluxo de eventos é substituída por um aviso, e o transcript fica
+# só no arquivo de log da iteração.
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# shellcheck source=hooks/lib-profile.sh
+. "$here/hooks/lib-profile.sh"
+perfil_exige "$here"
+# shellcheck source=hooks/lib-tasks.sh
+. "$here/hooks/lib-tasks.sh"
+
+repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+max="${1:-8}"
+queue="$repo_root/${PERFIL_FILA:-}"
+stamp="$(date +%Y%m%d-%H%M%S)"
+logdir="${TMPDIR:-/tmp}/ralph-$stamp"; mkdir -p "$logdir"
+sessions="${TMPDIR:-/tmp}/ralph-sessoes.log"
+
+if [ -z "${PERFIL_FILA:-}" ] || [ ! -f "$queue" ]; then
+  echo "ralph: fila não encontrada (PERFIL_FILA=${PERFIL_FILA:-<vazio>})." >&2
+  exit 1
+fi
+
+prompt='Siga o contrato de leitura e a regra de seleção do contrato do repositório.
+Execute exatamente uma tarefa: a próxima elegível. Não execute uma segunda.'
+
+# Pré-condição de rodada: árvore de trabalho limpa.
+#
+# O portão prepara para commit todos os rastreados modificados do repositório, e essa
+# completude é a escolha certa — tarefa que edita muitos arquivos não pode depender de o
+# agente lembrar de listar cada um. Mas num repositório com histórico, e com alguém
+# trabalhando nele em paralelo, qualquer edição pendente entraria no commit da tarefa, sob o
+# título dela. A defesa é verificar antes de começar, não confiar na disciplina de quem
+# soltou a rodada.
+#
+# O filtro é o mesmo que o portão usa para decidir o que preparar: saída de compilação e os
+# diretórios do harness nunca entram num commit de tarefa, então encontrá-los na árvore não
+# é motivo para recusar a rodada. Fossem os dois critérios diferentes, um diretório de saída
+# de compilação impediria toda rodada de começar sem poder sujar commit nenhum.
+if [ -z "${RALPH_PERMITIR_SUJO:-}" ]; then
+  sujo=""
+  while IFS= read -r linha; do
+    [ -n "$linha" ] || continue
+    caminho="${linha:3}"
+    caminho="${caminho%/}"
+    caminho_ignoravel "$caminho" && continue
+    sujo="${sujo}${linha}"$'\n'
+  done < <(git -C "$repo_root" status --porcelain)
+  if [ -n "$sujo" ]; then
+    echo "ralph: árvore de trabalho suja — a rodada não começa." >&2
+    printf '%s\n' "$sujo" >&2
+    echo "ralph: commite, guarde ou descarte o que está acima. Para ignorar, RALPH_PERMITIR_SUJO=1." >&2
+    exit 1
+  fi
+fi
+
+# Tarefa já bloqueada antes de começar: desbloqueio é humano, e a rodada não deve gastar
+# iteração descobrindo isso.
+bloqueadas="$(blocked_tasks "$queue")"
+if [ -n "$bloqueadas" ]; then
+  echo "ralph: há tarefa bloqueada na fila — desbloqueio é humano:" >&2
+  printf '  %s\n' $bloqueadas >&2
+  exit 1
+fi
+
+tem_jq() { command -v jq >/dev/null 2>&1; }
+
+# Traduz o fluxo de eventos para texto legível.
+#   -R  lê linha crua;  fromjson? descarta linha que não seja JSON válido
+#   -j  não acrescenta quebra de linha — os tokens precisam sair colados
+# As quebras são explícitas: os tokens saem sem nenhuma, as linhas de ferramenta
+# e de resultado abrem e fecham com "\n".
+render() {
+  if ! tem_jq; then
+    cat > /dev/null
+    echo "  · jq ausente — fluxo legível desligado; o transcript está no arquivo de log."
+    return 0
+  fi
+  jq -Rj --unbuffered '
+    fromjson? // empty
+    | if   .type=="stream_event" then
+        ( if .event.delta.type? == "text_delta" then (.event.delta.text // "") else empty end )
+      elif .type=="assistant" then
+        ( .message.content[]? | select(.type=="tool_use")
+          | "\n  → \(.name)  \(.input.file_path // .input.command // .input.pattern // .input.path // "")\n" )
+      elif .type=="user" then
+        ( .message.content[]? | select(.type=="tool_result")
+          | "      ← " + ( ( if (.content|type)=="array"
+                             then ([.content[]?.text // ""] | join(" "))
+                             else (.content // "" | tostring) end )
+                           | gsub("\\s+";" ") | .[0:150] ) + "\n" )
+      elif .type=="system" and .subtype=="init" then
+        "  · sessão iniciada  (\(.model // "?"))\n"
+      elif .type=="system" and .subtype=="api_retry" then
+        "\n  · nova tentativa de API (\(.attempt // "?")/\(.max_retries // "?"))\n"
+      elif .type=="result" then
+        "\n  · fim: \(.subtype)  \((((.duration_ms // 0)/1000)|floor))s  US$ \(.total_cost_usd // 0)\n"
+      else empty end'
+}
+
+# sessao_de <jsonl> — id da sessão da iteração, com ou sem jq.
+sessao_de() {
+  if tem_jq; then
+    jq -Rrs --unbuffered '
+        split("\n")[] | fromjson? // empty
+        | select(.type=="system" and .subtype=="init") | .session_id' \
+      "$1" 2>/dev/null | head -1
+    return 0
+  fi
+  grep -o '"session_id":"[^"]*"' "$1" 2>/dev/null | head -1 | sed 's/.*:"//; s/"$//'
+}
+
+echo "ralph: perfil ${PERFIL_NOME:-<sem nome>} · log em $logdir"
+
+for i in $(seq 1 "$max"); do
+  if ! awk '
+      /^## /      { f=""; e="" }
+      /^Fila: /   { f=$2 }
+      /^Estado: / { e=$2 }
+      f=="loop" && (e=="pendente" || e=="em-andamento") { found=1 }
+      END { exit(found?0:1) }' "$queue"; then
+    echo; echo "ralph: fila de laço concluída na iteração $i."; exit 0
+  fi
+
+  head_before="$(git -C "$repo_root" rev-parse HEAD)"
+  echo; echo "═══ iteração $i ═══"
+
+  claude -p "$prompt (ralph $stamp · iteração $i)" \
+      --permission-mode bypassPermissions \
+      --model claude-opus-5 \
+      --output-format stream-json --verbose --include-partial-messages \
+      --debug-file "$logdir/iter-$i.log" \
+    | tee "$logdir/iter-$i.jsonl" \
+    | render
+  st="${PIPESTATUS[0]}"
+
+  sid="$(sessao_de "$logdir/iter-$i.jsonl")"
+
+  echo; echo "  ── gate ──"
+  grep -h 'build-gate:\|^leak:\|^pre-commit:\|^review:' "$logdir/iter-$i.log" 2>/dev/null | tail -12 || true
+
+  # A pergunta é sobre o campo Estado de cada tarefa, nunca sobre a presença de uma linha
+  # em qualquer ponto do arquivo: varrer o arquivo inteiro atrás da linha de bloqueio fazia
+  # toda rodada posterior a um bloqueio morrer na primeira iteração, sem dizer qual tarefa.
+  bloqueadas="$(blocked_tasks "$queue")"
+  if [ -n "$bloqueadas" ]; then
+    echo "ralph: tarefa bloqueada — desbloqueio é humano:"
+    printf '  %s\n' $bloqueadas
+    for b in $bloqueadas; do
+      printf '    %s\n' "$(task_field "$queue" "$b" Bloqueio)"
+    done
+    exit 1
+  fi
+
+  if [ "$(git -C "$repo_root" rev-parse HEAD)" = "$head_before" ]; then
+    # HEAD parado tem duas causas muito diferentes, e tratá-las igual esconde a única que
+    # não é problema de código: o portão liberar o turno por infraestrutura ausente. Quem
+    # sabe distinguir é o próprio portão, que anuncia o veredito antes de soltar.
+    if grep -qs 'build-gate:.*INFRAESTRUTURA' "$logdir/iter-$i.log"; then
+      echo "ralph: iteração $i liberada por infraestrutura, sem commit — ambiente, não código."
+      exit 2
+    fi
+    echo "ralph: iteração $i não produziu commit (saída do claude: $st) — parando."; exit 1
+  fi
+  commit="$(git -C "$repo_root" log -1 --pretty=%h)"
+  echo "  ✓ $(git -C "$repo_root" log -1 --pretty=%s)"
+  echo "  · sessão: $sid  (claude --resume $sid)"
+  printf '%s  %s  %s  %s\n' "$stamp-iter$i" "$sid" "$commit" \
+    "$(git -C "$repo_root" log -1 --pretty=%s)" >> "$sessions"
+done
+
+echo; echo "ralph: teto de $max iterações atingido."

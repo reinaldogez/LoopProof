@@ -13,12 +13,18 @@
 #   Depende de: ...
 #   (texto livre)
 # O bloco vai do cabecalho ate a linha antes do proximo cabecalho de nivel dois, ou o fim.
+#
+# A linha `Bloqueio:` e parte do estado, nao anotacao livre: ela e escrita quando a tarefa
+# atinge o teto de tentativas e removida assim que o estado deixa de ser bloqueada.
 
-# tasks_file — imprime o caminho da fila e retorna zero se ela existir; nao-zero se ausente.
+# tasks_file — imprime o caminho da fila e retorna zero se ela existir; nao-zero se ausente
+# ou nao declarada no perfil. O nome do arquivo vem do perfil do repositorio: nenhum `.sh`
+# do harness cita o nome de um repositorio.
 tasks_file() {
   local root f
+  [ -n "${PERFIL_FILA:-}" ] || return 1
   root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-  f="$root/.specify/tasks-fcg-notifications-fn.md"
+  f="$root/$PERFIL_FILA"
   [ -f "$f" ] || return 1
   printf '%s\n' "$f"
 }
@@ -77,8 +83,28 @@ _rewrite_line() {
   mv "$tmp" "$file"
 }
 
+# remove_line_from_block <arquivo> <id> <prefixo> — apaga do bloco a linha que comeca com o
+# prefixo, se houver. Silencioso quando nao ha.
+remove_line_from_block() {
+  local file="$1" id="$2" prefix="$3" range start end tmp
+  range="$(task_block_range "$file" "$id")" || return 0
+  [ -n "$range" ] || return 0
+  start="${range% *}"; end="${range#* }"
+  tmp="$(mktemp)"
+  awk -v s="$start" -v e="$end" -v p="$prefix" '
+    NR >= s && NR <= e && index($0, p) == 1 { next }
+    { print }
+  ' "$file" > "$tmp"
+  mv "$tmp" "$file"
+}
+
 # set_field <arquivo> <id> <campo> <valor> — substitui a linha "Campo:" dentro do bloco.
 # Retorna nao-zero se o bloco nao existir ou o campo nao estiver presente nele.
+#
+# Efeito colateral deliberado: mover Estado para qualquer valor que nao seja bloqueada apaga
+# a linha Bloqueio do bloco. Ela descreve por que a tarefa parou, e uma tarefa que voltou a
+# andar nao tem por que parou. Deixada para tras, ela fazia toda rodada seguinte morrer na
+# primeira iteracao, porque a verificacao do laco varria o arquivo inteiro atras dessa linha.
 set_field() {
   local file="$1" id="$2" field="$3" value="$4" range start end target
   range="$(task_block_range "$file" "$id")" || return 1
@@ -89,6 +115,9 @@ set_field() {
   ' "$file")"
   [ -n "$target" ] || return 1
   _rewrite_line "$file" "$target" "$field: $value"
+  if [ "$field" = "Estado" ] && [ "$value" != "bloqueada" ]; then
+    remove_line_from_block "$file" "$id" "Bloqueio:"
+  fi
 }
 
 # append_line_to_block <arquivo> <id> <linha> — insere uma linha logo apos o ultimo campo
@@ -127,11 +156,72 @@ in_progress_task() {
   printf '%s' "$ids"
 }
 
-# leak_scan_staged — roda os tres checks de nao-vazamento contra o indice atual, com os
-# mesmos padroes do gancho de pre-commit, para paridade exata. Imprime o que achou no
-# stderr e retorna nao-zero se houver vazamento. Serve ao gate, cuja cadeia de pre-commit
-# nao dispara para comando originado de dentro de outro gancho.
+# blocked_tasks <arquivo> — imprime, um por linha, o id de cada tarefa bloqueada.
+# O laco usa isto para nomear a tarefa ao parar. A pergunta e sobre o campo Estado da
+# tarefa, nunca sobre a presenca da linha Bloqueio em qualquer ponto do arquivo.
+blocked_tasks() {
+  awk '
+    /^## / { id = $2 }
+    /^Estado: *bloqueada/ && id { print id }
+  ' "$1"
+}
+
+# registrar_tentativa <arquivo> <id> <resumo> — conta uma tentativa na tarefa e decide se
+# ela ainda tem folga ou se bateu o teto.
+#
+# Este e o unico lugar que sabe o que "terceira falha" significa. Antes, so a reprovacao de
+# build, estilo e teste checava o teto; as reprovacoes por vazamento e por finding de revisao
+# incrementavam o contador e nunca bloqueavam, entao um falso positivo teimoso queimava a
+# rodada inteira numa tarefa so, com a contagem subindo e nenhuma linha de Bloqueio escrita.
+#
+# Retorna:
+#   0  — contou a tentativa, ainda ha folga (o chamador retem o turno)
+#   10 — atingiu o teto; a tarefa foi marcada bloqueada com linha de Bloqueio
+registrar_tentativa() {
+  local file="$1" id="$2" resumo="$3" attempts next teto
+  teto="${PERFIL_TENTATIVAS_TETO:-3}"
+  attempts="$(task_field "$file" "$id" Tentativas)"
+  [ -n "$attempts" ] || attempts=0
+  next=$((attempts + 1))
+  if [ "$next" -ge "$teto" ]; then
+    set_field "$file" "$id" Estado "bloqueada"
+    set_field "$file" "$id" Tentativas "$next"
+    [ -n "$resumo" ] || resumo="falha repetida sem resumo"
+    remove_line_from_block "$file" "$id" "Bloqueio:"
+    append_line_to_block "$file" "$id" "Bloqueio: $resumo"
+    return 10
+  fi
+  set_field "$file" "$id" Tentativas "$next"
+  return 0
+}
+
+# caminho_ignoravel <caminho> — 0 quando o caminho e artefato que o harness nunca prepara
+# para commit. Definido num lugar so porque duas decisoes dependem dele e precisam
+# concordar: o que o portao recusa preparar, e o que a pre-condicao de arvore limpa aceita
+# encontrar. Se elas discordarem, saida de compilacao no diretorio de trabalho impede toda
+# rodada de comecar, mesmo sem poder entrar em commit nenhum.
+caminho_ignoravel() {
+  case "$1" in
+    */bin/*|*/obj/*|bin/*|obj/*|*/publish/*|publish/*|*.zip) return 0 ;;
+    .specify/*|*/.specify/*|.claude/*|*/.claude/*) return 0 ;;
+    */bin|bin|*/obj|obj) return 0 ;;
+  esac
+  return 1
+}
+
+# leak_scan_staged — roda os tres checks de nao-vazamento contra o indice atual. Imprime o
+# que achou no stderr e retorna nao-zero se houver vazamento.
+#
+# A regra de nao-vazamento e variavel de perfil, nao invariante de metodo: ela existe onde os
+# artefatos de planejamento sao excluidos do controle de versao, e nao existe no repositorio
+# que versiona o proprio metodo. Perfil com a regra desligada devolve limpo sem varrer nada.
+#
+# Os checks 1 e 2 varrem o repositorio inteiro, nao o diff preparado, entao uma violacao
+# pre-existente reprova todo commit ate ser saneada. Isso e deliberado — mas significa que
+# instalar o harness num repositorio com historico exige varrer o HEAD antes da primeira
+# rodada, e sanear em tarefa propria se acusar.
 leak_scan_staged() {
+  [ "${PERFIL_NAO_VAZAMENTO:-0}" = "1" ] || return 0
   local leak=0 hits1 hits2 hits3
   hits1="$(git ls-files | grep -E 'CLAUDE\.md|\.specify|\.claude' || true)"
   if [ -n "$hits1" ]; then

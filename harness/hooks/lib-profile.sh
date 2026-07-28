@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Perfil do repositorio, carregado com source pelos pontos de entrada do harness.
+#
+# Nada aqui roda ao ser carregado alem da propria leitura do perfil: o resto sao definicoes
+# de funcao e valores padrao.
+#
+# A razao de existir: o harness carregava o perfil do repositorio-piloto dentro do que
+# deveria ser metodo — caminho da fila, convencao de suite de teste, comandos do portao,
+# precedentes do revisor e a regra de nao-vazamento estavam embutidos no fonte. Cada um
+# desses e variavel por repositorio, e instalar num repositorio novo exigia editar `.sh`.
+# Agora eles sao declarados num unico arquivo, e nenhum `.sh` cita nome de repositorio.
+#
+# O arquivo instalado e `<repo>/.claude/perfil.sh`. Este lib e carregado tanto de
+# `.claude/` (o laco) quanto de `.claude/hooks/` (os ganchos), entao a busca sobe um nivel
+# quando preciso.
+
+# ---- Valores padrao -------------------------------------------------------------------
+# Todo padrao aqui e conservador: o que nao for declarado ou nao tem efeito, ou falha alto.
+# Nenhum padrao faz o gate passar por omissao.
+
+PERFIL_NOME="${PERFIL_NOME:-}"
+# Caminho da fila, relativo a raiz do repositorio. Sem ele a camada de fila fica inerte.
+PERFIL_FILA="${PERFIL_FILA:-}"
+# Arquivo de fatos verificados, so para mensagem ao agente.
+PERFIL_FATOS="${PERFIL_FATOS:-}"
+# Alvo de build explicito (solution ou projeto), relativo a raiz. Vazio = descoberta.
+PERFIL_ALVO="${PERFIL_ALVO:-}"
+# Modo de selecao de suite: "todas" | "referencia".
+PERFIL_SUITES_MODO="${PERFIL_SUITES_MODO:-todas}"
+# Regra de nao-vazamento: 1 liga as varreduras, 0 desliga. Repositorio que versiona os
+# proprios artefatos de metodo declara 0.
+PERFIL_NAO_VAZAMENTO="${PERFIL_NAO_VAZAMENTO:-0}"
+# Arquivo de precedentes do revisor, relativo a `.claude/`. Vazio = revisor sem precedentes.
+PERFIL_PRECEDENTES="${PERFIL_PRECEDENTES:-}"
+# Teto de tentativas antes de bloquear a tarefa, e teto de reverificacao dentro do turno.
+PERFIL_TENTATIVAS_TETO="${PERFIL_TENTATIVAS_TETO:-3}"
+PERFIL_REENTRADA_TETO="${PERFIL_REENTRADA_TETO:-6}"
+
+# Arrays so ganham valor padrao se o perfil nao os declarar; declara-los vazios aqui
+# apagaria o que o perfil escreveu quando este lib for carregado duas vezes.
+declare -a PERFIL_PORTAO 2>/dev/null || true
+declare -a PERFIL_SUITES 2>/dev/null || true
+declare -a PERFIL_ENV 2>/dev/null || true
+
+# ---- Carga ----------------------------------------------------------------------------
+
+# perfil_arquivo <dir_do_chamador> — imprime o caminho do perfil, se existir.
+perfil_arquivo() {
+  local d="$1"
+  if [ -f "$d/perfil.sh" ]; then printf '%s\n' "$d/perfil.sh"; return 0; fi
+  if [ -f "$d/../perfil.sh" ]; then printf '%s\n' "$d/../perfil.sh"; return 0; fi
+  return 1
+}
+
+# carrega_perfil <dir_do_chamador> — le o perfil. Retorna 1 se nao houver arquivo.
+carrega_perfil() {
+  local f
+  f="$(perfil_arquivo "$1")" || return 1
+  # shellcheck disable=SC1090
+  . "$f"
+  PERFIL_ARQUIVO="$f"
+  return 0
+}
+
+# perfil_exige <dir_do_chamador> — carrega e aborta com mensagem se faltar.
+# Sai com 1 (e nao 2) de proposito: repositorio sem perfil e erro de instalacao, nao de
+# codigo do agente. Prender o turno nao ajuda, porque o agente nao instala o proprio harness.
+perfil_exige() {
+  if ! carrega_perfil "$1"; then
+    echo "perfil: nenhum perfil.sh instalado ao lado dos ganchos." >&2
+    echo "perfil: o harness nao roda sem perfil — instale um antes de soltar o laco." >&2
+    exit 1
+  fi
+}
+
+# ---- Consultas derivadas ---------------------------------------------------------------
+
+# perfil_exporta_env — exporta as variaveis declaradas em PERFIL_ENV para os comandos do
+# portao. Serve, por exemplo, para desligar um gancho de pre-commit do repositorio enquanto
+# o laco roda, evitando que a mesma verificacao pague duas vezes por tarefa.
+perfil_exporta_env() {
+  local kv
+  for kv in "${PERFIL_ENV[@]:-}"; do
+    [ -n "$kv" ] || continue
+    export "${kv?}"
+  done
+}
+
+# perfil_portao_ou_padrao — imprime, uma por linha, as etapas do portao. Sem declaracao no
+# perfil, cai nas tres etapas classicas, que valem para qualquer repositorio .NET.
+perfil_portao_ou_padrao() {
+  if [ "${#PERFIL_PORTAO[@]}" -gt 0 ]; then
+    printf '%s\n' "${PERFIL_PORTAO[@]}"
+  else
+    printf '%s\n' 'dotnet build {alvo}' 'dotnet format style {alvo} --verify-no-changes'
+  fi
+}
