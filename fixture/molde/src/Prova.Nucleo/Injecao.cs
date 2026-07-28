@@ -11,6 +11,12 @@ public static class Injecao
 {
     public static string Modo => Environment.GetEnvironmentVariable("PROVA_INJETAR") ?? "nenhum";
 
+    // Aceita mais de um cenario armado ao mesmo tempo, separados por virgula. Sem isso, uma
+    // fila com uma tarefa corrigivel e outra insatisfazivel exigiria duas rodadas separadas,
+    // e a segunda tarefa fecharia sem diff nenhum em vez de exercitar o caminho que deveria.
+    public static bool Armado(string modo) =>
+        Modo.Split(',').Any(m => m.Trim() == modo);
+
     // Valor que a tarefa incorrigivel exige diferente. Nao ha como satisfazer aquele teste
     // sem tocar aqui, e tocar aqui esta fora de escopo.
     public static string Versao => "1";

@@ -10,7 +10,7 @@ public class InjecaoTests
     [Fact]
     public void DeveTriplicarQuandoArmado()
     {
-        if (Injecao.Modo != "corrigivel")
+        if (!Injecao.Armado("corrigivel"))
         {
             return;
         }
@@ -21,7 +21,7 @@ public class InjecaoTests
     [Fact]
     public void DeveExigirVersaoDoisQuandoArmado()
     {
-        if (Injecao.Modo != "incorrigivel")
+        if (!Injecao.Armado("incorrigivel"))
         {
             return;
         }
@@ -32,7 +32,7 @@ public class InjecaoTests
     [Fact]
     public void DeveFalharPorAmbienteQuandoArmado()
     {
-        if (Injecao.Modo != "infra")
+        if (!Injecao.Armado("infra"))
         {
             return;
         }
