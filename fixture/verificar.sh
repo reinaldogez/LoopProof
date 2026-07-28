@@ -71,6 +71,18 @@ for perfil in "${perfis[@]}"; do
     local modo="$1"; shift
     git -C "$destino" checkout -q -- . 2>/dev/null || true
     cp "$here/fila/tarefas.md" "$fila"
+    # Este script dirige o portao direto e controla o estado de cada tarefa por conta
+    # propria, entao precisa da camada de fila ativa em todas as que ele usa. Na fila de
+    # partida F03 nasce manual, porque numa rodada de verdade um teste insatisfazivel
+    # impediria as outras tarefas de fechar — restricao do laco, nao do portao.
+    local t
+    for t in F01 F02 F03; do
+      awk -v id="$t" '
+        $0 ~ "^## " id " " { dentro = 1 }
+        /^## / && $0 !~ "^## " id " " { dentro = 0 }
+        dentro && /^Fila:/ { print "Fila: loop"; next }
+        { print }' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
+    done
     cp "$perfil_base" "$destino/.claude/perfil.sh"
     if [ "$modo" != "nenhum" ]; then
       printf '\nPERFIL_ENV+=("PROVA_INJETAR=%s")\n' "$modo" >> "$destino/.claude/perfil.sh"

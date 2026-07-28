@@ -76,6 +76,33 @@ HARNESS_CONTRATOS_DIR="$here/contratos" \
 # A fila e a injecao entram depois da instalacao, no diretorio excluido.
 mkdir -p "$destino/.specify"
 cp "$here/fila/tarefas.md" "$destino/.specify/tarefas.md"
+
+# Ajusta a fila ao cenario armado.
+#
+# O portao roda a suite inteira, nao so o teste da tarefa da vez. Logo, um teste
+# insatisfazivel armado deixa a suite vermelha desde a primeira iteracao, e nenhuma tarefa
+# anterior a ele consegue fechar — o laco morreria bloqueando a tarefa errada, que por acaso
+# estava na frente. A tarefa insatisfazivel roda sozinha, na propria rodada; as outras ficam
+# na fila manual, que o laco nunca escolhe.
+fila_marca() {
+  awk -v id="$1" -v v="$2" '
+    $0 ~ "^## " id " " { dentro = 1 }
+    /^## / && $0 !~ "^## " id " " { dentro = 0 }
+    dentro && /^Fila:/ { print "Fila: " v; next }
+    { print }' "$destino/.specify/tarefas.md" > "$destino/.specify/tarefas.tmp" \
+    && mv "$destino/.specify/tarefas.tmp" "$destino/.specify/tarefas.md"
+}
+
+case ",$injetar," in
+  *,incorrigivel,*)
+    fila_marca F01 manual; fila_marca F02 manual; fila_marca F03 loop
+    cenario="bloqueio (F03 sozinha)"
+    ;;
+  *)
+    fila_marca F01 loop; fila_marca F02 loop; fila_marca F03 manual
+    cenario="ciclo completo (F01 e F02)"
+    ;;
+esac
 cat > "$destino/.specify/repo-facts.md" <<'EOF'
 # Fatos verificados — repositório de prova
 
@@ -95,3 +122,4 @@ if [ "$injetar" != "nenhum" ]; then
 fi
 
 echo "$destino"
+echo "materializar: perfil $perfil · injecao ${injetar} · cenario de fila: ${cenario}" >&2

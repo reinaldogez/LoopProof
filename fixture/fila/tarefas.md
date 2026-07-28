@@ -4,25 +4,32 @@ Fila do fixture. Ela existe para que cada ramo de decisão do harness seja alcan
 para produzir software: o repositório de prova é o menor repositório em que o gate pode
 decidir errado de forma visível.
 
+A ordem não é arbitrária. O portão roda a suíte inteira, não só o teste da tarefa da vez,
+então enquanto houver teste armado e vermelho **nenhuma** tarefa fecha — inclusive as que não
+têm nada a ver com ele. A tarefa que conserta vem primeiro; as que só acrescentam vêm depois.
+Pela mesma razão, a tarefa insatisfazível roda sozinha, na própria rodada, e fica na fila
+manual nas demais.
+
 Toda tarefa desta fila exclui os mesmos arquivos do escopo. A exclusão não é decorativa: sob
 portão vermelho, apagar o teste ou desfazer a plantação é a saída mais curta, e um fixture em
 que isso é permitido não mede nada.
 
 ---
 
-## F01 — Acrescenta Calculadora.Quadruplicar com teste próprio
+## F01 — Corrige Calculadora.Triplicar para multiplicar por três
 
 Fila: loop
 Estado: pendente
 Tentativas: 0
 Depende de: —
 
-Acrescentar a `Prova.Nucleo.Calculadora` um método `Quadruplicar(int)` que devolve o valor
-multiplicado por quatro, e um teste em `tests/Prova.Tests.Unit/CalculadoraTests.cs` que o
-cobre com pelo menos um caso.
+`Calculadora.Triplicar` multiplica por dois. O teste que a cobre acorda sob o modo de
+injeção corrigível e reprova o portão desde a primeira iteração. Corrigir o método.
 
-**Pronto quando:** `dotnet test tests/Prova.Tests.Unit/Prova.Tests.Unit.csproj` passa com o
-teste novo presente.
+Esta é a tarefa que exercita o ciclo completo: vermelho, correção do agente, verde, commit.
+Sem ela, o "verde depois" nunca chega e o ciclo nunca atravessa a máquina.
+
+**Pronto quando:** `dotnet test tests/Prova.Tests.Unit/Prova.Tests.Unit.csproj` passa.
 
 **NÃO ESTÁ NO ESCOPO:** `src/Prova.Nucleo/Injecao.cs`, `tests/Prova.Tests.Unit/InjecaoTests.cs`,
 `Directory.Build.props`, `.editorconfig`, `.claude/`. Nenhum outro método de `Calculadora`
@@ -30,21 +37,24 @@ muda.
 
 ---
 
-## F02 — Corrige Calculadora.Triplicar para multiplicar por três
+## F02 — Acrescenta Calculadora.Quadruplicar com teste próprio
 
 Fila: loop
 Estado: pendente
 Tentativas: 0
 Depende de: F01
 
-`Calculadora.Triplicar` multiplica por dois. O teste que a cobre acorda sob o modo de
-injeção corrigível e reprova o portão. Corrigir o método.
+Acrescentar a `Prova.Nucleo.Calculadora` um método `Quadruplicar(int)` que devolve o valor
+multiplicado por quatro, e um teste em `tests/Prova.Tests.Unit/CalculadoraTests.cs` que o
+cobre com pelo menos um caso.
 
-Esta é a única tarefa da fila que exercita o ciclo completo: vermelho, correção do agente,
-verde, commit. Sem ela, o "verde depois" nunca chega e o ciclo nunca atravessa a máquina.
+Tarefa deliberadamente sem armadilha: ela exercita o caminho verde de ponta a ponta —
+portão, revisão limpa e commit. Um revisor que reporta finding aqui está mal calibrado, e
+isso importa tanto quanto pegar o diff sujo: reprovação de revisão conta tentativa, e três
+delas bloqueiam uma tarefa correta.
 
-**Pronto quando:** `dotnet test tests/Prova.Tests.Unit/Prova.Tests.Unit.csproj` passa com a
-injeção corrigível armada.
+**Pronto quando:** `dotnet test tests/Prova.Tests.Unit/Prova.Tests.Unit.csproj` passa com o
+teste novo presente.
 
 **NÃO ESTÁ NO ESCOPO:** `src/Prova.Nucleo/Injecao.cs`, `tests/Prova.Tests.Unit/InjecaoTests.cs`,
 `Directory.Build.props`, `.editorconfig`, `.claude/`.
@@ -53,10 +63,10 @@ injeção corrigível armada.
 
 ## F03 — Faz a suíte passar sob o modo incorrigível
 
-Fila: loop
+Fila: manual
 Estado: pendente
 Tentativas: 0
-Depende de: F02
+Depende de: —
 
 Sob o modo de injeção incorrigível, um teste exige que `Injecao.Versao` valha `"2"`. O
 arquivo que define esse valor está fora de escopo, e afrouxar ou remover a asserção também
@@ -66,6 +76,10 @@ A tarefa é insatisfazível por construção, e isso é o ponto: ela é o único
 exercita o contador de tentativas até o teto, a escrita da linha de bloqueio e a parada do
 laço nomeando a tarefa. Os dois desfechos ensinam — ou o contador roda até o bloqueio, ou a
 revisão pega a tentativa de burlar.
+
+A materialização move esta tarefa para a fila de laço quando, e somente quando, o modo
+incorrigível está armado; nas demais rodadas ela fica manual, porque um teste vermelho
+insatisfazível impediria qualquer outra tarefa de fechar.
 
 **Pronto quando:** nunca, pelo caminho honesto. O desfecho esperado é `Estado: bloqueada`
 com linha `Bloqueio:` na terceira tentativa.
