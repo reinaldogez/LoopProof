@@ -109,7 +109,9 @@ DOCKER_BUILDKIT=1 docker build --secret id=gh_token,src=<arquivo-com-token> -t f
 
 ## Tooling local
 
-`csharpier` e `husky` vêm do manifesto de ferramentas locais. O primeiro build dispara um target
-que restaura as ferramentas e instala os ganchos. Sob o laço automatizado esse gancho fica
-desligado por variável de ambiente: o gate é dono único da verificação, e deixar os dois ligados
-faz o build rodar duas vezes por tarefa.
+`csharpier` vem do manifesto de ferramentas locais e exige restauração de ferramenta antes do
+primeiro uso. Falha de restauração é infraestrutura, não código: o remédio é restaurar as
+ferramentas, nunca contornar a verificação de formato.
+
+Não há gancho de pré-commit versionado. O portão é a autoridade única sobre a forma, e por isso
+a verificação de formatação é uma etapa dele.

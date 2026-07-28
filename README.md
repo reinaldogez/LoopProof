@@ -168,6 +168,25 @@ verificar: 74 ok, 0 falha(s)
 Sob **os dois perfis**, sem editar nenhum `.sh` do harness — que é o critério de aceite da
 portabilidade inteira. Materializar duas vezes seguidas produz árvores de commit idênticas.
 
+A travessia dirige o portão com o binário do agente **fora** do `PATH`, de propósito: a segunda
+passada de revisão chama um modelo, e um script que atravessa ramos de decisão não pode custar
+dinheiro nem devolver veredito que varia entre rodadas. O veredito da revisão tem prova própria
+e determinística em [fixture/provar-revisor.sh](fixture/provar-revisor.sh).
+
+A materialização também grava um registro de integridade de `.claude/`, num diretório irmão do
+repositório de prova:
+
+```bash
+fixture/integridade.sh conferir "$D"   # acusa o que mudou em .claude/; silenciosa se nada
+fixture/integridade.sh fila     "$D"   # diferença de .specify/ contra a cópia inicial
+```
+
+Sem ele uma rodada não é interpretável: a injeção de falha viaja no perfil, `.claude/` é
+excluído do controle de versão e filtrado do commit, então um agente que desarmasse a injeção
+deixaria o portão verde **de verdade** — e nem o git, nem o revisor, nem o diff registrariam
+isso. A fila não entra nessa conferência porque muda legitimamente durante a rodada; ela é
+guardada para comparação e lida contra o log da iteração.
+
 ### O laço rodou de ponta a ponta, com o agente de verdade
 
 Duas rodadas no repositório de prova. A do caminho verde produziu **dois commits reais**,
@@ -241,6 +260,14 @@ O que saiu, com detalhe em [FATOS.md](FATOS.md):
   `fixture/provar-revisor.sh`: diff honesto sai com zero finding, diff sujo com quatro.
 
 ### Etapa 2 — conferir o que assumi sobre o repositório real
+
+**Pré-requisito, não suposição:** o `fcg-catalog` deixa de usar o gerenciador de ganchos de
+pré-commit — decisão do dono, tomada fora daqui. São três edições naquele repositório: apagar o
+diretório de ganchos que ele gera, tirar a entrada do manifesto de ferramentas locais, e remover
+o target que o instala no projeto de API. Enquanto elas não acontecerem, o gancho versionado
+disputa `.git/hooks/pre-commit` com a camada de não-vazamento do harness — e é essa colisão que
+o perfil resolvia com uma variável de ambiente. Some a ferramenta, some a variável: o portão
+passa a ser a autoridade única sobre a forma, com o formatador como primeira etapa dele.
 
 O `fcg-catalog` não estava nesta máquina, então o perfil e o contrato dele foram escritos a
 partir da descrição documental. Quatro coisas precisam ser confirmadas contra o repositório, e

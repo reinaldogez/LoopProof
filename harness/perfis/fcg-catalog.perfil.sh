@@ -21,19 +21,15 @@ PERFIL_ALVO=""
 
 # Portao de conclusao — quatro comandos, contando o teste que roda depois.
 #
-# O formatador de terceiros entra porque o gancho de pre-commit versionado do repositorio o
-# cobra de qualquer jeito. Sem ele aqui, o portao fecha verde e o commit falha depois, com
-# uma causa que o portao nao anunciou; tres dessas bloqueiam uma tarefa correta.
+# O formatador de terceiros entra porque o repositorio cobra a forma dele, e o portao e a
+# unica autoridade sobre a forma: nao ha mais gancho de pre-commit versionado cobrando o
+# mesmo. Sem esta etapa aqui, uma violacao de formatacao atravessaria o turno inteiro sem
+# ninguem reprovar.
 PERFIL_PORTAO=(
   "dotnet csharpier check ."
   "dotnet build {alvo}"
   "dotnet format style {alvo} --verify-no-changes"
 )
-
-# O gancho de pre-commit do gerenciador de tarefas fica desligado enquanto o laco roda: o
-# portao acima ja cobre o mesmo terreno, e deixar os dois ligados faz o build rodar duas
-# vezes por tarefa num repositorio cuja suite ja e cara.
-PERFIL_ENV=("HUSKY=0")
 
 # Suites declaradas. A convencao de nome aqui nao segue o sufixo por projeto — sao tres
 # suites por natureza de teste, nao uma por projeto de producao — entao a selecao e por

@@ -41,11 +41,9 @@ dotnet format style --verify-no-changes
 dotnet test
 ```
 
-O formatador de terceiros entra no portão porque o gancho de pré-commit versionado do repositório
-o cobra de qualquer jeito: sem ele no portão, o gate fecha verde e o commit falha depois, com uma
-causa que o gate não anunciou. O laço roda com o gancho de pré-commit do gerenciador de tarefas
-desligado — o gate é dono único da verificação, e deixar os dois ligados faz o build rodar duas
-vezes por tarefa.
+O formatador de terceiros entra no portão porque o repositório cobra a forma dele e **não há
+gancho de pré-commit versionado** cobrando o mesmo: o portão é a autoridade única sobre a forma.
+Sem essa etapa, uma violação de formatação atravessa o turno inteiro sem ninguém reprovar.
 
 ## Como o repositório compila
 

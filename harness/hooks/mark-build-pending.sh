@@ -29,7 +29,7 @@ carrega_perfil "$here" 2>/dev/null || true
 . "$here/lib-tasks.sh" 2>/dev/null || true
 
 input="$(cat)"
-file_path="$(json_string "$input" '.tool_input.file_path' file_path 2>/dev/null || true)"
+file_path="$(json_string "$input" '.tool_input.file_path' file_path tool_input 2>/dev/null || true)"
 
 case "$file_path" in
   *.cs|*.csproj) printf '%s\n' "$file_path" >> "$here/.build-pending" ;;

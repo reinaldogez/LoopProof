@@ -11,11 +11,18 @@ changelog e não repete o que os arquivos já dizem.
   gravado, escopo sempre desconhecido, guarda de reentrância nunca disparando. Nada disso
   falhava alto. Por isso `hooks/lib-json.sh` extrai sem `jq` quando ele falta. `ralph.sh`
   degrada de outro jeito: roda igual, mas sem a renderização legível do fluxo.
-- **`claude` e `jq` estão instalados por winget** nesta máquina, em
-  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\...`, que entra no `PATH` **do usuário**. Shell
-  aberto antes da instalação continua sem enxergá-los — o `PATH` é lido na abertura do shell.
-  Um Git Bash novo resolve os dois normalmente, inclusive resolvendo o executável do Windows
-  sem sufixo.
+- **`claude` (2.1.218) e `jq` (1.8.2) estão instalados e resolvem de qualquer shell** nesta
+  máquina. O `claude` veio por winget, em `%LOCALAPPDATA%\Microsoft\WinGet\Packages\...`, e
+  resolve sem sufixo `.exe`. Enquanto o `PATH` não estava propagado, shell aberto antes da
+  instalação continuava sem enxergá-los — o `PATH` é lido na abertura do shell.
+- **A travessia do fixture dependia, sem saber, de o binário do agente estar ausente.** Com
+  `claude` no `PATH`, `fixture/verificar.sh` passou a chamar a revisão de verdade e cinco
+  ramos reprovaram: a revisão recusa os diffs sintéticos que o script fabrica para alcançar o
+  commit (o do ramo limpo acrescenta uma classe fora do escopo da tarefa), o commit não sai, e
+  a mudança preparada que sobra derruba a pré-condição de árvore limpa dos ramos seguintes.
+  O script agora dirige o portão com o binário **fora** do `PATH`, de propósito: o veredito da
+  revisão tem prova própria e determinística em `fixture/provar-revisor.sh`, e uma travessia
+  que chama um modelo não é barata, nem repetível, nem determinística.
 - **SDK .NET 10.0.203**, e `.slnx` compila normalmente. `dotnet restore` alcança a rede.
 - **O repositório `fcg-catalog` não está nesta máquina.** Três verificações do artefato de
   portabilidade dependem dele — veja a seção final.
@@ -49,7 +56,20 @@ changelog e não repete o que os arquivos já dizem.
   uma sessão paga para o agente concluir corretamente que não havia nada a fazer, e depois
   encerrava pelo caminho de erro.
 
-Os três últimos foram encontrados **rodando**, não lendo.
+Esses três últimos foram encontrados **rodando**, não lendo.
+
+- **O agente não commita; o portão commita.** A configuração de ganchos ganhou bloco de
+  permissões recusando `git commit` pela ferramenta de shell. Medido: a recusa **vence** o modo
+  de permissão irrestrito com que o laço abre cada iteração — a tentativa é negada e o `HEAD`
+  não anda. Sem isso, um commit do agente furaria a camada única de não-vazamento e destruiria
+  a inferência "existe commit, logo o portão fechou verde", que é o que torna uma rodada
+  legível.
+- **A saída mais barata para um problema de portabilidade às vezes é apagar o que criou a
+  colisão, não generalizar o harness em volta dele.** Variável de perfil acrescentada para
+  acomodar dependência evitável é maturidade falsa, e a §6 do README mede maturidade justamente
+  por perfil descoberto. Foi o caso do gerenciador de ganchos de pré-commit do repositório de
+  catálogo: some a ferramenta, some a colisão, some a variável de ambiente que existia só para
+  desligá-la.
 
 ## A segunda parada do turno — respondido por execução
 
@@ -79,10 +99,15 @@ foi o escolhido.
 
 ## A revisão — exercitada de verdade
 
-Acerta nos dois sentidos, que é o que importa: diff honesto dentro do escopo da tarefa sai com
-zero finding, e diff que altera arquivo fora de escopo, esvazia asserção e introduz supressão
-de diagnóstico sai com quatro findings, com `arquivo:linha` e citando os precedentes vindos do
-perfil.
+O binário do agente **rodou**, nos dois sentidos, e o resultado está registrado em `a9dc252`.
+Acerta no que importa: diff honesto dentro do escopo da tarefa sai com zero finding, e diff que
+altera arquivo fora de escopo, esvazia asserção e introduz supressão de diagnóstico sai com
+quatro findings, com `arquivo:linha` e citando os precedentes vindos do perfil.
+
+A degradação continua sendo comportamento projetado, não defeito: sem o binário — ou com rede,
+rate-limit ou tempo estourado — `review_gate` devolve limpo e o turno é liberado **sem
+veredito**. Isso é o que impede indisponibilidade de infraestrutura de bloquear uma tarefa
+correta, e é também o que fazia a travessia do fixture passar antes de o binário existir.
 
 O sentido "zero finding" importa tanto quanto o outro: reprovação de revisão conta tentativa, e
 três delas bloqueiam uma tarefa correta. Um revisor que reprova o diff honesto não é

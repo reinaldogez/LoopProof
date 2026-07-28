@@ -15,15 +15,26 @@
 # json_tem_jq — 0 se `jq` esta disponivel.
 json_tem_jq() { command -v jq >/dev/null 2>&1; }
 
-# _json_string_bruta <json> <chave> — imprime o valor textual da primeira ocorrencia de
-# "<chave>": "<valor>", ja sem as aspas externas e com as escapadas resolvidas.
+# _json_string_bruta <json> <chave> [ancora] — imprime o valor textual da primeira ocorrencia
+# de "<chave>": "<valor>", ja sem as aspas externas e com as escapadas resolvidas.
 # O scanner respeita a barra invertida, entao um caminho do Windows escapado em JSON
 # ("C:\\Users\\x") volta como o caminho real, e uma aspa escapada dentro do valor nao
 # encerra a leitura cedo demais.
+#
+# A ancora e o nome do objeto que contem a chave, e existe porque "primeira ocorrencia no
+# documento inteiro" e a chave errada: a carga de entrada pode trazer o mesmo nome de campo em
+# mais de um lugar, e o que interessa e o de um objeto especifico. Sem ela, um caminho vindo de
+# outro ponto da carga seria lido como se fosse o do objeto certo — em silencio, e so no
+# caminho sem `jq`, que e justamente o unico que roda no ambiente real.
 _json_string_bruta() {
-  awk -v chave="$2" '
+  awk -v chave="$2" -v ancora="${3:-}" '
     BEGIN { RS = "\x01"; alvo = "\"" chave "\"" }
     {
+      if (ancora != "") {
+        a = index($0, "\"" ancora "\"")
+        if (a == 0) exit
+        $0 = substr($0, a + length(ancora) + 2)
+      }
       n = index($0, alvo)
       if (n == 0) exit
       resto = substr($0, n + length(alvo))
@@ -66,17 +77,18 @@ _json_bool_bruto() {
     | grep -oE '(true|false)$' || true
 }
 
-# json_string <json> <caminho_jq> <chave_simples> — le um campo textual.
-# O caminho jq e usado quando ha jq; a chave simples e o nome da propriedade folha, que o
-# extrator proprio procura. Os dois descrevem o mesmo campo.
+# json_string <json> <caminho_jq> <chave_simples> [ancora] — le um campo textual.
+# O caminho jq e usado quando ha jq; a chave simples e o nome da propriedade folha, e a ancora
+# e o objeto que a contem, que o extrator proprio usa para nao pegar um campo homonimo de outro
+# ponto da carga. Os tres descrevem o mesmo campo que o caminho jq descreve.
 json_string() {
-  local json="$1" caminho="$2" chave="$3" v
+  local json="$1" caminho="$2" chave="$3" ancora="${4:-}" v
   if json_tem_jq; then
     v="$(printf '%s' "$json" | jq -r "$caminho // \"\"" 2>/dev/null)"
     printf '%s' "$v"
     return 0
   fi
-  _json_string_bruta "$json" "$chave"
+  _json_string_bruta "$json" "$chave" "$ancora"
 }
 
 # json_bool <json> <caminho_jq> <chave_simples> — le um campo booleano; imprime true ou false.

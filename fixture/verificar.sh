@@ -39,6 +39,7 @@ falhou=0
 # travessia passava por isso. Assim que ele entrou, cinco ramos passaram a reprovar — nao por
 # defeito do portao, mas porque a revisao real recusa os diffs sinteticos que este script
 # fabrica para chegar ate o commit.
+#
 # O filtro e por PRESENCA do executavel em cada entrada do caminho de busca, e nao pelo
 # diretorio que `command -v` devolve: a mesma maquina pode ter mais de uma instalacao — a do
 # gerenciador de pacotes e a do instalador nativo — e remover so a primeira deixa a segunda
@@ -120,6 +121,17 @@ for perfil in "${perfis[@]}"; do
   espera_saida 1 "$st" "a conferencia acusa edicao a mao no perfil"
   espera_texto "$saida" "ALTERADO .*perfil\.sh" "a conferencia nomeia o arquivo alterado"
   cp "$perfil_base" "$destino/.claude/perfil.sh"
+
+  # ---- 0b. extracao de JSON ancorada no objeto certo -----------------------------------
+  # O ramo sem jq e o unico que roda no ambiente real, e e ele que se prova aqui: a carga
+  # traz o mesmo nome de campo duas vezes, e o do objeto que interessa vem DEPOIS do outro.
+  carga='{"outro":{"file_path":"/nao/e/esse.cs"},"tool_input":{"file_path":"/e/esse.cs"}}'
+  obtido="$( . "$hooks/lib-json.sh"; _json_string_bruta "$carga" file_path tool_input )"
+  if [ "$obtido" = "/e/esse.cs" ]; then
+    ok "a extracao sem jq ancora a busca no objeto certo"
+  else
+    nok "a extracao sem jq ancora a busca no objeto certo" "veio '$obtido'"
+  fi
 
   # rearma <modo> [linhas extras de perfil] — devolve o repositorio ao estado inicial da
   # rodada e planta o modo pedido. A plantacao vive no perfil, que esta fora do escopo
