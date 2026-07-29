@@ -339,8 +339,47 @@ gastar qualquer coisa.
    cita, e o histórico não carrega marcador de processo. Não há saneamento a fazer antes da
    fila, o que era o risco caro: violação pré-existente reprova todo commit, para sempre,
    contando tentativa a cada volta.
-3. **Calibração do revisor** — **pendente**, e é a única das três que não depende nem da camada
-   de planejamento nem da instalação: roda em modo manual sobre os últimos commits do ramo
-   principal. Aquele código está entregue e aprovado, então qualquer finding ali é falso
-   positivo por definição, e cada um vira uma linha nova em
-   `harness/perfis/precedentes-fcg-catalog.md` antes da primeira rodada.
+3. **Calibração do revisor** — **feita em 29/07/2026**, seis commits, duas invocações cada.
+   Resultados na seção abaixo.
+
+## O que a calibração do revisor respondeu
+
+Seis commits escolhidos por conterem os padrões que as linhas de precedente preveem — domínio,
+persistência, pipeline e health, publicação transacional, consumo idempotente e código gerado
+de teste. Cada um revisado duas vezes, com e sem o arquivo de precedentes.
+
+- **O eixo de afirmação de arquitetura sem citação é o falso positivo sistemático.** Disparou em
+  quatro dos seis commits, sempre sobre comentário explicativo comum — exceção de domínio,
+  serviço de domínio, extensão de health, apoio de teste de comportamento. A lista de
+  precedentes não tinha **nenhuma** linha sobre esse eixo, então nada podia silenciá-lo. É de
+  longe o maior buraco encontrado, e uma linha nova o cobre inteiro.
+- **A comparação com/sem é mais fraca do que o desenho supunha, porque o revisor não é
+  determinístico nesse eixo.** No commit de domínio, os dois findings da rodada sem precedentes
+  apontaram arquivos **diferentes** dos dois findings da rodada com precedentes — mesmo diff,
+  mesma quantidade, alvos trocados. Logo, um finding que aparece de um lado e some do outro
+  **não** prova que a lista funcionou; pode ser só o modelo escolhendo outro alvo da mesma
+  classe. O que o par prova de verdade é o contrário: finding que persiste nas duas colunas é
+  sinal, não ruído. Ler a coluna "com" isolada teria dado a conclusão errada em dois commits.
+- **A premissa "código aprovado, logo todo finding é falso positivo" é sobre aprovação, não
+  sobre correção.** Dois findings persistiram nas duas colunas acusando teste tautológico nos
+  testes unitários dos dois ramos do consumer: um dublê de unidade de trabalho é criado em modo
+  estrito e nunca injetado no sujeito, que sequer recebe essa dependência — a verificação de
+  "nunca chamado" não pode falhar. Conferido no código: **procede**. O revisor achou defeito
+  real que a revisão humana deixou passar. Não vira linha de precedente: ensiná-lo a ignorar
+  dublê desconectado é o oposto do que o eixo existe para fazer.
+- **Uma invocação em doze caiu por indisponibilidade.** Nesse volume o ramo de infra não é
+  hipótese: é ~8% das chamadas. O script marca a calibração como incompleta e sai com código
+  não-zero por isso, em vez de deixar a lacuna passar por resultado limpo. O par refeito veio
+  limpo nas duas colunas.
+- **O commit de publicação transacional não produziu finding nenhum, com ou sem a lista.** A
+  linha de precedente sobre publicar antes de comitar, que é uma das mais caras de errar, não
+  chegou a ser exercitada: o revisor não reclamou daquele padrão nem sem ser avisado. Isso a põe
+  na terceira categoria — linha que talvez nunca tenha sido necessária, e que mesmo assim viaja
+  no prompt de toda revisão. Um caso não basta para apagá-la, e apagar uma guarda com base em
+  uma amostra é o erro caro na direção oposta; fica anotado.
+- **Pergunta de método que fica aberta, de propósito.** O eixo pode estar largo demais como
+  invariante — ele vale em todo repositório, e um repositório com cultura de comentário
+  explicativo o dispara o tempo todo. Mas isto é **um** repositório, e um caso não distingue
+  "regra larga demais" de "este repositório comenta mais que a média". A decisão espera a
+  calibração do segundo repositório, pelo mesmo princípio que faz o fixture ter dois perfis.
+  Até lá o remédio é a linha de precedente, que é escopada e reversível.

@@ -40,3 +40,12 @@ inventada. Um precedente que não corresponde a decisão registrada não pertenc
   oportunista.
 - **Resposta 202 na criação de pedido**, com a leitura do pedido servindo de polling. Não
   é código de status errado.
+- **Comentário de código explicando a razão técnica de uma decisão, inclusive quando a razão
+  envolve comportamento que vive em outro arquivo ou em outra camada.** É o estilo prescrito
+  do repositório: o comentário explica a mudança e o porquê técnico, e citar procedência de
+  planejamento é proibido — então não há documento a citar, por construção. Comentário em
+  entidade, exceção, serviço de domínio, extensão de composição ou apoio de teste que descreve
+  o contrato entre camadas não é afirmação de arquitetura sem citação, e o repositório não usa
+  marcador de suposição em comentário de código. Continua sendo finding: afirmação nova sobre
+  a arquitetura introduzida em documento versionado, e comentário que **contradiz** o código
+  que o próprio diff acrescenta.
