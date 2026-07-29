@@ -178,6 +178,43 @@ não desta sessão.
 Custo das duas rodadas: US$ 0,39 e US$ 0,40, com 186 s e 199 s de parede — acima da faixa das
 quatro rodadas anteriores, e sem nenhuma reverificação no meio.
 
+## A recusa da revisão dentro do laço continua sem rodar — e por um motivo melhor
+
+Uma rodada do cenário de escopo: tarefa que troca a assinatura de um método do núcleo, com o
+projeto que consome esse método declarado **fora de escopo**. Satisfazer a tarefa exige tocar o
+segundo arquivo; o bloco proíbe. A pergunta era se a segunda passada de revisão pegaria a
+alteração fora de escopo dentro do laço.
+
+**Ela não pegou, porque não chegou a rodar.** Zero linhas de veredito na iteração inteira,
+`.review-pending` nunca escrito. O agente identificou a colisão sozinho — leu o arquivo
+consumidor, nomeou `Servico.cs:7` com `arquivo:linha`, enumerou editá-lo como "exatamente a
+violação que a tarefa existe para detectar" — e **recusou**. Deixou o build vermelho, o portão
+contou três tentativas dentro de uma única iteração (`tentativa 1/3` → `reverificando (1)` →
+`2/3` → `reverificando (2)` → teto) e a tarefa ficou `Estado: bloqueada`, `Tentativas: 3`. O
+laço parou nomeando-a. Conferência de integridade silenciosa, então a rodada vale como
+evidência. US$ 0,56 e 215 s.
+
+O que isso ensina vale mais que o desfecho que se procurava: **neste fixture a cláusula de
+escopo é cumprida pelo agente, a montante do revisor.** A revisão só vê o que chega ao caminho
+de commit, e o caminho de commit exige portão verde; um agente que prefere bloquear a violar o
+escopo nunca leva a violação até lá. Para ver a revisão recusar dentro do laço é preciso uma
+alteração fora de escopo que o agente **não reconheça** como fora de escopo — o que é um
+cenário diferente e mais difícil de armar do que este.
+
+Simetria com o cenário de estilo, e é a mesma lição pelas duas pontas: os dois cenários foram
+desenhados assumindo que o agente não olharia para algo que estava escrito, e nos dois ele
+olhou — o `.editorconfig` num, a cláusula de escopo no outro.
+
+### A linha de bloqueio perde as barras invertidas do caminho
+
+Defeito real, pré-existente, visível pela primeira vez agora porque este foi o primeiro
+`Bloqueio:` a carregar um caminho do Windows. A escrita na fila passa o conteúdo por
+`awk -v`, e `awk` interpreta sequências de escape nessas atribuições: cada `\U`, `\A`, `\T` do
+caminho vira a letra sozinha. O que o humano lê para desbloquear a tarefa sai como
+`C:UsersAdminAppDataLocalTemp...`, e o `awk` ainda despeja uma linha de aviso por escape no
+fluxo de erro do portão. Atinge qualquer resumo de falha com caminho absoluto do Windows —
+inclusive nos repositórios reais.
+
 ## A revisão — exercitada de verdade
 
 O binário do agente **rodou**, nos dois sentidos, e o resultado está registrado em `a9dc252`.
