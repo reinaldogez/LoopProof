@@ -109,9 +109,17 @@ fi
 # Contrato = metodo + repositorio. O metodo e identico em todo repositorio; o que varia
 # fica na segunda metade.
 contrato_destino="$destino/CLAUDE.md"
+# A copia de preservacao e escrita uma vez so. Numa reinstalacao o contrato que esta no lugar
+# ja e o gerado por esta instalacao, e copia-lo por cima destruiria o unico registro do que o
+# repositorio tinha antes do harness — que nao esta no controle de versao, porque o contrato
+# e excluido dele. Reinstalar e rotina; perder o original e irreversivel.
 if [ -f "$contrato_destino" ] && [ -z "$forcar" ]; then
-  cp "$contrato_destino" "$contrato_destino.anterior"
-  echo "instalar: contrato anterior preservado em $(basename "$contrato_destino").anterior" >&2
+  if [ -f "$contrato_destino.anterior" ]; then
+    echo "instalar: $(basename "$contrato_destino").anterior ja existe; preservado como estava." >&2
+  else
+    cp "$contrato_destino" "$contrato_destino.anterior"
+    echo "instalar: contrato anterior preservado em $(basename "$contrato_destino").anterior" >&2
+  fi
 fi
 {
   cat "$here/contratos/contrato-metodo.md"
@@ -138,6 +146,13 @@ case "$exclude" in
 esac
 mkdir -p "$(dirname "$exclude")"
 touch "$exclude"
+# Um arquivo que nao termina em quebra de linha faz o primeiro acrescimo se fundir com a
+# ultima entrada existente: some a exclusao que estava la e a nova nunca vira linha propria.
+# Editor que nao fecha o arquivo com quebra de linha e comum, e o estrago e silencioso —
+# `git status` continua limpo porque o que passou a ser rastreavel ainda nao existe em disco.
+if [ -s "$exclude" ] && [ "$(tail -c 1 "$exclude" | od -An -c | tr -d ' \n')" != '\n' ]; then
+  printf '\n' >> "$exclude"
+fi
 for linha in '.claude/' '.specify/' 'CLAUDE.md' 'CLAUDE.md.anterior'; do
   grep -qxF "$linha" "$exclude" 2>/dev/null || printf '%s\n' "$linha" >> "$exclude"
 done
