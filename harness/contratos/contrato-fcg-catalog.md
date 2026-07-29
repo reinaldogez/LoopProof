@@ -13,7 +13,8 @@ carregada sob demanda. Não reescrevê-lo de memória: invocar a skill.
 
 - Fatos verificados: `.specify/repo-facts.md`
 - Fila de trabalho: `.specify/tasks-fcg-catalog-f3.md`
-- Sob demanda: `.specify/fcg-catalog-plan.md`, `.specify/fcg-catalog-spec.md`,
+- Sob demanda: `.specify/fcg-catalog-spec-f3.md`, `.specify/system-delta.md`,
+  `.specify/research-fase3.md`, `.specify/fcg-catalog-plan.md`, `.specify/fcg-catalog-spec.md`,
   `.specify/naming-conventions.md`, `.specify/spec.md`, `.specify/plan.md`, `.specify/research.md`
 
 A fila da fase anterior usa cabeçalho de nível três e não tem campos de estado: ela **não** é
