@@ -12,7 +12,7 @@ PERFIL_NOME="fcg-catalog"
 # Fila ativa. A fila da fase anterior usa cabecalho de nivel tres e nao tem campos de
 # estado: nao e legivel pelo parser, e por isso a fila nova nasce ao lado, nao como edicao
 # daquela.
-PERFIL_FILA=".specify/tasks-fcg-catalog-fase3.md"
+PERFIL_FILA=".specify/tasks-fcg-catalog-f3.md"
 PERFIL_FATOS=".specify/repo-facts.md"
 
 # Alvo de build. Vazio deixa a descoberta agir: ela procura solution antes de projeto, que

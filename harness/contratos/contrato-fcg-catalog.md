@@ -12,7 +12,7 @@ carregada sob demanda. Não reescrevê-lo de memória: invocar a skill.
 ## Fontes deste repositório
 
 - Fatos verificados: `.specify/repo-facts.md`
-- Fila de trabalho: `.specify/tasks-fcg-catalog-fase3.md`
+- Fila de trabalho: `.specify/tasks-fcg-catalog-f3.md`
 - Sob demanda: `.specify/fcg-catalog-plan.md`, `.specify/fcg-catalog-spec.md`,
   `.specify/naming-conventions.md`, `.specify/spec.md`, `.specify/plan.md`, `.specify/research.md`
 
