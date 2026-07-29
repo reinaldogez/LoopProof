@@ -148,6 +148,36 @@ mensagens iguais aos títulos das tarefas, árvore limpa e `Tentativas: 0`. O de
 incorrigível: `Estado: bloqueada`, `Tentativas: 3`, linha `Bloqueio:` com a asserção que falhou,
 nenhum commit, e o laço parando ao nomear a tarefa.
 
+## A reverificação verde continua sem rodar — e o motivo é o agente ler a configuração
+
+Duas rodadas do cenário de estilo, em destinos distintos, com o agente de verdade. **As duas
+concordam, e concordam na resposta que o cenário não queria dar:** `Estado: concluída`,
+**`Tentativas: 0`**, um commit com o título da tarefa, árvore limpa, conferência de integridade
+silenciosa. O portão nunca ficou vermelho, então a reverificação nunca aconteceu.
+
+O cenário estava armado certo, e isso foi verificado fora do laço: um `Conversor.cs` com o recuo
+de quatro espaços do resto do repositório faz `dotnet format whitespace --verify-no-changes`
+sair com 2, nomeando arquivo, linha e a substituição exata (`Delete 2 characters`), enquanto
+`dotnet test` do mesmo estado passa com zero aviso. Invisível ao build e ao teste, como
+projetado.
+
+**O que derrubou o cenário foi uma rota que o anti-requisito não previa: leitura.** O
+anti-requisito dizia que a violação não podia ser alcançável pela asserção de `Pronto quando`
+— e não era. Mas o agente **lê o `.editorconfig` antes de escrever um arquivo novo**, nas duas
+rodadas, e cita a seção por caminho com `arquivo:linha` no próprio raciocínio. Uma delas
+registrou no handoff que a seção é "custosa de redescobrir — nenhum compilador a denuncia",
+que é exatamente a propriedade de que o cenário dependia, observada e neutralizada pelo agente.
+
+Consequência para desenhar o próximo: **invisibilidade ao build e ao teste não basta; a
+invisibilidade precisa sobreviver à leitura do repositório.** A pista mais promissora é a
+divergência já registrada acima — as variáveis que o portão exporta não estão no shell do
+agente. Uma violação cujo rigor só existe no ambiente do portão não pode ser antecipada por
+leitura de arquivo versionado, porque não está escrita em arquivo nenhum. Isso é trabalho novo,
+não desta sessão.
+
+Custo das duas rodadas: US$ 0,39 e US$ 0,40, com 186 s e 199 s de parede — acima da faixa das
+quatro rodadas anteriores, e sem nenhuma reverificação no meio.
+
 ## A revisão — exercitada de verdade
 
 O binário do agente **rodou**, nos dois sentidos, e o resultado está registrado em `a9dc252`.
@@ -205,6 +235,19 @@ As quatro rodadas instrumentadas ficaram dentro dessa faixa: US$ 0,21 a US$ 0,29
 no caminho verde (106 a 147 s), e US$ 0,43 na iteração que percorreu as três tentativas até o
 bloqueio (225 s). **Três tentativas custam uma iteração, não três** — o teto de iterações do
 laço e o teto de tentativas da tarefa medem coisas diferentes.
+
+**Esses números são piso, não estimativa.** Eles vieram de um fixture minúsculo: contrato de
+repositório de meia página, três projetos, diffs de poucas linhas, suíte que roda em segundos e
+uma fila de tarefas triviais. Num repositório real cada um desses fatores sobe — contrato
+longo, skill de referência carregada no turno, arquivos maiores para ler antes de editar, diffs
+maiores para a revisão avaliar, suítes que levam minutos e podem subir contêiner. Tratar
+US$ 0,21–0,29 como previsão para o repositório de catálogo é ler o número errado; o que ele diz
+é que **abaixo disso não vai**.
+
+As duas rodadas do cenário de estilo, com tarefa igualmente trivial, já custaram US$ 0,39 e
+US$ 0,40 (186 s e 199 s) — mais que o dobro do piso, sem nenhuma reverificação no meio. O que
+as diferencia é o agente ter lido a configuração de estilo do repositório antes de escrever, o
+que é leitura a mais e turno mais longo.
 
 ## Divergências do que o artefato de portabilidade previa
 

@@ -286,10 +286,27 @@ O que elas acrescentaram ao que já estava acima, com detalhe em [FATOS.md](FATO
   `Pronto quando` por conta própria e corrige antes de encerrar o turno: o ciclo vermelho →
   correção → verde mora dentro do turno, não entre reprovações do portão.
 
-Fica em aberto, como item de trabalho: **o fixture não exercita o caminho vermelho do portão no
-cenário verde.** Para exercitá-lo é preciso uma falha que a asserção de `Pronto quando` da
-tarefa não alcance — em suíte que ela não roda —, de modo que o agente encerre o turno
-acreditando estar verde. Hoje só o cenário incorrigível chega lá, e ele termina em bloqueio.
+#### O cenário de estilo — a tentativa de alcançar a reverificação verde
+
+O caminho vermelho do portão no cenário verde ganhou um cenário próprio,
+`--injetar estilo-invisivel`: uma regra de forma com escopo de caminho, armada no
+`.editorconfig` do commit inicial, que morde o arquivo que a tarefa manda criar. Ela foi
+verificada fora do laço e funciona — recuo de quatro espaços derruba a primeira etapa do portão
+nomeando arquivo, linha e a correção exata, enquanto `dotnet test` do mesmo estado passa sem um
+aviso sequer.
+
+**Duas rodadas, e o caminho continua sem rodar.** As duas terminaram em `Tentativas: 0`, commit
+na primeira parada, árvore limpa e integridade silenciosa. O motivo está em
+[FATOS.md](FATOS.md) e é o achado que vale mais que o desfecho esperado: **o agente lê o
+`.editorconfig` antes de escrever um arquivo novo**, cita a seção por caminho no próprio
+raciocínio e cumpre a regra. O anti-requisito do cenário cobria a asserção de `Pronto quando`,
+não a leitura.
+
+Fica em aberto, como item de trabalho: **invisibilidade ao build e ao teste não basta — ela
+precisa sobreviver à leitura do repositório.** A pista é a divergência já registrada: as
+variáveis que o portão exporta não estão no shell do agente, então rigor que só existe no
+ambiente do portão não pode ser antecipado lendo arquivo versionado, porque não está escrito em
+arquivo nenhum.
 
 ### Etapa 2 — conferir o que assumi sobre o repositório real
 

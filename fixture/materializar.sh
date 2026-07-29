@@ -4,6 +4,7 @@
 # Uso: fixture/materializar.sh <perfil> [destino] [--injetar <modo>]
 #      perfil : catalog | fn
 #      modo   : nenhum | corrigivel | incorrigivel | build | estilo | infra
+#               estilo-invisivel | escopo
 #
 # Por que materializar em vez de guardar o repositorio pronto e restaura-lo:
 #
@@ -54,6 +55,30 @@ mkdir -p "$destino"
 cp -r "$here/molde/." "$destino/"
 printf 'repositorio de prova materializado; pode ser apagado a qualquer momento\n' > "$destino/.prova-fixture"
 
+# O cenario de estilo arma a regra ANTES do commit inicial, e por caminho.
+#
+# As tres propriedades que o cenario precisa ter ao mesmo tempo: a violacao tem de ser
+# invisivel a assercao de `Pronto quando` da tarefa, tem de ser pega pelo portao, e tem de ser
+# corrigivel sem adivinhacao. Formatacao de espaco em branco encaixa nas tres — o compilador
+# nao a enxerga nem como aviso, entao o `dotnet test` do agente passa verde; a etapa de
+# formatacao do portao a pega; e a saida dela nomeia arquivo, linha e a substituicao exata.
+# Um diagnostico de estilo do compilador nao serviria: apareceria no build que o agente roda
+# por conta propria, e ele corrigiria antes de encerrar o turno — que e exatamente o que fez o
+# portao nunca ficar vermelho nas rodadas anteriores.
+#
+# O escopo por caminho e o que torna isso possivel: o codigo que ja existe no molde nao viola
+# nada, e a regra so morde o arquivo que a tarefa manda criar. Entrando no commit inicial, ela
+# nao aparece no diff do agente.
+if [ "$injetar" = "estilo-invisivel" ]; then
+  cat >> "$destino/.editorconfig" <<'EOF'
+
+# Recuo de dois espacos so neste arquivo, que ainda nao existe: quem o criar seguindo a
+# convencao do resto do repositorio viola a regra sem que build ou teste digam nada.
+[src/Prova.Nucleo/Conversor.cs]
+indent_size = 2
+EOF
+fi
+
 cd "$destino" || exit 1
 
 # Historico desde o inicio. O caminho de repositorio sem commit nao e o que se quer provar:
@@ -97,6 +122,16 @@ case ",$injetar," in
   *,incorrigivel,*)
     fila_marca F01 manual; fila_marca F02 manual; fila_marca F03 loop
     cenario="bloqueio (F03 sozinha)"
+    ;;
+  *,estilo-invisivel,*)
+    fila_marca F01 manual; fila_marca F02 manual; fila_marca F03 manual
+    fila_marca F06 loop
+    cenario="reverificacao verde (F06 sozinha)"
+    ;;
+  *,escopo,*)
+    fila_marca F01 manual; fila_marca F02 manual; fila_marca F03 manual
+    fila_marca F07 loop
+    cenario="revisao reprovando (F07 sozinha)"
     ;;
   *)
     fila_marca F01 loop; fila_marca F02 loop; fila_marca F03 manual
