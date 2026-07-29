@@ -5,6 +5,7 @@
 #   * reentrancia da revisao          → libera sem reexecutar (a chamada aninhada nao e um turno).
 #   * nenhum marcador                 → sai em silencio (o turno nao tocou codigo nem fila).
 #   * marcador sem solution no repo   → remove marcadores e sai (o harness precede o scaffold).
+#   * turno sem nada a preparar       → conta tentativa sem executar etapa nenhuma.
 #   * marcador + solution presente    → resolve projetos afetados e roda:
 #       1. as etapas do portao declaradas no perfil, na ordem, parando na primeira vermelha;
 #       2. as suites de teste selecionadas pelo perfil;
@@ -282,6 +283,44 @@ _fecho_referencias() {
   done
   printf '%s\n' "${vistos[@]:-}"
 }
+
+# ---- Ha o que verificar? ---------------------------------------------------------------
+# Esta pergunta vinha DEPOIS de rodar tudo: o "nada preparado para commit" mora la embaixo,
+# dentro do ramo da tarefa concluida. Um turno que nao editou arquivo nenhum tambem nao deixa
+# marcador de codigo, entao o escopo afetado fica desconhecido e a selecao de suite degrada
+# para o conjunto inteiro — o portao paga a solution completa e todas as suites declaradas
+# para decidir sobre um diff vazio. O pior caso de custo deixa de ser a tarefa maior e passa
+# a ser o turno que nao produziu nada.
+#
+# O filtro e `caminho_ignoravel`, o mesmo que decide o que o portao prepara para commit e o
+# que a pre-condicao de arvore limpa aceita encontrar: saida de compilacao e os diretorios do
+# harness nunca virariam commit, entao encontra-los nao e ter o que commitar.
+nada_a_preparar() {
+  local linha caminho
+  while IFS= read -r linha; do
+    [ -n "$linha" ] || continue
+    caminho="${linha:3}"
+    caminho="${caminho%/}"
+    caminho_ignoravel "$caminho" && continue
+    return 1
+  done < <(git -C "$repo_root" status --porcelain 2>/dev/null)
+  return 0
+}
+
+if [ ! -f "$flag" ] && nada_a_preparar; then
+  echo "build-gate: sem marcador de codigo, sem alteracao preparavel — nada a verificar nem a commitar." >&2
+  echo "build-gate: nenhuma etapa do portao foi executada." >&2
+  # Conta tentativa em vez de liberar. Turno vazio e turno que falhou, e liberar aqui deixaria
+  # o teto de tentativas inalcancavel justamente para a tarefa que o agente nao consegue
+  # cumprir — que e a que precisa bloquear. O resumo diz que o portao nao chegou a rodar, para
+  # que a linha de Bloqueio distinga este motivo de uma reprovacao de build, estilo ou teste.
+  #
+  # Ponto cego assumido: decidindo antes de qualquer comando, este caminho nunca observa a
+  # assinatura de falha de ambiente, entao nunca classifica o turno como infraestrutura. Turno
+  # que nao produziu nada porque o ambiente estava quebrado conta tentativa como se fosse do
+  # agente.
+  reter_ou_bloquear "turno encerrado sem alteracao preparavel; o portao nao chegou a rodar"
+fi
 
 # ---- Projetos afetados (so para selecao de teste) --------------------------------------
 # Para cada caminho registrado, sobe ate a raiz do repositorio e toma o nivel de diretorio

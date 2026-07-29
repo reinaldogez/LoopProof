@@ -162,7 +162,7 @@ implementações paralelas com formatos de falha diferentes.
 atravessa os ramos de decisão do portão:
 
 ```
-verificar: 74 ok, 0 falha(s)
+verificar: 98 ok, 0 falha(s)
 ```
 
 Sob **os dois perfis**, sem editar nenhum `.sh` do harness — que é o critério de aceite da

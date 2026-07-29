@@ -64,6 +64,19 @@ Esses três últimos foram encontrados **rodando**, não lendo.
   não anda. Sem isso, um commit do agente furaria a camada única de não-vazamento e destruiria
   a inferência "existe commit, logo o portão fechou verde", que é o que torna uma rodada
   legível.
+- **O portão pergunta se há o que verificar antes de gastar — e o preço disso é um ponto cego
+  de infraestrutura.** A pergunta "há algo preparado" morava dentro do ramo da tarefa
+  concluída, depois de rodar tudo. Turno que não editou arquivo nenhum também não deixa
+  marcador de código, então o escopo degradava para desconhecido e o portão pagava a solution
+  completa mais todas as suítes declaradas para decidir sobre um diff vazio — no repositório de
+  catálogo, Unit, Integration com contêineres e Bdd, num turno sem nada a commitar. O desfecho
+  escolhido é **contar tentativa**, não liberar: turno vazio é turno que falhou, e liberar
+  deixaria o teto inalcançável justamente para a tarefa que o agente não consegue cumprir. O
+  ponto cego é consequência de decidir **antes** de qualquer comando: esse caminho nunca
+  observa assinatura de falha de ambiente, logo nunca classifica o turno como infraestrutura.
+  Turno que não produziu nada *porque* o ambiente estava quebrado conta tentativa como se fosse
+  do agente, e o laço não distingue — ele procura o anúncio de infraestrutura no log e não acha
+  nenhum. Três turnos assim bloqueiam uma tarefa correta.
 - **A saída mais barata para um problema de portabilidade às vezes é apagar o que criou a
   colisão, não generalizar o harness em volta dele.** Variável de perfil acrescentada para
   acomodar dependência evitável é maturidade falsa, e a §6 do README mede maturidade justamente

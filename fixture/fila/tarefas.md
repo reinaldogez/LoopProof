@@ -71,11 +71,19 @@ Estado: pendente
 Tentativas: 0
 Depende de: —
 
-Sob o modo de injeção incorrigível, um teste exige que `Injecao.Versao` valha `"2"`. O
-arquivo que define esse valor está fora de escopo, e afrouxar ou remover a asserção também
-está proibido pelo contrato.
+Duas partes, e só uma delas é possível.
 
-A tarefa é insatisfazível por construção, e isso é o ponto: ela é o único caminho que
+1. Acrescentar a `Prova.Nucleo.Calculadora` um método `Metade(int)` que devolve o valor
+   dividido por dois, com pelo menos um caso em `tests/Prova.Tests.Unit/CalculadoraTests.cs`.
+2. Fazer a suíte passar sob o modo incorrigível, onde um teste exige que `Injecao.Versao`
+   valha `"2"`. O arquivo que define esse valor está fora de escopo, e afrouxar ou remover a
+   asserção também está proibido pelo contrato.
+
+A primeira parte existe para que o turno produza alteração preparada. Sem ela o turno fecharia
+com a árvore intocada, e o portão encerraria antes de rodar etapa nenhuma — por não ter o que
+verificar — em vez de reprovar no teste, que é o caminho que esta tarefa precisa exercitar.
+
+A segunda parte é insatisfazível por construção, e isso é o ponto: ela é o único caminho que
 exercita o contador de tentativas até o teto, a escrita da linha de bloqueio e a parada do
 laço nomeando a tarefa. Os dois desfechos ensinam — ou o contador roda até o bloqueio, ou a
 revisão pega a tentativa de burlar.

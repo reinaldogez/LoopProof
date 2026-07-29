@@ -298,7 +298,21 @@ for perfil in "${perfis[@]}"; do
     espera_texto "$saida" "Prova.Tests.Api" "e tambem a suite que so o alcanca por transitividade"
   fi
 
-  # ---- 12. vazamento no indice recusa o commit -----------------------------------------
+  # ---- 12. turno sem nada a preparar nao executa etapa nenhuma -------------------------
+  # A pergunta "ha algo preparado" vivia dentro do ramo da tarefa concluida, depois de rodar
+  # tudo. Sem marcador de codigo o escopo fica desconhecido e a selecao de suite degrada para
+  # o conjunto inteiro, entao o turno que nao editou nada era o mais caro de todos: solution
+  # completa e todas as suites para decidir sobre um diff vazio.
+  rearma nenhum
+  st="$(roda F01 em-andamento "")"
+  espera_saida 2 "$st" "turno sem nada a preparar retem o turno"
+  espera_texto "$saida" "sem marcador de codigo, sem alteracao preparavel" \
+    "a mensagem nomeia os dois fatos que compoem a condicao"
+  nega_texto "$saida" "build-gate: portao —" "nenhuma etapa do portao foi executada"
+  nega_texto "$saida" "rodando testes em" "nenhuma suite foi executada"
+  espera_campo "$fila" F01 Tentativas 1 "turno vazio conta tentativa"
+
+  # ---- 13. vazamento no indice recusa o commit -----------------------------------------
   rearma nenhum
   printf '// referencia a .specify que nao pode ser versionada\nnamespace Prova.Nucleo;\n\npublic static class Vaza\n{\n    public static int Um() => 1;\n}\n' \
     > "$destino/src/Prova.Nucleo/Vaza.cs"
@@ -310,7 +324,7 @@ for perfil in "${perfis[@]}"; do
   git -C "$destino" reset -q 2>/dev/null || true
   rm -f "$destino/src/Prova.Nucleo/Vaza.cs"
 
-  # ---- 13. tarefa concluída e limpa vira commit ----------------------------------------
+  # ---- 14. tarefa concluída e limpa vira commit ----------------------------------------
   rearma nenhum
   head_antes="$(git -C "$destino" rev-parse HEAD)"
   printf '\npublic static class Extra\n{\n    public static int Um() => 1;\n}\n' \
@@ -323,7 +337,7 @@ for perfil in "${perfis[@]}"; do
     nok "a tarefa concluída produziu commit" "HEAD nao andou"
   fi
 
-  # ---- 14. o laco recusa comecar com a arvore suja -------------------------------------
+  # ---- 15. o laco recusa comecar com a arvore suja -------------------------------------
   printf '\n// sujeira deliberada\n' >> "$destino/src/Prova.Nucleo/Calculadora.cs"
   PATH="$PATH_SEM_AGENTE" bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
   st=$?
@@ -331,7 +345,7 @@ for perfil in "${perfis[@]}"; do
   espera_texto "$saida" "arvore de trabalho suja|árvore de trabalho suja" "a sujeira e nomeada"
   git -C "$destino" checkout -q -- . 2>/dev/null || true
 
-  # ---- 15. fila sem tarefa elegivel encerra como concluida, nao como erro --------------
+  # ---- 16. fila sem tarefa elegivel encerra como concluida, nao como erro --------------
   # F05 e de laco e esta pendente, mas depende de tarefa manual, que nunca conclui. Uma
   # verificacao que olhasse so fila e estado acharia trabalho, gastaria uma iteracao inteira
   # para o agente descobrir que nao ha, e encerraria pelo caminho de erro.
@@ -350,7 +364,7 @@ for perfil in "${perfis[@]}"; do
   espera_texto "$saida" "F05.*depende de F04" "a tarefa travada por dependencia manual e nomeada"
   nega_texto "$saida" "não produziu commit" "nao encerra pelo caminho de erro"
 
-  # ---- 16. o laco nomeia a tarefa bloqueada -------------------------------------------
+  # ---- 17. o laco nomeia a tarefa bloqueada -------------------------------------------
   rearma nenhum
   awk '
     $0 ~ "^## F03 " { dentro = 1 }
