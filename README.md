@@ -169,7 +169,7 @@ implementações paralelas com formatos de falha diferentes.
 atravessa os ramos de decisão do portão:
 
 ```
-verificar: 124 ok, 0 falha(s)
+verificar: 130 ok, 0 falha(s)
 ```
 
 Sob **os dois perfis**, sem editar nenhum `.sh` do harness — que é o critério de aceite da
@@ -358,16 +358,15 @@ antes de ele estar nesta máquina. Três das quatro suposições já foram confe
 | `TreatWarningsAsErrors` está **ligado** | [contrato](harness/contratos/contrato-fcg-catalog.md), [precedentes](harness/perfis/precedentes-fcg-catalog.md) | **confirmada** — o arquivo de propriedades da raiz liga esse sinalizador e o de estilo no build |
 | caminhos das três suítes de teste | [perfil](harness/perfis/fcg-catalog.perfil.sh) | **confirmados** — batem literalmente com a solution |
 | a invocação do formatador de terceiros | [perfil](harness/perfis/fcg-catalog.perfil.sh) | **confirmada** — a versão fixada no manifesto expõe o subcomando de conferência |
-| nome do arquivo da fila nova | [perfil](harness/perfis/fcg-catalog.perfil.sh) | **aberta** — depende da camada de planejamento, ainda fora do disco. Falha barato: o laço para dizendo que não encontrou a fila, antes de gastar qualquer coisa |
+| nome do arquivo da fila nova | [perfil](harness/perfis/fcg-catalog.perfil.sh) | **confirmada** — o laço encontrou e leu a fila nesse caminho numa rodada real. O que falta é o conteúdo da fila da fase, que é trabalho do dono do serviço, não suposição do perfil |
 
-**Colisão de contrato, ainda em aberto.** O contrato antigo daquele repositório está num
-diretório **acima** dele e deste, fora dos dois. Como a ferramenta carrega contrato de diretório
-ancestral, ele entra como instrução de projeto nas sessões deste repositório — o método
-herdando o contrato de um consumidor. Depois da instalação, uma sessão daquele repositório
-carrega dois contratos ao mesmo tempo, e eles já divergem: o antigo descreve o gancho gerenciado
-como ativo e manda rodar a varredura de não-vazamento à mão. O conteúdo dele já está destilado
-em [contrato-fcg-catalog.md](harness/contratos/contrato-fcg-catalog.md) e na skill de
-referência; o que resolve é o arquivo sair de lá.
+**Colisão de contrato — resolvida.** O contrato antigo daquele repositório estava num diretório
+**acima** dele e deste, fora dos dois. Como a ferramenta carrega contrato de diretório ancestral,
+ele entrava como instrução de projeto nas sessões deste repositório — o método herdando o
+contrato de um consumidor. O arquivo saiu de lá e foi para dentro do repositório dele, onde a
+instalação o preservou como `CLAUDE.md.anterior`. A armadilha fica registrada porque ela se
+repõe sozinha: qualquer contrato deixado no diretório que hospeda os repositórios volta a entrar
+em **toda** sessão aberta ali dentro.
 
 ### Etapa 3 — as três verificações contra o repositório real
 
@@ -382,37 +381,45 @@ harness/calibrar-revisor.sh /caminho/do/fcg-catalog <commit>... \
   repositório inteiro, não o diff. Qualquer violação pré-existente reprovaria **todo** commit,
   para sempre, contando tentativa a cada volta — três voltas bloqueiam uma tarefa correta, e a
   causa não está no diff dela. Não há saneamento a fazer antes da fila.
-- **Tempo do portão — pendente.** Exige o perfil já instalado, porque o script lê o portão de
-  lá. Se o total passar de 70% do teto do gancho, o script reprova. Importa
-  porque, ao estourar o teto, o processo morre por sinal e a tarefa fica órfã: nem commitada,
-  nem com tentativa contada, nem retomável. Meça com as imagens de contêiner **já baixadas** —
-  baixar dentro do turno consome o teto.
-- **Calibração do revisor — pendente**, e é a única das três que não depende nem da camada de
-  planejamento nem da instalação. Rodar o revisor em modo manual sobre os últimos commits do
-  ramo principal. Aquele código está entregue e aprovado, então qualquer finding ali é falso positivo
-  por definição, e cada um vira uma linha nova em
-  [precedentes-fcg-catalog.md](harness/perfis/precedentes-fcg-catalog.md) **antes** da primeira
-  rodada — senão a primeira volta reprova as decisões conscientes do repositório, e reprovação
-  de revisão conta tentativa.
+- **Tempo do portão — feito: 184 s contra teto de 1800 s**, com as seis etapas verdes. O maior
+  custo isolado é a suíte de integração, 65 s, que sobe contêineres. Dez vezes de folga, então a
+  decisão que a medição existia para abrir — qual suíte roda por turno, qual roda por fase — não
+  precisou ser tomada. É build quente e mede as três suítes; um turno real seleciona por fecho de
+  referências e costuma rodar menos.
+- **Calibração do revisor — feita**, seis commits do ramo principal, duas invocações cada.
+  Achou um falso positivo sistemático no eixo de afirmação de arquitetura, coberto por uma linha
+  nova em [precedentes-fcg-catalog.md](harness/perfis/precedentes-fcg-catalog.md), e um defeito
+  real que a revisão humana deixara passar. Detalhes em [FATOS.md](FATOS.md).
 
-### Etapa 4 — a primeira rodada de verdade
+**Instalação e primeira rodada — feitas.** A instalação num repositório com histórico revelou
+dois defeitos do instalador que o fixture não podia achar, porque ele instala sempre num destino
+recém-criado: acréscimo à exclusão local fundindo-se com a última linha de um arquivo sem quebra
+de linha final, e a cópia de preservação do contrato anterior sendo reescrita a cada
+reinstalação. Os dois corrigidos. Depois disso, uma iteração com tarefa real fechou o ciclo
+inteiro — seleção, edição, portão, revisão sem finding, commit do portão, `Tentativas: 0`, fila
+encerrada na iteração seguinte. US$ 0,49 e 164 s.
 
-Checklist antes de soltar:
+### Etapa 4 — a primeira rodada de verdade — **feita**
 
-- [ ] Etapas 1 a 3 fechadas
+Uma iteração, tarefa real, em ramo descartável. Fechou o ciclo inteiro e a fila encerrou na
+iteração seguinte. Os números e o que a rodada respondeu estão em [FATOS.md](FATOS.md).
+
+O checklist continua valendo para cada rodada nova:
+
+- [x] Etapas 1 a 3 fechadas
 - [ ] Branch de trabalho criada — o repositório tem histórico, então não vale a exceção de
       primeira tarefa no ramo principal
 - [ ] Árvore de trabalho limpa (o laço verifica, mas confira o que ele filtra)
-- [ ] Docker de pé com as imagens já baixadas
-- [ ] Fila nova escrita no formato do parser (seção 3), ao lado da antiga, não como edição dela
+- [ ] Docker de pé com as imagens já baixadas, e as ferramentas locais restauradas
+- [ ] Fila escrita no formato do parser (seção 3), ao lado da antiga, não como edição dela
 - [ ] Nenhuma tarefa de laço dependendo de tarefa manual — ela nunca ficaria elegível
 - [ ] Teto de iterações baixo na primeira rodada; subir depois que o ciclo provar que fecha
 
 ### Fora de escopo, registrado para não se perder
 
-Escrever a fila da próxima fase do serviço de catálogo — depende da especificação, que não
-fechou. Varredura determinística de identificador de infraestrutura. Revisão multi-modelo e
-leitura do transcript pelo revisor.
+Escrever a fila da fase seguinte do serviço de catálogo — é trabalho do dono do serviço, e o
+que o harness exige dela é só o formato da seção 3. Varredura determinística de identificador
+de infraestrutura. Revisão multi-modelo e leitura do transcript pelo revisor.
 
 ---
 

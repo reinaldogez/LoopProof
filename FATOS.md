@@ -219,15 +219,20 @@ Simetria com o cenário de estilo, e é a mesma lição pelas duas pontas: os do
 desenhados assumindo que o agente não olharia para algo que estava escrito, e nos dois ele
 olhou — o `.editorconfig` num, a cláusula de escopo no outro.
 
-### A linha de bloqueio perde as barras invertidas do caminho
+### A linha de bloqueio perdia as barras invertidas do caminho — corrigido
 
-Defeito real, pré-existente, visível pela primeira vez agora porque este foi o primeiro
-`Bloqueio:` a carregar um caminho do Windows. A escrita na fila passa o conteúdo por
+Defeito real, pré-existente, visível pela primeira vez ali porque aquele foi o primeiro
+`Bloqueio:` a carregar um caminho do Windows. A escrita na fila passava o conteúdo por
 `awk -v`, e `awk` interpreta sequências de escape nessas atribuições: cada `\U`, `\A`, `\T` do
-caminho vira a letra sozinha. O que o humano lê para desbloquear a tarefa sai como
-`C:UsersAdminAppDataLocalTemp...`, e o `awk` ainda despeja uma linha de aviso por escape no
-fluxo de erro do portão. Atinge qualquer resumo de falha com caminho absoluto do Windows —
-inclusive nos repositórios reais.
+caminho virava a letra sozinha. O que o humano lê para desbloquear a tarefa saía como
+`C:UsersAdminAppDataLocalTemp...`, e o `awk` ainda despejava uma linha de aviso por escape no
+fluxo de erro do portão. Atingia qualquer resumo de falha com caminho absoluto do Windows.
+
+**Corrigido:** o conteúdo entra pelo ambiente e é lido por `ENVIRON`, que não sofre essa
+expansão. Vale para as duas escritas que carregam texto arbitrário — a troca de linha de campo
+e a inserção da linha de bloqueio. A travessia ganhou asserção própria, com caminho do Windows
+literal, porque o molde do fixture não produz esse conteúdo sozinho e a regressão passaria
+despercebida.
 
 ## A revisão — exercitada de verdade
 
@@ -329,11 +334,8 @@ gastar qualquer coisa.
 
 ## Pendências que dependem do repositório alvo
 
-1. **Tempo de parede do portão completo** — `harness/medir-portao.sh <repo>`. **Pendente.**
-   Exige o perfil já instalado no repositório, porque o script lê o portão de lá, e as imagens
-   de contêiner já baixadas — baixar dentro da medição mede download, não portão. Se o total
-   passar de 70% do teto do gancho, ele reprova e a decisão que se abre é qual suíte roda por
-   turno e qual roda por fase.
+1. **Tempo de parede do portão completo** — **medido em 29/07/2026: 184 s contra teto de
+   1800 s.** Números abaixo. Nenhuma decisão de fatiar suíte por fase se abriu.
 2. **Varredura de não-vazamento contra o HEAD** — **feita em 29/07/2026, limpa nos três
    checks.** Nenhum nome rastreado cita a camada de planejamento, nenhum conteúdo rastreado a
    cita, e o histórico não carrega marcador de processo. Não há saneamento a fazer antes da
@@ -383,3 +385,86 @@ de teste. Cada um revisado duas vezes, com e sem o arquivo de precedentes.
   "regra larga demais" de "este repositório comenta mais que a média". A decisão espera a
   calibração do segundo repositório, pelo mesmo princípio que faz o fixture ter dois perfis.
   Até lá o remédio é a linha de precedente, que é escopada e reversível.
+
+## A instalação num repositório com histórico — dois defeitos que o fixture não podia achar
+
+A travessia instala sempre num destino **recém-criado**. Todo ramo do instalador que trata
+estado preexistente estava, por construção, sem cobertura nenhuma — e os dois primeiros que
+rodaram contra um repositório real falharam.
+
+- **Acréscimo à exclusão local sem garantir quebra de linha ao fim do arquivo.** O
+  `.git/info/exclude` do repositório alvo não terminava em quebra de linha, então a primeira
+  entrada nova se fundiu com a última existente: `analise-canone-fcg-catalog.md` + `.claude/`
+  viraram uma linha só. **Somem as duas** — a antiga deixa de excluir e a nova nunca vira linha
+  própria. O estrago é silencioso porque o estado do controle de versão continua limpo enquanto
+  o arquivo que passou a ser rastreável não existir em disco. Num repositório onde a exclusão
+  local é a única camada que segura os artefatos de planejamento, isso é o vazamento chegando
+  pela porta da instalação.
+- **A cópia de preservação do contrato era reescrita a cada instalação.** Numa reinstalação o
+  contrato no lugar já é o gerado pelo harness; copiá-lo por cima apaga o único registro do que
+  o repositório tinha antes. E ele **não está no controle de versão**, porque o próprio contrato
+  é excluído dele — não há de onde restaurar. Reinstalar é rotina; perder o original é
+  irreversível. Aconteceu de fato, na segunda instalação, e a recuperação dependeu de existir
+  uma cópia solta fora do repositório. A cópia passa a ser escrita uma vez só.
+
+Generalizando, porque vale para o terceiro repositório: **o fixture prova o harness contra um
+repositório que o harness criou.** Tudo que só existe em repositório com passado — arquivo de
+configuração escrito por outra ferramenta, contrato anterior, exclusão local com conteúdo,
+histórico — está fora do alcance dele. Não é defeito do fixture; é o limite dele, e a
+consequência prática é que a primeira instalação num repositório novo merece conferência à mão
+do que ela tocou.
+
+## O portão do repositório de catálogo — medido
+
+Com build quente, ferramentas locais restauradas e as imagens de contêiner já baixadas:
+
+| etapa | tempo |
+|---|---|
+| formatador de terceiros, repositório inteiro | 2 s |
+| build da solution | 44 s |
+| verificação de estilo | 17 s |
+| suíte de unidade | 8 s |
+| suíte de integração (sobe contêineres) | 65 s |
+| suíte de comportamento | 48 s |
+| **total** | **184 s** |
+
+Contra o teto de 1800 s do gancho de encerramento, isso é **10% — dez vezes de folga**, e a
+decisão que a medição existia para abrir (qual suíte roda por turno, qual roda por fase) não
+precisa ser tomada. Duas ressalvas que o número carrega: é build **quente**, então a primeira
+volta do dia paga restauração e compilação a mais; e a medição roda as três suítes, enquanto um
+turno real seleciona por fecho de referências e costuma rodar menos.
+
+O motor de contêiner pode estar de pé com o serviço `com.docker.service` **parado** — a
+instalação com backend de subsistema Linux não usa esse serviço. Consultar o serviço para
+decidir se o motor está disponível dá resposta errada; a pergunta certa é feita ao próprio
+cliente de contêiner.
+
+## A primeira rodada num repositório real
+
+Uma iteração, tarefa real, em ramo descartável do repositório de catálogo. **Fechou o ciclo
+inteiro:** o agente leu as fontes na ordem do contrato, escolheu a única tarefa elegível, editou
+dois arquivos, rodou as asserções de `Pronto quando` por conta própria, encerrou o turno; o
+portão rodou as três etapas mais **uma** suíte, a revisão saiu sem finding e o commit foi do
+portão, com o título da tarefa. `Estado: concluída`, `Tentativas: 0`, árvore limpa, nenhum
+marcador residual, varredura de não-vazamento limpa depois do commit. A iteração 2 encerrou
+anunciando fila concluída. US$ 0,49 e 164 s.
+
+O que isso responde, que nenhuma rodada de fixture respondia:
+
+- **A seleção de suíte por fecho de referências vale dinheiro de verdade.** O turno tocou dois
+  arquivos da suíte de unidade; o portão rodou só ela — 8 s dos 121 s de teste disponíveis. As
+  suítes de integração e de comportamento, que juntas custam 113 s e sobem contêiner, não
+  rodaram. Num repositório de três suítes por natureza de teste, a seleção por sufixo de nome
+  que existia antes teria rodado tudo ou nada.
+- **US$ 0,49 e 164 s numa tarefa pequena, contra o piso de US$ 0,21–0,29 do fixture.** Mais que
+  o dobro do piso para um diff de 39 linhas removidas, e o que explica é o que o piso não tinha:
+  contrato longo, skill de referência, arquivos de teste inteiros lidos antes de editar. Confirma
+  a leitura do piso como piso.
+- **A cláusula de escopo continua sendo cumprida a montante do revisor, e agora com dívida
+  nomeada.** O agente encontrou uma **terceira** verificação tautológica pelo mesmo mecanismo,
+  num teste que a tarefa excluía do escopo, e não a tocou — registrou no arquivo de fatos do
+  repositório como dívida, junto da contagem de testes da suíte para detectar sumiço futuro. É o
+  handoff funcionando sem ninguém pedir.
+- **A revisão saiu sem finding num diff que é só remoção de teste**, que é a forma mais parecida
+  com gate-gaming que um diff honesto pode ter. O eixo não disparou porque a tarefa declarava a
+  remoção e a justificava — o que é a diferença que o eixo existe para enxergar.
