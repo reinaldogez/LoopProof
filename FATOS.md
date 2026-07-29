@@ -24,8 +24,22 @@ changelog e não repete o que os arquivos já dizem.
   revisão tem prova própria e determinística em `fixture/provar-revisor.sh`, e uma travessia
   que chama um modelo não é barata, nem repetível, nem determinística.
 - **SDK .NET 10.0.203**, e `.slnx` compila normalmente. `dotnet restore` alcança a rede.
-- **O repositório `fcg-catalog` não está nesta máquina.** Três verificações do artefato de
-  portabilidade dependem dele — veja a seção final.
+- **O repositório `fcg-catalog` está nesta máquina**, ao lado deste, e o gerenciador de ganchos
+  de pré-commit já saiu dele: manifesto de ferramentas locais, diretório de ganchos gerado e a
+  variável que o desligava no empacotamento. O `Target` de instalação que o material antigo
+  descreve no projeto de API **não existia** no HEAD — foram duas edições mais o arquivo de
+  empacotamento, não três. O que ainda falta para a primeira rodada é a camada de planejamento
+  do repositório, que não está no disco: é dela que sai a fila, e sem fila o laço não escolhe
+  tarefa.
+- **O contrato antigo daquele repositório vive um nível acima dele e deste**, fora dos dois. A
+  ferramenta carrega contrato de diretório ancestral, então ele entra como instrução de projeto
+  nas sessões **deste** repositório — o método herdando o contrato de um consumidor, que é
+  exatamente o argumento que o contrato daqui declara inadmissível. Depois da instalação serão
+  dois contratos carregados ao mesmo tempo numa sessão daquele repositório, e eles já divergem
+  em dois pontos: o antigo descreve o gancho gerenciado de pré-commit como ativo e manda rodar a
+  varredura de não-vazamento à mão, e as duas coisas deixaram de valer. O conteúdo dele já está
+  destilado no contrato e na skill de referência do catálogo — o que resolve é o arquivo sair de
+  lá, não ser editado.
 
 ## Decisões tomadas neste trabalho
 
@@ -293,21 +307,40 @@ que é leitura a mais e turno mais longo.
   **nomeados por repositório** por construção. O critério foi aplicado à superfície de
   método — `harness/hooks`, `harness/agents`, `harness/ralph.sh`, `harness/settings.json`,
   `harness/instalar.sh` e o contrato de método — e ali retorna vazio de fato.
-- O artefato descreve `TreatWarningsAsErrors` **ligado** no `fcg-catalog`. Isso **não foi
-  verificado** contra o repositório, que não está nesta máquina; o contrato e os precedentes
-  do catálogo foram escritos assumindo a descrição do artefato. Conferir antes da primeira
-  rodada.
+- O artefato descreve `TreatWarningsAsErrors` **ligado** no `fcg-catalog`. **Confirmado** contra
+  o repositório em 29/07/2026: o arquivo de propriedades da raiz liga `EnforceCodeStyleInBuild`
+  e `TreatWarningsAsErrors`, os dois, com o motivo escrito ao lado. O contrato e os precedentes
+  do catálogo estavam certos e não precisaram de correção.
+
+## O que foi conferido contra o repositório alvo
+
+Quatro suposições do perfil e do contrato do catálogo foram escritas a partir de descrição
+documental, sem o repositório em disco. Em 29/07/2026, com ele disponível:
+
+| suposição | veredito |
+|---|---|
+| `TreatWarningsAsErrors` ligado | confirmada — arquivo de propriedades da raiz |
+| os três caminhos de suíte | confirmados — batem literalmente com a solution |
+| o formatador de terceiros é invocado por subcomando `check` | confirmada — a versão fixada no manifesto de ferramentas expõe `check <diretório-ou-arquivo>` |
+| nome do arquivo da fila | **aberta** — depende da camada de planejamento, que não está no disco |
+
+A que sobra é a mais barata de errar: o laço para dizendo que não encontrou a fila, antes de
+gastar qualquer coisa.
 
 ## Pendências que dependem do repositório alvo
 
-Nenhuma é executável sem o `fcg-catalog` em disco. Os comandos estão prontos.
-
-1. **Tempo de parede do portão completo** — `harness/medir-portao.sh <repo>`. Se o total
-   passar de 70% do teto do gancho, ele reprova e a decisão que se abre é qual suíte roda
-   por turno e qual roda por fase. Medir com as imagens de contêiner já baixadas.
-2. **Varredura de não-vazamento contra o HEAD** — `harness/verificar-nao-vazamento.sh
-   <repo>`. Se acusar, o saneamento é tarefa própria, anterior à fila.
-3. **Calibração do revisor** — rodar o revisor em modo manual sobre os últimos commits do
-   ramo principal do catálogo. Aquele código está entregue e aprovado, então qualquer
-   finding ali é falso positivo por definição, e cada um vira uma linha nova em
+1. **Tempo de parede do portão completo** — `harness/medir-portao.sh <repo>`. **Pendente.**
+   Exige o perfil já instalado no repositório, porque o script lê o portão de lá, e as imagens
+   de contêiner já baixadas — baixar dentro da medição mede download, não portão. Se o total
+   passar de 70% do teto do gancho, ele reprova e a decisão que se abre é qual suíte roda por
+   turno e qual roda por fase.
+2. **Varredura de não-vazamento contra o HEAD** — **feita em 29/07/2026, limpa nos três
+   checks.** Nenhum nome rastreado cita a camada de planejamento, nenhum conteúdo rastreado a
+   cita, e o histórico não carrega marcador de processo. Não há saneamento a fazer antes da
+   fila, o que era o risco caro: violação pré-existente reprova todo commit, para sempre,
+   contando tentativa a cada volta.
+3. **Calibração do revisor** — **pendente**, e é a única das três que não depende nem da camada
+   de planejamento nem da instalação: roda em modo manual sobre os últimos commits do ramo
+   principal. Aquele código está entregue e aprovado, então qualquer finding ali é falso
+   positivo por definição, e cada um vira uma linha nova em
    `harness/perfis/precedentes-fcg-catalog.md` antes da primeira rodada.

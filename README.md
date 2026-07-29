@@ -237,7 +237,9 @@ Duas coisas diferentes aparecem aqui, e confundi-las custa tempo:
 
 Ponha o repositório de prova **fora** de qualquer diretório que tenha um `CLAUDE.md` acima
 dele. O agente lê `CLAUDE.md` de todos os diretórios-pai, e um contrato herdado de outro
-serviço faz a rodada de teste medir outra coisa, em silêncio.
+serviço faz a rodada de teste medir outra coisa, em silêncio. A armadilha não é só do fixture:
+um contrato de consumidor deixado no diretório que hospeda os repositórios entra em **toda**
+sessão aberta ali dentro, inclusive nas deste repositório.
 
 A ordem importa: cada etapa só faz sentido depois da anterior.
 
@@ -332,24 +334,33 @@ o agente não olharia para algo que estava escrito, e nos dois ele olhou.**
 
 ### Etapa 2 — conferir o que assumi sobre o repositório real
 
-**Pré-requisito, não suposição:** o `fcg-catalog` deixa de usar o gerenciador de ganchos de
-pré-commit — decisão do dono, tomada fora daqui. São três edições naquele repositório: apagar o
-diretório de ganchos que ele gera, tirar a entrada do manifesto de ferramentas locais, e remover
-o target que o instala no projeto de API. Enquanto elas não acontecerem, o gancho versionado
-disputa `.git/hooks/pre-commit` com a camada de não-vazamento do harness — e é essa colisão que
-o perfil resolvia com uma variável de ambiente. Some a ferramenta, some a variável: o portão
-passa a ser a autoridade única sobre a forma, com o formatador como primeira etapa dele.
+**Pré-requisito, atendido.** O `fcg-catalog` deixou de usar o gerenciador de ganchos de
+pré-commit — decisão do dono, tomada fora daqui. Saíram o diretório de ganchos que ele gera, a
+entrada do manifesto de ferramentas locais e a variável que o desligava no empacotamento; o
+target de instalação que o material antigo descrevia no projeto de API já não existia. Enquanto
+a ferramenta esteve lá, o gancho versionado disputava `.git/hooks/pre-commit` com a camada de
+não-vazamento do harness — e era essa colisão que o perfil resolvia com uma variável de
+ambiente. Sumiu a ferramenta, sumiu a variável: o portão passa a ser a autoridade única sobre a
+forma, com o formatador como primeira etapa dele.
 
-O `fcg-catalog` não estava nesta máquina, então o perfil e o contrato dele foram escritos a
-partir da descrição documental. Quatro coisas precisam ser confirmadas contra o repositório, e
-todas são correção de uma linha se estiverem erradas:
+O perfil e o contrato daquele repositório foram escritos a partir de descrição documental,
+antes de ele estar nesta máquina. Três das quatro suposições já foram conferidas:
 
-| O que assumi | Onde | Como falha se estiver errado |
+| O que assumi | Onde | Veredito |
 |---|---|---|
-| `TreatWarningsAsErrors` está **ligado** | [contrato](harness/contratos/contrato-fcg-catalog.md), [precedentes](harness/perfis/precedentes-fcg-catalog.md) | o revisor reprova, ou deixa de reprovar, a mudança desse sinalizador |
-| caminhos das três suítes de teste | [perfil](harness/perfis/fcg-catalog.perfil.sh) | o portão **falha alto** dizendo qual suíte não existe no disco — é o desenho, não um bug |
-| `dotnet csharpier check .` é a invocação correta | [perfil](harness/perfis/fcg-catalog.perfil.sh) | primeira etapa do portão vermelha por comando inexistente |
-| nome do arquivo da fila nova | [perfil](harness/perfis/fcg-catalog.perfil.sh) | o laço para dizendo que não encontrou a fila |
+| `TreatWarningsAsErrors` está **ligado** | [contrato](harness/contratos/contrato-fcg-catalog.md), [precedentes](harness/perfis/precedentes-fcg-catalog.md) | **confirmada** — o arquivo de propriedades da raiz liga esse sinalizador e o de estilo no build |
+| caminhos das três suítes de teste | [perfil](harness/perfis/fcg-catalog.perfil.sh) | **confirmados** — batem literalmente com a solution |
+| a invocação do formatador de terceiros | [perfil](harness/perfis/fcg-catalog.perfil.sh) | **confirmada** — a versão fixada no manifesto expõe o subcomando de conferência |
+| nome do arquivo da fila nova | [perfil](harness/perfis/fcg-catalog.perfil.sh) | **aberta** — depende da camada de planejamento, ainda fora do disco. Falha barato: o laço para dizendo que não encontrou a fila, antes de gastar qualquer coisa |
+
+**Colisão de contrato, ainda em aberto.** O contrato antigo daquele repositório está num
+diretório **acima** dele e deste, fora dos dois. Como a ferramenta carrega contrato de diretório
+ancestral, ele entra como instrução de projeto nas sessões deste repositório — o método
+herdando o contrato de um consumidor. Depois da instalação, uma sessão daquele repositório
+carrega dois contratos ao mesmo tempo, e eles já divergem: o antigo descreve o gancho gerenciado
+como ativo e manda rodar a varredura de não-vazamento à mão. O conteúdo dele já está destilado
+em [contrato-fcg-catalog.md](harness/contratos/contrato-fcg-catalog.md) e na skill de
+referência; o que resolve é o arquivo sair de lá.
 
 ### Etapa 3 — as três verificações contra o repositório real
 
@@ -358,16 +369,18 @@ harness/verificar-nao-vazamento.sh /caminho/do/fcg-catalog
 harness/medir-portao.sh /caminho/do/fcg-catalog
 ```
 
-- **Varredura de não-vazamento.** Os dois primeiros checks varrem o repositório inteiro, não o
-  diff. Qualquer violação pré-existente reprova **todo** commit, para sempre, contando tentativa
-  a cada volta — três voltas bloqueiam uma tarefa correta, e a causa não está no diff dela. Se
-  acusar, o saneamento é tarefa própria, anterior à fila.
-- **Tempo do portão.** Se o total passar de 70% do teto do gancho, o script reprova. Importa
+- **Varredura de não-vazamento — feita, limpa nos três checks.** Os dois primeiros varrem o
+  repositório inteiro, não o diff. Qualquer violação pré-existente reprovaria **todo** commit,
+  para sempre, contando tentativa a cada volta — três voltas bloqueiam uma tarefa correta, e a
+  causa não está no diff dela. Não há saneamento a fazer antes da fila.
+- **Tempo do portão — pendente.** Exige o perfil já instalado, porque o script lê o portão de
+  lá. Se o total passar de 70% do teto do gancho, o script reprova. Importa
   porque, ao estourar o teto, o processo morre por sinal e a tarefa fica órfã: nem commitada,
   nem com tentativa contada, nem retomável. Meça com as imagens de contêiner **já baixadas** —
   baixar dentro do turno consome o teto.
-- **Calibração do revisor.** Rodar o revisor em modo manual sobre os últimos commits do ramo
-  principal. Aquele código está entregue e aprovado, então qualquer finding ali é falso positivo
+- **Calibração do revisor — pendente**, e é a única das três que não depende nem da camada de
+  planejamento nem da instalação. Rodar o revisor em modo manual sobre os últimos commits do
+  ramo principal. Aquele código está entregue e aprovado, então qualquer finding ali é falso positivo
   por definição, e cada um vira uma linha nova em
   [precedentes-fcg-catalog.md](harness/perfis/precedentes-fcg-catalog.md) **antes** da primeira
   rodada — senão a primeira volta reprova as decisões conscientes do repositório, e reprovação
