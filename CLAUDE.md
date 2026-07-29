@@ -4,6 +4,33 @@ Este repositório **é o método**, não um serviço. Aqui não há fila de trab
 selecionar, não há `.specify/` e não há gate automático. Uma sessão aberta na raiz não deve
 procurar tarefa nem ler artefato de planejamento de nenhum serviço.
 
+## Para quem isto é escrito
+
+**O harness serve muitos repositórios, ao longo do tempo.** Não é ferramenta de um serviço com
+capacidade de rodar em outros; é o contrário — é método, e os repositórios que passam por ele
+são consumidores intercambiáveis. Os que existem hoje são os dois primeiros, não o alvo. O
+terceiro, o quarto e o décimo já são parte do problema, mesmo sem nome ainda.
+
+Isso não é preferência de estilo; é o que decide questões concretas, todo dia:
+
+- **Nenhuma decisão se justifica por "é assim que o repositório X faz".** A pergunta é sempre
+  se a decisão vale para um repositório que ainda não existe. Quando não vale, ela não é
+  método — é perfil, e desce para o arquivo de perfil.
+- **Nome de repositório, caminho de fila, convenção de suíte e comando de portão vivem em
+  exatamente três lugares:** o arquivo de perfil, o contrato daquele repositório e o arquivo de
+  precedentes dele. Nunca num `.sh`, nunca no contrato de método, nunca num comentário.
+- **Acomodar um repositório generalizando o harness em volta dele é o erro caro.** Variável de
+  perfil acrescentada para contornar dependência evitável é maturidade falsa: às vezes a saída
+  certa é apagar o que criou a colisão no repositório consumidor, não crescer o método.
+- **O fixture tem dois perfis por isso.** Um perfil só não prova abstração nenhuma: ele prova
+  que o harness roda naquele caso. Dois perfis divergentes provam que o que varia está
+  declarado. Quando o terceiro repositório entrar, a medida de maturidade é **quantas linhas do
+  perfil dele foram descobertas em vez de declaradas** — perfil que precisa de campo novo é
+  sinal de que algo ainda estava embutido no método.
+
+Vale também para a leitura de uma sessão: pedido que começa com o nome de um repositório é
+pedido sobre um consumidor. O trabalho continua sendo em `harness/`.
+
 ## O que vive aqui
 
 | Caminho | O quê |
