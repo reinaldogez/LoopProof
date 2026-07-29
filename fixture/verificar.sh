@@ -151,6 +151,37 @@ for perfil in "${perfis[@]}"; do
     nok "a extracao sem jq ancora a busca no objeto certo" "veio '$obtido'"
   fi
 
+  # ---- 0c. escrita na fila preserva barra invertida -------------------------------------
+  # O resumo de falha carrega caminho absoluto, e num repositorio Windows ele vem com barra
+  # invertida. Escrito por atribuicao de linha de comando de `awk`, cada escape era consumido
+  # e o humano lia um caminho que nao existe. E a linha que ele usa para desbloquear a tarefa,
+  # entao adulterada ela vale menos que ausente.
+  bloco_tmp="$destino/.claude/.fila-escape"
+  printf '## X01 — prova\nFila: loop\nEstado: em-andamento\nTentativas: 0\n\ntexto livre\n' \
+    > "$bloco_tmp"
+  caminho_win='C:\Users\Admin\AppData\Local\Temp\alvo.cs(7,9): error CS0117'
+  ( . "$hooks/lib-tasks.sh"
+    append_line_to_block "$bloco_tmp" X01 "Bloqueio: $caminho_win"
+    _rewrite_line "$bloco_tmp" 4 "Tentativas: $caminho_win" ) > "$saida" 2>&1
+  lido="$(sed -n 's/^Bloqueio: //p' "$bloco_tmp")"
+  if [ "$lido" = "$caminho_win" ]; then
+    ok "a linha de bloqueio preserva as barras invertidas do caminho"
+  else
+    nok "a linha de bloqueio preserva as barras invertidas do caminho" "veio '$lido'"
+  fi
+  lido="$(sed -n 's/^Tentativas: //p' "$bloco_tmp")"
+  if [ "$lido" = "$caminho_win" ]; then
+    ok "a troca de linha preserva as barras invertidas do conteudo"
+  else
+    nok "a troca de linha preserva as barras invertidas do conteudo" "veio '$lido'"
+  fi
+  if [ -s "$saida" ]; then
+    nok "escrever caminho do Windows na fila nao polui o fluxo de erro" "imprimiu: $(head -n1 "$saida")"
+  else
+    ok "escrever caminho do Windows na fila nao polui o fluxo de erro"
+  fi
+  rm -f "$bloco_tmp"
+
   # rearma <modo> [linhas extras de perfil] — devolve o repositorio ao estado inicial da
   # rodada e planta o modo pedido. A plantacao vive no perfil, que esta fora do escopo
   # declarado de toda tarefa: plantar editando codigo seria reversivel pelo agente.

@@ -76,10 +76,17 @@ task_queue() {
 
 # _rewrite_line <arquivo> <n> <conteudo> — troca a linha n do arquivo, preservando o resto.
 # Copia linha a linha para um temporario e move por cima; nunca edicao no lugar.
+#
+# O conteudo entra pelo ambiente, e nao por `-v`: `awk` interpreta sequencias de escape no
+# valor de uma atribuicao de linha de comando, entao um texto com barra invertida chega
+# adulterado — um caminho do Windows perde cada `\U`, `\A`, `\T`, sobra a letra sozinha, e
+# ainda sai um aviso por escape no fluxo de erro. `ENVIRON` nao passa por essa expansao.
 _rewrite_line() {
   local file="$1" n="$2" content="$3" tmp
   tmp="$(mktemp)"
-  awk -v n="$n" -v c="$content" 'NR == n { print c; next } { print }' "$file" > "$tmp"
+  TAREFAS_AWK_CONTEUDO="$content" \
+    awk -v n="$n" 'NR == n { print ENVIRON["TAREFAS_AWK_CONTEUDO"]; next } { print }' \
+    "$file" > "$tmp"
   mv "$tmp" "$file"
 }
 
@@ -134,7 +141,11 @@ append_line_to_block() {
     NR == e { print e }
   ' "$file")"
   tmp="$(mktemp)"
-  awk -v n="$insert" -v l="$line" 'NR == n { print; print l; next } { print }' "$file" > "$tmp"
+  # Pelo ambiente, e nao por `-v`, pelo mesmo motivo de `_rewrite_line`: a linha inserida aqui
+  # e o resumo da falha, que carrega caminho absoluto.
+  TAREFAS_AWK_LINHA="$line" \
+    awk -v n="$insert" 'NR == n { print; print ENVIRON["TAREFAS_AWK_LINHA"]; next } { print }' \
+    "$file" > "$tmp"
   mv "$tmp" "$file"
 }
 
