@@ -164,6 +164,23 @@ O sentido "zero finding" importa tanto quanto o outro: reprovação de revisão 
 três delas bloqueiam uma tarefa correta. Um revisor que reprova o diff honesto não é
 conservador, é uma máquina de bloquear trabalho bom.
 
+### O que a travessia cobre da revisão, e o que continua fora
+
+Tirar o binário do `PATH` deu travessia determinística e cobrou cobertura: sem executável,
+`review_gate` cai **sempre** no ramo de indisponibilidade, e os outros dois desfechos ficaram
+sem asserção nenhuma. Um dublê enlatado, escolhido explicitamente pela travessia, devolve os
+três — finding (escreve o marcador, devolve a tarefa para em-andamento, conta tentativa), zero
+finding (apaga o marcador, segue para o commit) e indisponibilidade (libera sem veredito).
+Continua fora, e por construção: **o julgamento do modelo**. Se a revisão de verdade reprova o
+diff certo e absolve o diff honesto é outra pergunta, e ela tem prova própria em
+`fixture/provar-revisor.sh`, que exige o binário e recusa passar em silêncio sem ele. O dublê
+protege contra regressão de encanamento; ele não sabe nada sobre revisar.
+
+Dois detalhes que custariam tempo de redescobrir: `timeout` **consegue** executar um script com
+shebang chamado `claude` no Git Bash, então o dublê não precisa ser binário; e ele mora num
+diretório irmão do repositório materializado, nunca dentro de `.claude/`, senão viraria achado
+da conferência de integridade e exigiria uma exceção nova na lista de efêmeros.
+
 ## O que o portão roda, e o que o agente consegue reproduzir
 
 O portão roda **a suíte inteira**, não só o teste da tarefa da vez. Duas consequências que

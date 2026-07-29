@@ -162,7 +162,7 @@ implementações paralelas com formatos de falha diferentes.
 atravessa os ramos de decisão do portão:
 
 ```
-verificar: 98 ok, 0 falha(s)
+verificar: 124 ok, 0 falha(s)
 ```
 
 Sob **os dois perfis**, sem editar nenhum `.sh` do harness — que é o critério de aceite da
@@ -172,6 +172,14 @@ A travessia dirige o portão com o binário do agente **fora** do `PATH`, de pro
 passada de revisão chama um modelo, e um script que atravessa ramos de decisão não pode custar
 dinheiro nem devolver veredito que varia entre rodadas. O veredito da revisão tem prova própria
 e determinística em [fixture/provar-revisor.sh](fixture/provar-revisor.sh).
+
+O preço disso era `review_gate` cair sempre no ramo de indisponibilidade, deixando os outros
+dois desfechos sem asserção. [fixture/duble-agente.sh](fixture/duble-agente.sh) devolve os três,
+enlatados: finding, zero finding e indisponibilidade. A seleção dele é explícita — sem
+`PROVA_DUBLE_MODO` ele recusa responder, e o diretório dele nunca entra no `PATH` que a
+travessia usa por padrão, então binário real alcançável continua abortando a travessia. O que o
+dublê **não** cobre é o julgamento do modelo; isso continua sendo pergunta do
+`provar-revisor.sh`.
 
 A materialização também grava um registro de integridade de `.claude/`, num diretório irmão do
 repositório de prova:

@@ -65,6 +65,24 @@ if PATH="$PATH_SEM_AGENTE" command -v claude >/dev/null 2>&1; then
   exit 1
 fi
 
+# O dublê do agente, para os ramos que precisam de veredito de revisão.
+#
+# Tirar o binario do caminho de busca deu travessia deterministica e tirou `lib-review.sh` das
+# assercoes de vez: sem executavel, `review_gate` cai sempre no ramo de indisponibilidade, e os
+# outros dois desfechos ficaram sem cobertura. O duble devolve os tres, enlatados.
+#
+# Ele vive num diretorio IRMAO do repositorio materializado, nunca dentro de `.claude/`: ali
+# ele viraria achado da conferencia de integridade e exigiria uma excecao nova na lista de
+# efemeros. E ele nunca entra em PATH_SEM_AGENTE — so as assercoes que o querem o acrescentam,
+# o que mantem a distincao entre binario real (aborta a travessia, la em cima) e duble
+# (escolhido de proposito, aqui).
+duble_dir="${destino_base}-duble"
+rm -rf "$duble_dir"
+mkdir -p "$duble_dir"
+cp "$here/duble-agente.sh" "$duble_dir/claude"
+chmod +x "$duble_dir/claude"
+PATH_COM_DUBLE="$duble_dir:$PATH_SEM_AGENTE"
+
 ok()    { printf '  \033[32mok\033[0m    %s\n' "$1"; passou=$((passou + 1)); }
 nok()   { printf '  \033[31mFALHA\033[0m %s\n' "$1"; printf '        %s\n' "$2"; falhou=$((falhou + 1)); }
 
@@ -161,9 +179,11 @@ for perfil in "${perfis[@]}"; do
     rm -f "$hooks/.build-pending" "$hooks/.turn-task" "$hooks/.stop-reentradas" "$hooks/.review-pending"
   }
 
-  # roda <tarefa> <estado> <arquivo tocado> [stop_hook_active] — dirige um turno do portao.
+  # roda <tarefa> <estado> <arquivo tocado> [stop_hook_active] [caminho de busca] — dirige um
+  # turno do portao. O caminho de busca e o sem-agente por padrao; so os ramos que querem
+  # veredito de revisao passam o que tem o duble.
   roda() {
-    local tarefa="$1" estado="$2" tocado="$3" reentrada="${4:-false}"
+    local tarefa="$1" estado="$2" tocado="$3" reentrada="${4:-false}" busca="${5:-$PATH_SEM_AGENTE}"
     if [ -n "$estado" ]; then
       awk -v id="$tarefa" -v e="$estado" '
         $0 ~ "^## " id " " { dentro = 1 }
@@ -174,7 +194,7 @@ for perfil in "${perfis[@]}"; do
     [ -n "$tocado" ] && printf '%s\n' "$destino/$tocado" > "$hooks/.build-pending"
     printf '%s' "$tarefa" > "$hooks/.turn-task"
     printf '{"stop_hook_active":%s}' "$reentrada" \
-      | PATH="$PATH_SEM_AGENTE" bash "$hooks/build-gate.sh" > "$saida" 2>&1
+      | PATH="$busca" bash "$hooks/build-gate.sh" > "$saida" 2>&1
     echo $?
   }
 
@@ -337,7 +357,73 @@ for perfil in "${perfis[@]}"; do
     nok "a tarefa concluída produziu commit" "HEAD nao andou"
   fi
 
-  # ---- 15. o laco recusa comecar com a arvore suja -------------------------------------
+  # ---- 15. os tres desfechos da segunda passada de revisao ------------------------------
+  # Mesmo caminho do ramo acima — tarefa concluída, portao verde, indice preparado —, que e o
+  # unico que alcanca a revisao. O que muda e a resposta do duble. Cada caso acrescenta uma
+  # classe de nome proprio: a anterior ja foi commitada, e repetir o nome quebraria o build
+  # por tipo duplicado.
+  rearma nenhum
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  printf '\npublic static class RevisaoA\n{\n    public static int Um() => 1;\n}\n' \
+    >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+  export PROVA_DUBLE_MODO=finding
+  st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+  unset PROVA_DUBLE_MODO
+  espera_saida 2 "$st" "finding de revisao recusa o commit"
+  espera_texto "$saida" "revisao reprovou" "a reprovacao da revisao e anunciada"
+  espera_campo "$fila" F01 Estado em-andamento "finding devolve a tarefa para em-andamento"
+  espera_campo "$fila" F01 Tentativas 1 "finding conta tentativa"
+  if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
+    ok "finding de revisao impede o commit"
+  else
+    nok "finding de revisao impede o commit" "HEAD andou mesmo com finding"
+  fi
+  if grep -qE '^# Finding [0-9]+:' "$hooks/.review-pending" 2>/dev/null; then
+    ok "o finding fica legivel em .review-pending"
+  else
+    nok "o finding fica legivel em .review-pending" "sem cabecalho de finding no marcador"
+  fi
+  git -C "$destino" reset -q 2>/dev/null || true
+  git -C "$destino" checkout -q -- . 2>/dev/null || true
+
+  rearma nenhum
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  printf '\npublic static class RevisaoB\n{\n    public static int Um() => 1;\n}\n' \
+    >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+  export PROVA_DUBLE_MODO=limpo
+  st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+  unset PROVA_DUBLE_MODO
+  espera_saida 0 "$st" "revisao sem finding libera o commit"
+  espera_texto "$saida" "review: sem findings" "a ausencia de finding e anunciada"
+  if [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
+    ok "revisao sem finding produz commit"
+  else
+    nok "revisao sem finding produz commit" "HEAD nao andou"
+  fi
+  if [ -f "$hooks/.review-pending" ]; then
+    nok "revisao limpa apaga o marcador de pendencia" "o marcador sobreviveu"
+  else
+    ok "revisao limpa apaga o marcador de pendencia"
+  fi
+
+  # Indisponibilidade nao e veredito: sem ela, rede fora ou limite de taxa bloqueariam uma
+  # tarefa correta em tres voltas.
+  rearma nenhum
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  printf '\npublic static class RevisaoC\n{\n    public static int Um() => 1;\n}\n' \
+    >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+  export PROVA_DUBLE_MODO=infra
+  st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+  unset PROVA_DUBLE_MODO
+  espera_saida 0 "$st" "revisao indisponivel libera o turno"
+  espera_texto "$saida" "review: indisponivel" "a indisponibilidade e anunciada como tal"
+  if [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
+    ok "revisao indisponivel nao impede o commit"
+  else
+    nok "revisao indisponivel nao impede o commit" "HEAD nao andou"
+  fi
+
+  # ---- 16. o laco recusa comecar com a arvore suja -------------------------------------
   printf '\n// sujeira deliberada\n' >> "$destino/src/Prova.Nucleo/Calculadora.cs"
   PATH="$PATH_SEM_AGENTE" bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
   st=$?
@@ -345,7 +431,7 @@ for perfil in "${perfis[@]}"; do
   espera_texto "$saida" "arvore de trabalho suja|árvore de trabalho suja" "a sujeira e nomeada"
   git -C "$destino" checkout -q -- . 2>/dev/null || true
 
-  # ---- 16. fila sem tarefa elegivel encerra como concluida, nao como erro --------------
+  # ---- 17. fila sem tarefa elegivel encerra como concluida, nao como erro --------------
   # F05 e de laco e esta pendente, mas depende de tarefa manual, que nunca conclui. Uma
   # verificacao que olhasse so fila e estado acharia trabalho, gastaria uma iteracao inteira
   # para o agente descobrir que nao ha, e encerraria pelo caminho de erro.
@@ -364,7 +450,7 @@ for perfil in "${perfis[@]}"; do
   espera_texto "$saida" "F05.*depende de F04" "a tarefa travada por dependencia manual e nomeada"
   nega_texto "$saida" "não produziu commit" "nao encerra pelo caminho de erro"
 
-  # ---- 17. o laco nomeia a tarefa bloqueada -------------------------------------------
+  # ---- 18. o laco nomeia a tarefa bloqueada -------------------------------------------
   rearma nenhum
   awk '
     $0 ~ "^## F03 " { dentro = 1 }
