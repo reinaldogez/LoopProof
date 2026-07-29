@@ -55,7 +55,14 @@ Nada disso é versionado no repositório de destino. A exclusão é local e estr
 ```bash
 harness/verificar-nao-vazamento.sh /caminho/do/repo   # varre o HEAD; se acusar, saneie em tarefa própria
 harness/medir-portao.sh /caminho/do/repo              # tempo de parede do portão contra o teto do gancho
+harness/calibrar-revisor.sh /caminho/do/repo <commit>... --precedentes <arquivo>
 ```
+
+A calibração roda o revisor sobre commits **já entregues e aprovados**, duas vezes cada um —
+com e sem o arquivo de precedentes. Ali todo finding é falso positivo por definição, e a
+comparação das duas colunas diz quais linhas do arquivo são carregadas, quais nunca foram
+necessárias e quais estão escritas de um jeito que o revisor não reconhece. Só leitura: nada é
+escrito no repositório alvo, nem commit, nem ramo.
 
 ### Rodar o laço
 
@@ -367,6 +374,8 @@ referência; o que resolve é o arquivo sair de lá.
 ```bash
 harness/verificar-nao-vazamento.sh /caminho/do/fcg-catalog
 harness/medir-portao.sh /caminho/do/fcg-catalog
+harness/calibrar-revisor.sh /caminho/do/fcg-catalog <commit>... \
+  --precedentes harness/perfis/precedentes-fcg-catalog.md
 ```
 
 - **Varredura de não-vazamento — feita, limpa nos três checks.** Os dois primeiros varrem o

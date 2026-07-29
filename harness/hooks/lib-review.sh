@@ -21,12 +21,18 @@ review_pending_path() {
   printf '%s/.review-pending\n' "$1"
 }
 
-# _review_invoke <diff_file> <task_block_file> <precedentes_file> — chama o task-reviewer
-# headless em modo auto e imprime o relatorio na saida padrao. Retorna:
+# _review_invoke <diff_file> <task_block_file> <precedentes_file> [modo] — chama o
+# task-reviewer headless e imprime o relatorio na saida padrao. Retorna:
 #   0  reviewer respondeu (relatorio no stdout — pode ou nao ter finding)
 #   3  reviewer indisponivel por infra (rede/binario) — NAO e veredito
-# O prompt fixa modo auto (sem linha de supressao) e passa diff, bloco da tarefa e os
-# precedentes do repositorio.
+# O prompt passa diff, bloco da tarefa e os precedentes do repositorio.
+#
+# O modo default e `auto`, que e o unico que o portao usa: leitor e o proximo turno do
+# agente, que nao pode editar o arquivo de precedentes, entao a linha de supressao so
+# confundiria. O modo `manual` existe para leitura humana e e o que a calibracao pede — o
+# conteudo do finding e identico nos dois, muda so a presenca daquela linha. Ter os dois
+# atras da MESMA funcao e o que garante que a calibracao meca o que vai rodar: mesmo
+# binario, mesmos sinalizadores, mesmo teto de tempo, mesma classificacao de infra.
 #
 # Os precedentes viajam no prompt, e nao dentro da definicao do agente, porque sao variavel
 # de repositorio: o mesmo sinalizador de build que um projeto desliga de proposito, o
@@ -34,14 +40,25 @@ review_pending_path() {
 # exatamente as decisoes conscientes do repositorio novo — e reprovacao de revisao conta
 # tentativa, entao tres delas bloqueiam uma tarefa correta.
 _review_invoke() {
-  local diff_file="$1" block_file="$2" prec_file="$3" out st
+  local diff_file="$1" block_file="$2" prec_file="$3" modo="${4:-auto}" out st
   command -v claude >/dev/null 2>&1 || return 3
 
   # O corpo do prompt: instrucoes de modo + os dois insumos. O agente task-reviewer
   # carrega seus proprios eixos/precedentes/exclusoes; aqui so entregamos os dados e
   # fixamos o modo de saida.
   local prompt
-  prompt="$(cat <<'EOF'
+  if [ "$modo" = "manual" ]; then
+    prompt="$(cat <<'EOF'
+Modo: manual. Emita o relatorio COM a linha de supressao depois de cada finding (o leitor
+e um humano decidindo o que vira precedente do repositorio). Revise o diff abaixo contra o
+bloco da tarefa. Reporte apenas findings com confianca >= 0.8. Se nao houver, diga isso em
+uma linha.
+
+=== BLOCO DA TAREFA ===
+EOF
+)"
+  else
+    prompt="$(cat <<'EOF'
 Modo: auto. Emita o relatorio SEM a linha de supressao (o leitor e o proximo turno do
 agente, nao um humano). Revise o diff preparado abaixo contra o bloco da tarefa.
 Reporte apenas findings com confianca >= 0.8. Se nao houver, diga isso em uma linha.
@@ -49,6 +66,7 @@ Reporte apenas findings com confianca >= 0.8. Se nao houver, diga isso em uma li
 === BLOCO DA TAREFA ===
 EOF
 )"
+  fi
   prompt+=$'\n'"$(cat "$block_file" 2>/dev/null)"
   prompt+=$'\n\n=== PRECEDENTES DO REPOSITÓRIO ===\n'
   if [ -n "$prec_file" ] && [ -s "$prec_file" ]; then
