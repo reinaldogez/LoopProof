@@ -32,5 +32,9 @@ PERFIL_SUITES_MODO="referencia"
 PERFIL_NAO_VAZAMENTO=1
 PERFIL_PRECEDENTES="precedentes.md"
 
+# PERFIL_REVISORES fica omitido de proposito, e a omissao e o que este perfil prova: sem
+# declaracao o portao roda todos os revisores que o harness traz. O perfil vizinho declara a
+# lista curta, e o par mostra que a escolha e do repositorio e nao do metodo.
+
 PERFIL_TENTATIVAS_TETO=3
 PERFIL_REENTRADA_TETO=6

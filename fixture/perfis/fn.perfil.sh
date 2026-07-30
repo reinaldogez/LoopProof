@@ -27,5 +27,11 @@ PERFIL_SUITES_MODO="todas"
 PERFIL_NAO_VAZAMENTO=1
 PERFIL_PRECEDENTES="precedentes.md"
 
+# Lista curta: um revisor so. Cada nome aqui e uma chamada de modelo por turno, e um
+# repositorio pode nao pagar pelo segundo eixo. O perfil vizinho omite a declaracao e roda
+# todos — e o par de posturas divergentes que prova que a escolha esta declarada, e nao
+# embutida no metodo.
+PERFIL_REVISORES=("task-reviewer")
+
 PERFIL_TENTATIVAS_TETO=3
 PERFIL_REENTRADA_TETO=6
