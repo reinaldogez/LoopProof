@@ -36,11 +36,18 @@ PERFIL_PRECEDENTES="${PERFIL_PRECEDENTES:-}"
 PERFIL_TENTATIVAS_TETO="${PERFIL_TENTATIVAS_TETO:-3}"
 PERFIL_REENTRADA_TETO="${PERFIL_REENTRADA_TETO:-6}"
 
-# Arrays so ganham valor padrao se o perfil nao os declarar; declara-los vazios aqui
-# apagaria o que o perfil escreveu quando este lib for carregado duas vezes.
-declare -a PERFIL_PORTAO 2>/dev/null || true
-declare -a PERFIL_SUITES 2>/dev/null || true
-declare -a PERFIL_ENV 2>/dev/null || true
+# Arrays so ganham valor padrao se o perfil nao os declarar; escrever conteudo aqui apagaria o
+# que o perfil declarou quando este lib for carregado duas vezes.
+#
+# O array vazio precisa existir de fato, e nao so ter o atributo: `declare -a` sozinho deixa a
+# variavel sem elemento nenhum, e ai `${#array[@]}` aborta o gancho sob `set -u` em vez de cair
+# no valor padrao — o perfil que omite a declaracao derruba o portao no lugar de usar o padrao
+# que o omitir deveria escolher. A guarda `+x` enxerga o primeiro elemento, entao so escreve
+# onde o perfil nao escreveu nada.
+[ -n "${PERFIL_PORTAO+x}" ]    || declare -a PERFIL_PORTAO=()
+[ -n "${PERFIL_SUITES+x}" ]    || declare -a PERFIL_SUITES=()
+[ -n "${PERFIL_ENV+x}" ]       || declare -a PERFIL_ENV=()
+[ -n "${PERFIL_REVISORES+x}" ] || declare -a PERFIL_REVISORES=()
 
 # ---- Carga ----------------------------------------------------------------------------
 
@@ -93,5 +100,23 @@ perfil_portao_ou_padrao() {
     printf '%s\n' "${PERFIL_PORTAO[@]}"
   else
     printf '%s\n' 'dotnet build {alvo}' 'dotnet format style {alvo} --verify-no-changes'
+  fi
+}
+
+# perfil_revisores_ou_padrao — imprime, um por linha, os revisores da segunda passada.
+#
+# E variavel de perfil porque cada nome na lista e uma chamada de modelo por turno: o
+# repositorio decide o que paga. O padrao roda todos os revisores que o harness traz, porque
+# revisar de menos por omissao e a direcao errada de errar — quem quiser menos declara menos,
+# e a decisao fica escrita.
+#
+# Nome que nao corresponde a uma definicao instalada nao reprova nada: a invocacao falha e cai
+# no ramo de indisponibilidade, que libera o turno. Errar o nome aqui compra silencio, nao
+# bloqueio.
+perfil_revisores_ou_padrao() {
+  if [ "${#PERFIL_REVISORES[@]}" -gt 0 ]; then
+    printf '%s\n' "${PERFIL_REVISORES[@]}"
+  else
+    printf '%s\n' 'task-reviewer' 'security-reviewer'
   fi
 }

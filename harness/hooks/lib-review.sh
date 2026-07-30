@@ -11,6 +11,10 @@
 #   marcadores; remove .review-pending quando limpa. O gate decide o que fazer com o
 #   nao-zero (mesma mecanica do leak: tarefa volta para em-andamento, conta tentativa).
 #
+# A passada roda os revisores que o perfil declara, um por vez, sobre o mesmo indice. O
+# veredito e a disjuncao: finding de qualquer um retem o turno. Nao ha peso nem severidade —
+# quem emite decide que vale reter, e essa e a unica pergunta.
+#
 # Classificacao infra-vs-codigo: se a invocacao do modelo falhar por rede/rate-limit/
 # binario ausente, isso NAO e o agente falhando — a funcao devolve 0 (libera o turno) e
 # registra o motivo, para nao travar o loop por indisponibilidade. So um finding real
@@ -156,25 +160,50 @@ review_gate() {
     prec_file="$here/${PERFIL_PRECEDENTES}"
   fi
 
-  report="$(_review_invoke task-reviewer "$diff_file" "$block_file" "$prec_file")"; st=$?
+  # Um revisor de cada vez, sobre o MESMO indice e os mesmos insumos. Cada relatorio entra sob
+  # um cabecalho que nomeia quem falou: dois relatorios empilhados sem dono viram um texto que
+  # o proximo turno nao sabe atribuir, e atribuir errado manda corrigir o eixo errado. O
+  # cabecalho e de nivel dois de proposito, para nao colidir com o ancoramento do veredito.
+  local -a revisores=() indisponiveis=()
+  local r relatos="" tem_finding=0
+  while IFS= read -r r; do
+    [ -n "$r" ] && revisores+=("$r")
+  done < <(perfil_revisores_ou_padrao)
+
+  for r in "${revisores[@]}"; do
+    report="$(_review_invoke "$r" "$diff_file" "$block_file" "$prec_file")"; st=$?
+    if [ "$st" -eq 3 ]; then
+      indisponiveis+=("$r")
+      continue
+    fi
+    _review_has_finding "$report" && tem_finding=1
+    relatos+="## Revisor: $r"$'\n\n'"$report"$'\n\n'
+  done
   rm -f "$diff_file" "$block_file"
 
   # Infra: reviewer indisponivel. Nao e veredito — libera o turno, registra e sai limpo.
-  if [ "$st" -eq 3 ]; then
+  if [ "${#indisponiveis[@]}" -eq "${#revisores[@]}" ]; then
     echo "review: indisponivel (rede/rate-limit/binario) — liberando o turno sem veredito." >&2
     return 0
   fi
 
-  if _review_has_finding "$report"; then
+  # Um revisor fora nao apaga o que o outro achou, e tambem nao conta como eixo revisado. O
+  # turno segue com o que houve, e a lacuna fica dita — silenciar aqui faria cobertura parcial
+  # parecer revisao completa, que e o modo caro de degradar.
+  if [ "${#indisponiveis[@]}" -gt 0 ]; then
+    echo "review: indisponivel para ${indisponiveis[*]} — cobertura parcial neste turno." >&2
+  fi
+
+  if [ "$tem_finding" -eq 1 ]; then
     {
       echo "# Pendencias de revisao — transitorio"
       echo
       echo "Findings da revisao da tarefa ${turn_task:-atual} que reprovaram o ultimo turno."
       echo "Corrija-os; a tarefa permanece em-andamento ate a revisao passar. Se algum for"
       echo "falso positivo, rode a revisao em modo manual sobre este commit para obter a"
-      echo "linha de supressao e cole-a nos precedentes do task-reviewer."
+      echo "linha de supressao e cole-a no arquivo de precedentes do repositorio."
       echo
-      printf '%s\n' "$report"
+      printf '%s\n' "$relatos"
     } > "$pending"
     echo "review: finding(s) registrados em .review-pending — turno retido." >&2
     return 1
