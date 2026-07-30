@@ -61,10 +61,11 @@ grep -l '"file_path".*<arquivo que só aquela tarefa materializa>' <dir-de-proje
 
 ## Achar a sub-sessão do revisor
 
-O portão, antes de commitar a tarefa do turno, chama o agente revisor num processo à parte:
+O portão, antes de commitar a tarefa do turno, chama cada revisor declarado no perfil num
+processo à parte — **uma sub-sessão por revisor**, não uma por turno:
 
 ```bash
-claude --print --agent task-reviewer
+claude --print --agent <nome do revisor>
 ```
 
 Sem identificador de sessão fixado, então essa chamada também cria uma sessão headless
@@ -80,8 +81,11 @@ principal com sub-sessão quando rodam próximas no tempo:
 grep -l "Emita o relatorio SEM a linha de supressao" <dir-de-projetos>/*.jsonl
 ```
 
-Cada resultado é uma revisão que rodou. Para saber de qual tarefa: a mesma busca com
-`grep -A5` mostra o bloco da tarefa colado logo depois do cabeçalho `=== BLOCO DA TAREFA ===`.
+Cada resultado é uma revisão que rodou. O texto é o mesmo para todos os revisores — é o prompt
+do portão, não a definição do agente —, então um turno com dois revisores devolve dois
+resultados, e achar só um é sinal de que o outro nem chegou a rodar. Para saber de qual tarefa:
+a mesma busca com `grep -A5` mostra o bloco da tarefa colado logo depois do cabeçalho
+`=== BLOCO DA TAREFA ===`.
 
 Se o gancho estourar o teto de tempo enquanto essa sub-sessão está rodando, ela é abandonada
 no meio — gastou tempo e custo, mas não produziu veredito nem aparece em nenhum índice. Só o
