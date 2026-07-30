@@ -5,7 +5,7 @@
 #      harness/instalar.sh --listar
 #
 # O que a instalacao faz, e por que cada parte:
-#   * copia os ganchos, o laco, o revisor e as skills para `<repo>/.claude/`;
+#   * copia os ganchos, o laco, os revisores e as skills para `<repo>/.claude/`;
 #   * escreve `<repo>/.claude/perfil.sh` a partir do perfil escolhido — este arquivo e o
 #     unico lugar onde vive o que muda de repositorio para repositorio;
 #   * monta `<repo>/CLAUDE.md` juntando o contrato de metodo, identico em todo repositorio,
@@ -78,7 +78,14 @@ mkdir -p "$alvo/hooks" "$alvo/agents" "$alvo/skills"
 for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh mark-build-pending.sh; do
   cp "$here/hooks/$f" "$alvo/hooks/$f"
 done
-cp "$here/agents/task-reviewer.md" "$alvo/agents/task-reviewer.md"
+# Todas as definicoes de agente, e nao so as que o perfil deste repositorio invoca. Definicao
+# instalada e nao usada nao custa nada; definicao ausente que o perfil nomeia custa silencio —
+# a invocacao falha e o portao classifica como indisponibilidade, liberando o turno sem
+# veredito. Instalar de mais e o lado barato do erro.
+for f in "$here/agents/"*.md; do
+  [ -e "$f" ] || continue
+  cp "$f" "$alvo/agents/$(basename "$f")"
+done
 cp "$here/ralph.sh" "$alvo/ralph.sh"
 cp "$here/ralph-como-achar-a-conversa.md" "$alvo/ralph-como-achar-a-conversa.md"
 chmod +x "$alvo/ralph.sh" "$alvo/hooks/"*.sh 2>/dev/null || true

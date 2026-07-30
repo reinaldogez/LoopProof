@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 # Calibra o revisor contra commits ja entregues de um repositorio, antes da primeira rodada.
 #
-# Uso: harness/calibrar-revisor.sh <repo> <commit>... [--precedentes <arquivo>] [--saida <dir>]
+# Uso: harness/calibrar-revisor.sh <repo> <commit>...
+#        [--revisor <nome>] [--precedentes <arquivo>] [--saida <dir>]
+#
+# Um revisor por rodada, e nao a lista inteira do perfil. Cada revisor a mais multiplica as
+# invocacoes por commit, e a lista de precedentes que sai daqui e a mesma para todos — quem
+# calibra decide o que paga, e roda de novo trocando `--revisor` quando quiser o outro eixo.
 #
 # Por que isto existe. Reprovacao de revisao conta tentativa, e o teto de tentativas bloqueia
 # a tarefa. Um revisor que reclama das decisoes conscientes do repositorio novo reprova, na
@@ -41,10 +46,14 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo=""
 precedentes=""
 saida=""
+revisor="task-reviewer"
 commits=()
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --revisor)
+      [ $# -ge 2 ] || { echo "calibrar: --revisor exige um nome." >&2; exit 1; }
+      revisor="$2"; shift 2 ;;
     --precedentes)
       [ $# -ge 2 ] || { echo "calibrar: --precedentes exige um arquivo." >&2; exit 1; }
       precedentes="$2"; shift 2 ;;
@@ -60,7 +69,21 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$repo" ] || [ "${#commits[@]}" -eq 0 ]; then
-  echo "uso: calibrar-revisor.sh <repo> <commit>... [--precedentes <arquivo>] [--saida <dir>]" >&2
+  echo "uso: calibrar-revisor.sh <repo> <commit>... [--revisor <nome>]" >&2
+  echo "       [--precedentes <arquivo>] [--saida <dir>]" >&2
+  exit 1
+fi
+
+# Nome do revisor antes de qualquer invocacao. Um nome errado nao falha alto na chamada: o
+# processo do agente sai diferente de zero, a biblioteca classifica como indisponibilidade e a
+# calibracao inteira sai "indisponivel" sem nunca dizer que o nome e que estava errado.
+if [ ! -f "$here/agents/$revisor.md" ]; then
+  echo "calibrar: revisor desconhecido: $revisor" >&2
+  echo "calibrar: revisores disponiveis:" >&2
+  for f in "$here/agents/"*.md; do
+    [ -e "$f" ] || continue
+    printf '  %s\n' "$(basename "$f" .md)" >&2
+  done
   exit 1
 fi
 if [ ! -d "$repo/.git" ]; then
@@ -106,7 +129,7 @@ done
 # shellcheck source=/dev/null
 . "$here/hooks/lib-review.sh"
 
-[ -n "$saida" ] || saida="${TMPDIR:-/tmp}/calibracao-$(basename "$repo")-$(date +%Y%m%d-%H%M%S)"
+[ -n "$saida" ] || saida="${TMPDIR:-/tmp}/calibracao-$(basename "$repo")-$revisor-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$saida" || exit 1
 saida="$(cd "$saida" && pwd)"
 
@@ -133,7 +156,10 @@ if ! git clone --quiet --no-hardlinks "$repo" "$alvo" 2>/dev/null; then
   exit 1
 fi
 mkdir -p "$alvo/.claude/agents"
-cp "$here/agents/task-reviewer.md" "$alvo/.claude/agents/task-reviewer.md" || exit 1
+for f in "$here/agents/"*.md; do
+  [ -e "$f" ] || continue
+  cp "$f" "$alvo/.claude/agents/$(basename "$f")" || exit 1
+done
 
 # A ferramenta carrega contrato de todo diretorio ancestral. Um diretorio de trabalho debaixo
 # de uma pasta que hospeda repositorios herda o contrato de quem estiver la, e o revisor passa
@@ -150,6 +176,7 @@ while :; do
 done
 
 echo "calibrar: repositorio $repo" >&2
+echo "calibrar: revisor $revisor" >&2
 echo "calibrar: precedentes $precedentes" >&2
 echo "calibrar: saida $saida" >&2
 echo "calibrar: ${#shas[@]} commit(s) x 2 invocacoes" >&2
@@ -160,9 +187,9 @@ cd "$alvo" || exit 1
 vazio="$trabalho/sem-precedentes"
 : > "$vazio"
 
-resumo="$saida/resumo.md"
+resumo="$saida/resumo-$revisor.md"
 {
-  echo "# Calibracao do revisor"
+  echo "# Calibracao do revisor \`$revisor\`"
   echo
   echo "Repositorio: \`$repo\`"
   echo "Precedentes: \`$precedentes\`"
@@ -214,10 +241,13 @@ for s in "${shas[@]}"; do
   for variante in sem com; do
     if [ "$variante" = "com" ]; then prec="$precedentes"; else prec="$vazio"; fi
 
-    relatorio="$(_review_invoke task-reviewer "$diff_file" "$block_file" "$prec" manual)"
+    relatorio="$(_review_invoke "$revisor" "$diff_file" "$block_file" "$prec" manual)"
     st=$?
 
-    destino="$saida/$s-$variante.md"
+    # O nome do revisor entra no arquivo para que duas calibracoes no MESMO diretorio de saida
+    # convivam: sem ele a segunda sobrescreveria a primeira, e a comparacao entre eixos — o
+    # motivo de rodar as duas — se perderia sem aviso.
+    destino="$saida/$s-$revisor-$variante.md"
     if [ "$st" -eq 3 ]; then
       houve_infra=1
       printf 'revisor indisponivel (rede, limite de uso ou teto de tempo) — sem veredito\n' \
