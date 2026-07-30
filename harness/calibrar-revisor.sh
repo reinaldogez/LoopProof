@@ -214,7 +214,7 @@ for s in "${shas[@]}"; do
   for variante in sem com; do
     if [ "$variante" = "com" ]; then prec="$precedentes"; else prec="$vazio"; fi
 
-    relatorio="$(_review_invoke "$diff_file" "$block_file" "$prec" manual)"
+    relatorio="$(_review_invoke task-reviewer "$diff_file" "$block_file" "$prec" manual)"
     st=$?
 
     destino="$saida/$s-$variante.md"

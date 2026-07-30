@@ -21,11 +21,16 @@ review_pending_path() {
   printf '%s/.review-pending\n' "$1"
 }
 
-# _review_invoke <diff_file> <task_block_file> <precedentes_file> [modo] — chama o
-# task-reviewer headless e imprime o relatorio na saida padrao. Retorna:
+# _review_invoke <agente> <diff_file> <task_block_file> <precedentes_file> [modo] — chama o
+# revisor headless e imprime o relatorio na saida padrao. Retorna:
 #   0  reviewer respondeu (relatorio no stdout — pode ou nao ter finding)
 #   3  reviewer indisponivel por infra (rede/binario) — NAO e veredito
 # O prompt passa diff, bloco da tarefa e os precedentes do repositorio.
+#
+# O nome do revisor e parametro porque o harness traz mais de um, e cada um le o mesmo diff
+# por um eixo diferente. O que nao varia — insumos do prompt, modo de saida, teto de tempo,
+# classificacao de infra — fica aqui uma vez so: um segundo revisor invocado por um caminho
+# proprio divergiria em silencio do que o portao de fato roda.
 #
 # O modo default e `auto`, que e o unico que o portao usa: leitor e o proximo turno do
 # agente, que nao pode editar o arquivo de precedentes, entao a linha de supressao so
@@ -40,12 +45,11 @@ review_pending_path() {
 # exatamente as decisoes conscientes do repositorio novo — e reprovacao de revisao conta
 # tentativa, entao tres delas bloqueiam uma tarefa correta.
 _review_invoke() {
-  local diff_file="$1" block_file="$2" prec_file="$3" modo="${4:-auto}" out st
+  local agente="$1" diff_file="$2" block_file="$3" prec_file="$4" modo="${5:-auto}" out st
   command -v claude >/dev/null 2>&1 || return 3
 
-  # O corpo do prompt: instrucoes de modo + os dois insumos. O agente task-reviewer
-  # carrega seus proprios eixos/precedentes/exclusoes; aqui so entregamos os dados e
-  # fixamos o modo de saida.
+  # O corpo do prompt: instrucoes de modo + os dois insumos. A definicao do agente carrega
+  # os proprios eixos e exclusoes; aqui so entregamos os dados e fixamos o modo de saida.
   local prompt
   if [ "$modo" = "manual" ]; then
     prompt="$(cat <<'EOF'
@@ -90,10 +94,10 @@ EOF
   # zero, que ja cai no ramo de infra abaixo e libera o turno sem veredito.
   if command -v timeout >/dev/null 2>&1; then
     out="$(printf '%s' "$prompt" \
-      | RALPH_IN_REVIEW=1 timeout 300 claude --print --agent task-reviewer 2>/dev/null)"
+      | RALPH_IN_REVIEW=1 timeout 300 claude --print --agent "$agente" 2>/dev/null)"
   else
     out="$(printf '%s' "$prompt" \
-      | RALPH_IN_REVIEW=1 claude --print --agent task-reviewer 2>/dev/null)"
+      | RALPH_IN_REVIEW=1 claude --print --agent "$agente" 2>/dev/null)"
   fi
   st=$?
   if [ "$st" -ne 0 ]; then
@@ -152,7 +156,7 @@ review_gate() {
     prec_file="$here/${PERFIL_PRECEDENTES}"
   fi
 
-  report="$(_review_invoke "$diff_file" "$block_file" "$prec_file")"; st=$?
+  report="$(_review_invoke task-reviewer "$diff_file" "$block_file" "$prec_file")"; st=$?
   rm -f "$diff_file" "$block_file"
 
   # Infra: reviewer indisponivel. Nao e veredito — libera o turno, registra e sai limpo.
