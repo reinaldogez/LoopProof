@@ -122,6 +122,13 @@ relatório final) três coisas, nesta ordem:
 Este passo substitui, numa passada só, a filtragem paralela de falso positivo de um fluxo
 de múltiplas fases. Faça-o com rigor: é ele que segura a precisão.
 
+**Nada deste passo entra no relatório.** Não abra seção de autocrítica, não liste o
+raciocínio candidato por candidato. Ele decide o que emitir; não é conteúdo emitido. Quem
+lê o relatório no modo auto é o próximo turno do agente, que precisa achar o que corrigir —
+o raciocínio que levou ao finding dobra o texto sem acrescentar instrução. O que você
+descartou pode virar, no máximo, uma nota curta ao final, quando saber do descarte muda a
+decisão de quem lê.
+
 ## EXCLUSÕES — nunca são findings
 
 Conceituais, válidas em qualquer repositório (o que é aceito por instância específica não
