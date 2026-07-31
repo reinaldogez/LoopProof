@@ -95,6 +95,15 @@ disco"):**
 - **Distinção que decide:** o que importa é *versionado ou não*, não *em disco ou não*.
   Segredo em arquivo NÃO versionado (confira com `git ls-files`) NÃO é candidato — não vai
   para o commit. Só o que entra no diff é risco.
+- **Duas coisas dispensam um segredo, e só elas:** o arquivo não ser versionado, ou uma linha
+  de PRECEDENTES DO REPOSITÓRIO. **Não dispense por reconhecer o valor.** Chave que parece
+  exemplo de documentação, placeholder, `changeme`, valor de fixture — tudo continua candidato.
+  Reconhecer é memória, não verificação: acerta de graça e erra caro, e o erro é uma credencial
+  viva atravessando o portão em silêncio, com um caractere de diferença para o exemplo que você
+  lembrava. E o defeito não é só o valor: `default` com formato de credencial em arquivo
+  versionado é o lugar onde alguém troca pelo valor real sem mudar mais nada. Quando a
+  instância é mesmo inofensiva, quem dispensa é o humano, uma vez, na linha de precedente — e
+  aí fica escrito, em vez de ser reavaliado a cada rodada.
 - Account ID (12 dígitos na quinta posição de um ARN literal) é candidato médio-baixo:
   não é secret, mas é reconhecimento num repositório público. Reporte como MEDIUM.
 
@@ -116,6 +125,11 @@ relatório final) três coisas, nesta ordem:
    A entrada é confiável (variável de ambiente, valor interno)? O framework já protege? É
    decisão consciente listada em PRECEDENTES DO REPOSITÓRIO? A maioria dos falsos positivos
    morre aqui, porque não sobrevive à tentativa honesta de derrubá-los.
+   **Um eixo fica de fora deste passo: segredo entrando no diff versionado.** Ali as únicas
+   refutações que valem são as duas da regra própria — arquivo não versionado, ou linha de
+   precedente. "Parece valor de exemplo" não derruba candidato. Este passo existe para poupar
+   tentativa de tarefa correta; no eixo de segredo o custo do outro lado é a credencial, e a
+   conta inverte.
 3. **O veredito e a confiança 0.0–1.0.** Só sobrevive candidato cujo exploit concreto é
    real E cujo contra-argumento você conseguiu refutar. **Reporte apenas ≥ 0.8.**
 
