@@ -639,6 +639,45 @@ Isto não substitui `harness/calibrar-revisor.sh`, que continua sendo o passo po
 lá se descobre de que aquele revisor reclama naquele código, e a resposta é uma linha de
 precedente. Aqui se descobre se a definição está no lugar, e a resposta é editar o `.md`.
 
+### Etapa 8 — dois defeitos que a primeira rodada com dois revisores expôs
+
+Os dois apareceram atualizando o `fcg-catalog` de um revisor para dois, com o repositório já
+a três tarefas de andamento. Nenhum dos dois é visível por leitura do fonte.
+
+**1. Reinstalar duplica a skill.** O instalador copia as skills com
+`cp -r "$d" "$alvo/skills/$nome"`. Na primeira instalação o destino não existe e `cp -r` cria
+o diretório; na segunda ele já existe, e `cp -r` passa a copiar a origem **para dentro** dele:
+
+```
+.claude/skills/fcg-catalog-referencia/SKILL.md
+.claude/skills/fcg-catalog-referencia/fcg-catalog-referencia/SKILL.md
+```
+
+O estrago não é o arquivo a mais, é que **a cópia de dentro nunca mais é atualizada**: a
+terceira instalação renova a de fora e deixa a de dentro na versão antiga. Duas cópias
+divergentes do mesmo documento de referência, no diretório que o agente lê — que é
+precisamente o que o método existe para impedir.
+
+É o único `cp -r` do instalador; as outras cópias são de arquivo, e arquivo é idempotente. O
+conserto é apagar o destino antes de copiar, ou copiar o conteúdo (`"$d."`) em vez do
+diretório. Repositório que já reinstalou precisa da limpeza do aninhado — o conserto do
+script não desfaz o que a instalação anterior deixou.
+
+**2. O portão não registra quem revisou.** Com o veredito limpo, ele imprime
+`review: sem findings >= 0.8.` — a mesma linha, tenha rodado um revisor ou cinco. A linha de
+cobertura parcial só sai quando alguém fica indisponível, então a ausência dela é evidência de
+que todos responderam; mas é evidência indireta, e só se lê sabendo o fonte.
+
+O caso que fica ambíguo é o perfil que declara **menos** revisores do que se pensa — por
+edição, por engano, ou por herança de uma instalação antiga. Aí o log é indistinguível de uma
+revisão completa. É a mesma forma de defeito que a aferição do revisor combate: silêncio é o
+veredito correto na maior parte dos turnos, então revisão que **não aconteceu** se parece com
+revisão que passou.
+
+Para provar que os dois revisores rodaram na T04 do catálogo foi preciso abrir os registros de
+sessão em `~/.claude/projects/` e achar as duas invocações. Isso não é observabilidade — é
+perícia. O conserto é nomear os revisores na linha limpa.
+
 ### Fora de escopo, registrado para não se perder
 
 Escrever a fila da fase seguinte do serviço de catálogo — é trabalho do dono do serviço, e o
