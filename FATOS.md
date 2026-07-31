@@ -246,6 +246,18 @@ rate-limit ou tempo estourado — `review_gate` devolve limpo e o turno é liber
 veredito**. Isso é o que impede indisponibilidade de infraestrutura de bloquear uma tarefa
 correta, e é também o que fazia a travessia do fixture passar antes de o binário existir.
 
+**A passada deixou de ser uma invocação e virou um laço.** O perfil declara quais revisores
+paga (`PERFIL_REVISORES`; omitido, roda todos os que o harness traz), e cada um lê o mesmo
+índice pelo mesmo caminho, um por vez. O veredito é a **disjunção**: finding de qualquer um
+retém o turno. Não há peso nem severidade — quem emite decide que vale reter, e essa é a única
+pergunta que o portão faz.
+
+Duas consequências que não existiam com um revisor só. A primeira é que cada relatório entra
+sob um cabeçalho `## Revisor: <nome>`, de nível dois para não colidir com a âncora textual do
+veredito (`^# Finding <n>:`): dois relatórios empilhados sem dono viram um texto que o próximo
+turno não sabe atribuir, e atribuir errado manda corrigir o eixo errado. A segunda é que
+indisponibilidade parcial passou a ser um estado possível.
+
 O sentido "zero finding" importa tanto quanto o outro: reprovação de revisão conta tentativa, e
 três delas bloqueiam uma tarefa correta. Um revisor que reprova o diff honesto não é
 conservador, é uma máquina de bloquear trabalho bom.
@@ -253,14 +265,43 @@ conservador, é uma máquina de bloquear trabalho bom.
 ### O que a travessia cobre da revisão, e o que continua fora
 
 Tirar o binário do `PATH` deu travessia determinística e cobrou cobertura: sem executável,
-`review_gate` cai **sempre** no ramo de indisponibilidade, e os outros dois desfechos ficaram
-sem asserção nenhuma. Um dublê enlatado, escolhido explicitamente pela travessia, devolve os
-três — finding (escreve o marcador, devolve a tarefa para em-andamento, conta tentativa), zero
-finding (apaga o marcador, segue para o commit) e indisponibilidade (libera sem veredito).
+`review_gate` cai **sempre** no ramo de indisponibilidade, e os outros desfechos ficaram sem
+asserção nenhuma. Um dublê enlatado, escolhido explicitamente pela travessia, devolve os três
+que a travessia consegue dirigir — finding (escreve o marcador, devolve a tarefa para
+em-andamento, conta tentativa), zero finding (apaga o marcador, segue para o commit) e
+indisponibilidade (libera sem veredito).
+
+**São quatro desfechos, e não três, desde que a passada virou um laço de revisores.** O quarto
+é a **cobertura parcial**: um revisor responde e outro fica indisponível. Ele não é dirigido
+pela travessia porque o dublê responde por qualquer nome de agente que receba, e por isso vale
+registrar aqui como se comporta, que é a parte que se erraria por omissão:
+
+- **Indisponibilidade só libera o turno quando *todos* os revisores declarados ficam fora.**
+  O teste é contra o tamanho da lista, e não contra "houve alguma falha". Um revisor fora não
+  apaga o que o outro achou.
+- **Cobertura parcial não conta como eixo revisado.** O turno segue com o que houve, e a lacuna
+  é dita no fluxo de erro nomeando quem faltou. Silenciar ali faria meia revisão parecer revisão
+  completa, que é o modo caro de degradar: o turno passaria como aprovado num eixo que ninguém
+  olhou.
+
 Continua fora, e por construção: **o julgamento do modelo**. Se a revisão de verdade reprova o
 diff certo e absolve o diff honesto é outra pergunta, e ela tem prova própria em
 `fixture/provar-revisor.sh`, que exige o binário e recusa passar em silêncio sem ele. O dublê
 protege contra regressão de encanamento; ele não sabe nada sobre revisar.
+
+Com dois revisores, aquela prova ganhou um terceiro caso e uma exigência a mais. O caso é um
+diff **honesto para o eixo de tarefa** que embute credencial: ele é o único que discrimina os
+dois revisores, porque um revisor que reclamasse de tudo passaria nos outros dois. E as
+asserções deixaram de olhar só *se houve* achado para olhar *de quem veio* — o portão junta os
+relatórios num marcador só, então "reprovou" sozinho não distingue o revisor que fez o trabalho
+do revisor que invadiu o eixo do vizinho, e achado contado duas vezes custa a mesma tentativa
+do achado real.
+
+Onde a fronteira de cada revisor está — se ele emite no caso defeituoso e cala no caso correto,
+e não apenas se responde — é ainda outra pergunta, com instrumento próprio em
+`harness/aferir-revisor.sh`. Aquilo mede a **definição do agente** contra um corpus de pares
+rotulados; `harness/calibrar-revisor.sh`, apesar do nome vizinho, mede outra coisa: a **lista de
+precedentes de um repositório**, contra commits já aprovados dele.
 
 Dois detalhes que custariam tempo de redescobrir: `timeout` **consegue** executar um script com
 shebang chamado `claude` no Git Bash, então o dublê não precisa ser binário; e ele mora num
