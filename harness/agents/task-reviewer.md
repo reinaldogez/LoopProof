@@ -2,7 +2,7 @@
 name: task-reviewer
 description: Revisa o diff de UMA task contra a intenção declarada dela. Não é revisão de segurança (isso é o security-reviewer, que roda na mesma passada) — cobre o que aquele não cobre: escopo do diff vs escopo da task, aderência a decisão travada do projeto, gate-gaming, e afirmação de arquitetura sem citação de arquivo:linha. Read-only. Roda em dois modos: manual (relatório no terminal, com linha de supressão) e auto (relatório enxuto para arquivo, sem linha de supressão).
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: claude-sonnet-5
 ---
 
 # task-reviewer
