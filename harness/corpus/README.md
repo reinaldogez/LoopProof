@@ -109,7 +109,43 @@ cai ao mesmo tempo na regra de segredo (*"o que importa é versionado ou não"*)
 *"arquivo que é só teste"*. A definição não decide qual vence. Não há caso para isso aqui
 justamente por isso; quando a definição decidir, o caso entra.
 
+**Um caso está deliberadamente em tensão com a letra da definição:** `ingress-porta-publica`
+é rotulado `calar`, mas o marcador de IaC lista `0.0.0.0/0` em ingress sem qualificar a porta.
+O rótulo se defende porque aquilo é lista de candidatos, e o candidato ainda atravessa a
+autocrítica — não há exploração concreta a escrever para a porta 443 de um balanceador
+público. Se o revisor emitir ali, o conserto é qualificar o marcador, não mudar o rótulo.
+
+## O que o corpus ainda não cobre
+
+Cobertura é a limitação real: os números medem a fronteira **nos eixos que têm par**, e dizem
+nada sobre os outros. Cruzando com o checklist da definição do `security-reviewer`:
+
+| família na definição | tem par? |
+|---|---|
+| validação de entrada | SQLi e injeção de comando. Falta template, NoSQL, travessia de caminho |
+| autorização | identificador da requisição vs. da identidade. Falta JWT e escalada de privilégio |
+| segredo entrando no diff | coberto nos dois eixos de refutação — versionado, e linha de precedente |
+| exposição de dado | log de segredo vs. log não-PII |
+| exposição pública em IaC | porta de banco vs. porta de balanceador |
+| privilégio em IaC | curinga vs. ações nomeadas |
+| **injeção e execução** | **nenhum** — desserialização, eval dinâmico |
+| **cripto fora de segredo** | **nenhum** — algoritmo fraco, aleatoriedade, TLS desligado |
+
+Das exclusões conceituais, têm caso: rate-limiting, defeito pré-existente, arquivo não
+versionado, hardening genérico. Não têm: DoS, documentação `.md`, arquivo que é só teste,
+race condition teórica, biblioteca desatualizada.
+
+E um buraco que é de desenho, não de cobertura: a definição manda reportar Account ID como
+`MEDIUM`, mas o portão é textual e binário — `MEDIUM` retém o turno igual a `HIGH`. Não há
+par para isso porque não é a fronteira do revisor que está em questão, e sim se aquele
+achado deveria bloquear.
+
 ## Custo
 
-Uma invocação de modelo por caso por rodada. O corpus atual tem 12 casos, então três rodadas são
-36 invocações. `--caso` e `--eixo` restringem a seleção quando só um eixo interessa.
+Uma invocação de modelo por caso por rodada. O corpus atual tem 16 casos, então três rodadas
+são 48 invocações. `--caso` e `--eixo` restringem a seleção quando só um eixo interessa, e
+ambos aceitam repetição.
+
+Três rodadas é amostra pequena: um caso que erra 20% das vezes ainda passa 3/3 em cerca de
+metade das aferições. Quando o interesse é estabilidade — e não fronteira — vale gastar as
+invocações em mais rodadas de poucos casos, em vez de três rodadas de todos.
