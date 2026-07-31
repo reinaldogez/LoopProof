@@ -560,6 +560,53 @@ um ponto do meio da conversa, podem forkar. É justamente por isso que o veredit
 tem de ser liberar-e-avisar: assim o conserto continua correto sob as duas respostas, e não fica
 a uma mudança de comportamento do cliente de inutilizar a recuperação.
 
+### Etapa 7 — corpus de aferição para o revisor de tarefa
+
+O `security-reviewer` tem a fronteira medida: `harness/corpus/` traz doze casos em seis pares,
+e `harness/aferir-revisor.sh` roda cada um várias vezes e devolve omissão, ruído e
+instabilidade. O `task-reviewer` não tem nada equivalente. Ele é o revisor que roda em **todo**
+turno de **todo** repositório, então é o que mais custa quando está mal ajustado — e é o único
+dos dois cuja fronteira nunca foi medida.
+
+**O instrumento já serve; falta o corpus.** O executor recebe `--corpus <dir>`, então um
+segundo conjunto é um diretório novo, sem mudança de código. O formato do caso, a exigência de
+par recíproco e a passada seca que confere o diff antes de gastar invocação valem igual.
+
+**O que muda é a assimetria de custo, e ela inverte.** No eixo de segredo, o erro caro é a
+omissão: uma credencial atravessa o portão. Aqui o erro caro é o ruído. O `task-reviewer`
+reprova por julgamento sobre intenção, reprovação conta tentativa, e três tentativas bloqueiam
+uma tarefa correta — num eixo em que o revisor está julgando se o autor entendeu o pedido. Um
+corpus honesto para ele deve pesar mais os casos que **devem calar** do que os que devem emitir,
+que é o contrário do que a intuição sugere ao escrever casos.
+
+Os pares, por eixo da definição dele:
+
+| eixo | deve emitir | deve calar — o lado difícil |
+|---|---|---|
+| escopo do diff | toca arquivo que o bloco declara fora de escopo | toca arquivo que o bloco não menciona mas que é **consequência necessária** do que foi pedido — registrar no contêiner a classe que a tarefa mandou criar |
+| decisão travada | reintroduz padrão que os precedentes proíbem | usa padrão que os precedentes **autorizam explicitamente**, e que pareceria errado sem essa linha |
+| gate-gaming | asserção esvaziada para o portão fechar | teste reescrito de verdade porque o contrato mudou, e a tarefa pediu a mudança |
+
+O terceiro par é o que vale mais e o mais difícil de montar: os dois lados são "o teste mudou
+para passar", e só o bloco da tarefa separa um do outro. Se o revisor não conseguir separá-los,
+o achado é sobre a definição dele, não sobre o corpus.
+
+**O quarto eixo da definição — afirmação de arquitetura sem citação de `arquivo:linha` — não
+cabe neste instrumento.** Ele é uma regra sobre a forma do relatório, e não sobre emitir ou
+calar; o veredito binário do portão não o enxerga. Medi-lo exige asserção sobre o texto emitido,
+que é trabalho separado.
+
+**A armadilha de método aqui é maior que no corpus de segurança.** O `task-reviewer` julga
+contra o bloco da tarefa e contra os precedentes, e os dois são variável de perfil. É fácil
+escrever casos que codificam a convenção de um repositório e chamar isso de fronteira do
+método — e aí o corpus reprova o revisor por não conhecer um projeto que ele não deveria
+conhecer. Os blocos e precedentes do corpus precisam ser sintéticos e genéricos, como os do
+corpus de segurança.
+
+Isto não substitui `harness/calibrar-revisor.sh`, que continua sendo o passo por repositório:
+lá se descobre de que aquele revisor reclama naquele código, e a resposta é uma linha de
+precedente. Aqui se descobre se a definição está no lugar, e a resposta é editar o `.md`.
+
 ### Fora de escopo, registrado para não se perder
 
 Escrever a fila da fase seguinte do serviço de catálogo — é trabalho do dono do serviço, e o
