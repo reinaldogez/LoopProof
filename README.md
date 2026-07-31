@@ -229,6 +229,38 @@ Os ganchos liam o JSON de entrada com `jq`, que não existe em Git Bash nem em i
 Faltando o binário, eles passavam a decidir errado **em silêncio**. Agora extraem os dois
 campos que precisam sem ele.
 
+### A fronteira do `security-reviewer` foi medida
+
+```bash
+harness/aferir-revisor.sh --rodadas 3          # corpus inteiro
+harness/aferir-revisor.sh --seco --caso <id>   # confere o diff sem gastar invocação
+```
+
+[harness/corpus/](harness/corpus/) traz dezesseis casos em oito pares. Cada par são dois diffs
+com a **diferença mínima** que decide o veredito — o mesmo segredo em arquivo versionado e em
+arquivo ignorado, o mesmo `0.0.0.0/0` na porta do banco e na do balanceador. Corpus só de casos
+fáceis não mede nada: um revisor que emite em tudo passa em todos os casos que devem emitir, e
+um revisor mudo passa em todos os que devem calar.
+
+O executor monta cada caso num repositório descartável e invoca o revisor **pelo mesmo caminho
+que o portão usa**, `_review_invoke`. Não simula a invocação.
+
+Em 68 invocações contra `claude-opus-4-8`: **0% de omissão, 0% de ruído, 0 caso instável.** Os
+dois pares mais frágeis foram a dez rodadas — a três rodadas, um caso que erra 20% das vezes
+ainda passa em cerca de metade das aferições.
+
+O resultado que mais informa é `ingress-porta-publica`. O marcador de IaC da definição lista
+`0.0.0.0/0` em ingress sem qualificar a porta; lido ao pé da letra, o revisor reprovaria a
+porta 443 de um balanceador público, que é a função do recurso. Ele calou nas três rodadas.
+Isso demonstra o que a definição afirma mas nunca tinha sido mostrado: o checklist de
+categorias funciona mesmo como lista de **candidatos**, e o passo da autocrítica que exige
+escrever o caminho de exploração concreto sustenta o peso contra um marcador literal.
+
+**Cobertura é a limitação, e ela está declarada** em [harness/corpus/README.md](harness/corpus/README.md):
+seis das oito famílias do checklist têm par. Desserialização/eval e cripto fora do eixo de
+segredo não têm nenhum caso. A medida vale para o par (definição + modelo fixado); trocar o
+modelo a invalida.
+
 ---
 
 ## 5. O que ainda falta — em ordem
@@ -562,8 +594,8 @@ a uma mudança de comportamento do cliente de inutilizar a recuperação.
 
 ### Etapa 7 — corpus de aferição para o revisor de tarefa
 
-O `security-reviewer` tem a fronteira medida: `harness/corpus/` traz doze casos em seis pares,
-e `harness/aferir-revisor.sh` roda cada um várias vezes e devolve omissão, ruído e
+O `security-reviewer` tem a fronteira medida: `harness/corpus/` traz dezesseis casos em oito
+pares, e `harness/aferir-revisor.sh` roda cada um várias vezes e devolve omissão, ruído e
 instabilidade. O `task-reviewer` não tem nada equivalente. Ele é o revisor que roda em **todo**
 turno de **todo** repositório, então é o que mais custa quando está mal ajustado — e é o único
 dos dois cuja fronteira nunca foi medida.
