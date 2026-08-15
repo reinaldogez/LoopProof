@@ -46,7 +46,8 @@ sums="$registro/claude.sums"
 # significado.
 efemero() {
   case "$1" in
-    hooks/.build-pending|hooks/.turn-task|hooks/.stop-reentradas|hooks/.review-pending) return 0 ;;
+    hooks/.build-pending|hooks/.turn-task|hooks/.stop-reentradas) return 0 ;;
+    hooks/.review-pending|hooks/.gitleaks-pending) return 0 ;;
     .saida|perfil.base.sh) return 0 ;;
   esac
   return 1

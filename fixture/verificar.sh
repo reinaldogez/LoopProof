@@ -44,24 +44,43 @@ falhou=0
 # diretorio que `command -v` devolve: a mesma maquina pode ter mais de uma instalacao — a do
 # gerenciador de pacotes e a do instalador nativo — e remover so a primeira deixa a segunda
 # respondendo, com a travessia voltando a chamar o modelo sem ninguem perceber.
-sem_agente() {
-  local p partes=() sufixo achou resultado=""
+#
+# O mesmo vale para a varredura de segredo, por uma razao irma: ela e dependencia de
+# ambiente, entao pode estar instalada aqui e ausente ali, e a travessia mudaria de resultado
+# conforme a maquina. Uma instalacao real ainda varreria os arquivos sinteticos fabricados
+# abaixo e devolveria veredito que nao e o que se mede. Os dois saem, e os dois voltam
+# dublados so onde a assercao os quer.
+sem_binarios() {
+  local p partes=() nome sufixo achou resultado=""
   IFS=':' read -r -a partes <<< "$PATH"
   for p in "${partes[@]}"; do
     [ -n "$p" ] || continue
     achou=""
-    for sufixo in "" .exe .cmd .bat; do
-      [ -e "$p/claude$sufixo" ] && achou=1 && break
+    for nome in claude gitleaks; do
+      for sufixo in "" .exe .cmd .bat; do
+        [ -e "$p/$nome$sufixo" ] && achou=1 && break 2
+      done
     done
     [ -n "$achou" ] && continue
     resultado="${resultado:+$resultado:}$p"
   done
   printf '%s' "$resultado"
 }
-PATH_SEM_AGENTE="$(sem_agente)"
+# O caminho absoluto da instalacao real, resolvido ANTES de o filtro acima tirar o binario do
+# caminho de busca. Um unico ramo o usa, para exercitar a ferramenta de verdade; todos os
+# outros seguem com o duble, pelo determinismo. Guardar o caminho e a unica forma de ter as
+# duas coisas — o filtro e por presenca no diretorio, entao depois dele nao ha como reachar.
+GITLEAKS_REAL="$(command -v gitleaks 2>/dev/null || true)"
+
+PATH_SEM_AGENTE="$(sem_binarios)"
 if PATH="$PATH_SEM_AGENTE" command -v claude >/dev/null 2>&1; then
   echo "verificar: o binario do agente continua alcancavel — a travessia chamaria o modelo." >&2
   echo "verificar: os ramos de commit ficariam a merce do veredito da revisao. Abortando." >&2
+  exit 1
+fi
+if PATH="$PATH_SEM_AGENTE" command -v gitleaks >/dev/null 2>&1; then
+  echo "verificar: o binario de varredura continua alcancavel — a travessia varreria de verdade." >&2
+  echo "verificar: o veredito passaria a depender da maquina, nao do harness. Abortando." >&2
   exit 1
 fi
 
@@ -81,7 +100,42 @@ rm -rf "$duble_dir"
 mkdir -p "$duble_dir"
 cp "$here/duble-agente.sh" "$duble_dir/claude"
 chmod +x "$duble_dir/claude"
+
+# O dublê da varredura de segredo vive no MESMO diretório, pela mesma razão e com uma a mais.
+#
+# A varredura é dependência de ambiente: pode não existir na máquina onde a travessia roda. E
+# o portão a exige por omissão, então o perfil que não a desliga não fecha turno nenhum sem
+# ela — todos os ramos de commit passariam a depender de quem instalou o quê. Com o dublê, a
+# travessia responde ao código do harness e não à máquina.
+#
+# O binário real é tirado do caminho de busca junto com o do agente, pelo mesmo motivo: uma
+# instalação de verdade varreria os arquivos sintéticos que este script fabrica e devolveria
+# veredito que não é o que se está medindo.
+cp "$here/duble-gitleaks.sh" "$duble_dir/gitleaks"
+chmod +x "$duble_dir/gitleaks"
+
+# Tres caminhos de busca, e a diferenca entre eles e o que cada assercao quer medir:
+#   PATH_SEM_AGENTE  — nenhum dos dois. E o estado de uma maquina sem instalacao nenhuma, e
+#                      so quem mede a AUSENCIA passa este.
+#   PATH_SO_GITLEAKS — a varredura dublada, o agente fora. O padrao de `roda`, porque e o que
+#                      deixa um ramo qualquer chegar ao commit sem chamar modelo e sem parar
+#                      na varredura.
+#   PATH_COM_DUBLE   — os dois dublados. So os ramos que medem o veredito da revisao.
+#
+# Os dois dublês vivem no mesmo diretorio, entao separar exige um diretorio proprio para a
+# varredura: por o `duble_dir` inteiro no caminho traria o agente junto.
+gitleaks_dir="${destino_base}-duble-gitleaks"
+rm -rf "$gitleaks_dir"
+mkdir -p "$gitleaks_dir"
+cp "$here/duble-gitleaks.sh" "$gitleaks_dir/gitleaks"
+chmod +x "$gitleaks_dir/gitleaks"
+PATH_SO_GITLEAKS="$gitleaks_dir:$PATH_SEM_AGENTE"
 PATH_COM_DUBLE="$duble_dir:$PATH_SEM_AGENTE"
+
+# O modo limpo é o default de todo ramo que só quer chegar ao commit. Os ramos que medem a
+# varredura em si sobrescrevem a variável na própria asserção, como já se faz com o dublê do
+# agente. Declarar aqui evita que cada ramo de commit precise saber que a camada existe.
+export PROVA_GITLEAKS_MODO=limpo
 
 ok()    { printf '  \033[32mok\033[0m    %s\n' "$1"; passou=$((passou + 1)); }
 nok()   { printf '  \033[31mFALHA\033[0m %s\n' "$1"; printf '        %s\n' "$2"; falhou=$((falhou + 1)); }
@@ -207,14 +261,25 @@ for perfil in "${perfis[@]}"; do
     fi
     local extra
     for extra in "$@"; do printf '%s\n' "$extra" >> "$destino/.claude/perfil.sh"; done
-    rm -f "$hooks/.build-pending" "$hooks/.turn-task" "$hooks/.stop-reentradas" "$hooks/.review-pending"
+    rm -f "$hooks/.build-pending" "$hooks/.turn-task" "$hooks/.stop-reentradas" \
+      "$hooks/.review-pending" "$hooks/.gitleaks-pending"
   }
 
   # roda <tarefa> <estado> <arquivo tocado> [stop_hook_active] [caminho de busca] — dirige um
-  # turno do portao. O caminho de busca e o sem-agente por padrao; so os ramos que querem
-  # veredito de revisao passam o que tem o duble.
+  # turno do portao. O caminho de busca padrao traz o dublê da varredura de segredo, mas nao o
+  # do agente: sao dois binarios com politicas de ausencia opostas, e o default de cada um
+  # segue a sua.
+  #
+  # O agente fica FORA por padrao porque a ausencia dele libera o turno sem veredito — os ramos
+  # que nao falam de revisao atravessam sem chamar modelo, que e o que se quer. So quem mede a
+  # revisao passa `PATH_COM_DUBLE`.
+  #
+  # A varredura fica DENTRO por padrao porque a ausencia dela RETEM o turno: com o binario fora,
+  # todo ramo que chega ao commit pararia na varredura antes de alcancar o que ele mede, e a
+  # falha apareceria em cima de assercoes que nao tem nada a ver com segredo. Quem mede a
+  # ausencia passa `PATH_SEM_AGENTE`, que e o estado de uma maquina sem instalacao.
   roda() {
-    local tarefa="$1" estado="$2" tocado="$3" reentrada="${4:-false}" busca="${5:-$PATH_SEM_AGENTE}"
+    local tarefa="$1" estado="$2" tocado="$3" reentrada="${4:-false}" busca="${5:-$PATH_SO_GITLEAKS}"
     if [ -n "$estado" ]; then
       awk -v id="$tarefa" -v e="$estado" '
         $0 ~ "^## " id " " { dentro = 1 }
@@ -452,6 +517,220 @@ for perfil in "${perfis[@]}"; do
     ok "revisao indisponivel nao impede o commit"
   else
     nok "revisao indisponivel nao impede o commit" "HEAD nao andou"
+  fi
+
+  # ---- 15b. os desfechos da varredura deterministica de segredo -------------------------
+  # Mesmo caminho dos ramos acima — tarefa concluída, portao verde, indice preparado —, que e
+  # o unico que alcanca a varredura. O que muda e a resposta do dublê, e o perfil: o vizinho
+  # declara o desligamento, entao nele o que se prova e o silencio.
+  #
+  # A varredura roda ANTES da revisao de proposito, e a ordem se ve aqui: nos ramos que ela
+  # retem, a revisao nao chega a ser chamada. Isso e o que impede o indice com credencial de
+  # viajar para outro processo, e e barato de verificar — o dublê do agente reclamaria alto se
+  # fosse invocado sem modo declarado.
+  if [ "$perfil" = "catalog" ]; then
+    rearma nenhum
+    head_antes="$(git -C "$destino" rev-parse HEAD)"
+    printf '\npublic static class SegredoA\n{\n    public static int Um() => 1;\n}\n' \
+      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+    export PROVA_GITLEAKS_MODO=achou
+    export PROVA_DUBLE_MODO=limpo
+    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+    export PROVA_GITLEAKS_MODO=limpo
+    unset PROVA_DUBLE_MODO
+    espera_saida 2 "$st" "segredo no indice recusa o commit"
+    espera_texto "$saida" "gitleaks reprovou" "a reprovacao da varredura e anunciada"
+    espera_campo "$fila" F01 Estado em-andamento "segredo devolve a tarefa para em-andamento"
+    espera_campo "$fila" F01 Tentativas 1 "segredo conta tentativa"
+    if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
+      ok "segredo no indice impede o commit"
+    else
+      nok "segredo no indice impede o commit" "HEAD andou mesmo com segredo"
+    fi
+    # O marcador precisa carregar arquivo e linha: e isso que faz o proximo turno corrigir a
+    # linha certa em vez de so saber que falhou.
+    espera_texto "$hooks/.gitleaks-pending" "aws-access-token" "o marcador nomeia a regra que casou"
+    espera_texto "$hooks/.gitleaks-pending" "appsettings\.json" "o marcador nomeia o arquivo"
+    espera_texto "$hooks/.gitleaks-pending" "^Line: +12|Line: +12" "o marcador preserva a linha"
+    nega_texto "$saida" "review: (sem findings|indisponivel)" \
+      "a varredura retem antes de a revisao ser chamada"
+    git -C "$destino" reset -q 2>/dev/null || true
+    git -C "$destino" checkout -q -- . 2>/dev/null || true
+
+    # Ausencia do binario: fail-closed. E o ramo que justifica a camada inteira — num laco que
+    # commita sozinho, seguir sem varredura e commitar credencial sem ninguem olhando. O
+    # caminho de busca sem dublê nenhum e exatamente o estado de uma maquina sem instalacao.
+    rearma nenhum
+    head_antes="$(git -C "$destino" rev-parse HEAD)"
+    printf '\npublic static class SegredoB\n{\n    public static int Um() => 1;\n}\n' \
+      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_SEM_AGENTE")"
+    espera_saida 2 "$st" "binario ausente retem o turno (fail-closed)"
+    espera_texto "$saida" "gitleaks: binario ausente" "a ausencia do binario e anunciada como tal"
+    espera_texto "$saida" "winget install gitleaks|brew install gitleaks" \
+      "a mensagem ensina como instalar"
+    if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
+      ok "binario ausente impede o commit"
+    else
+      nok "binario ausente impede o commit" "HEAD andou sem a varredura ter corrido"
+    fi
+    espera_texto "$hooks/.gitleaks-pending" "dependencia de ambiente|nao e correcao de codigo|instalar o binario" \
+      "o marcador diz que nao e correcao de codigo"
+    git -C "$destino" reset -q 2>/dev/null || true
+    git -C "$destino" checkout -q -- . 2>/dev/null || true
+
+    # Marcador de revisao velho nao sobrevive a uma retencao da varredura. Reter aqui pula a
+    # revisao, e com ela a limpeza que a revisao faz do proprio marcador ao comecar: sem esta
+    # remocao, o finding do turno anterior continuaria em .review-pending e o contrato mandaria
+    # o agente corrigi-lo, enquanto o segredo segue no indice. O marcador so vale para o indice
+    # que o produziu.
+    rearma nenhum
+    printf '# finding de um turno anterior\n' > "$hooks/.review-pending"
+    printf '\npublic static class SegredoF\n{\n    public static int Um() => 1;\n}\n' \
+      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+    export PROVA_GITLEAKS_MODO=achou
+    export PROVA_DUBLE_MODO=limpo
+    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+    export PROVA_GITLEAKS_MODO=limpo
+    unset PROVA_DUBLE_MODO
+    espera_saida 2 "$st" "segredo retem mesmo com marcador de revisao anterior no lugar"
+    if [ -f "$hooks/.review-pending" ]; then
+      nok "a retencao por segredo apaga o marcador de revisao velho" \
+        "o marcador do turno anterior sobreviveu e mandaria corrigir o finding errado"
+    else
+      ok "a retencao por segredo apaga o marcador de revisao velho"
+    fi
+    git -C "$destino" reset -q 2>/dev/null || true
+    git -C "$destino" checkout -q -- . 2>/dev/null || true
+
+    # Ferramenta que falha sem decidir nao e "limpo". Ler status desconhecido como ausencia de
+    # segredo seria o modo silencioso de perder a camada: ela continuaria no lugar, sempre
+    # verde, sem nunca ter varrido.
+    rearma nenhum
+    head_antes="$(git -C "$destino" rev-parse HEAD)"
+    printf '\npublic static class SegredoC\n{\n    public static int Um() => 1;\n}\n' \
+      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+    export PROVA_GITLEAKS_MODO=quebrou
+    export PROVA_DUBLE_MODO=limpo
+    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+    export PROVA_GITLEAKS_MODO=limpo
+    unset PROVA_DUBLE_MODO
+    espera_saida 2 "$st" "ferramenta que falha sem decidir retem o turno"
+    espera_texto "$saida" "a ferramenta falhou" "a falha da ferramenta e distinguida do achado"
+    if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
+      ok "falha da ferramenta impede o commit"
+    else
+      nok "falha da ferramenta impede o commit" "HEAD andou sem veredito"
+    fi
+    git -C "$destino" reset -q 2>/dev/null || true
+    git -C "$destino" checkout -q -- . 2>/dev/null || true
+
+    # Indice limpo: libera e apaga o marcador. Marcador sobrevivente mandaria o proximo turno
+    # corrigir o que ja foi saneado.
+    rearma nenhum
+    head_antes="$(git -C "$destino" rev-parse HEAD)"
+    printf '\npublic static class SegredoD\n{\n    public static int Um() => 1;\n}\n' \
+      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+    export PROVA_DUBLE_MODO=limpo
+    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+    unset PROVA_DUBLE_MODO
+    espera_saida 0 "$st" "indice limpo na varredura libera o commit"
+    espera_texto "$saida" "gitleaks: indice limpo" "a varredura limpa e anunciada"
+    if [ -f "$hooks/.gitleaks-pending" ]; then
+      nok "varredura limpa apaga o marcador" "o marcador sobreviveu"
+    else
+      ok "varredura limpa apaga o marcador"
+    fi
+
+    # ---- 15c. a ferramenta de verdade, num ramo so -------------------------------------
+    # Tudo acima passa pelo duble, e o duble responde o que mandaram responder: prova que o
+    # portao reage certo a 0, a 1 e a status estranho, e nao prova que a ferramenta produz
+    # esses codigos NESSA sintaxe. Sao duas afirmacoes diferentes, e a segunda so se verifica
+    # chamando o binario.
+    #
+    # Este ramo cobre a juncao — sintaxe da chamada, codigo de saida e formato do relatorio —
+    # e por isso usa o caminho absoluto resolvido la em cima, em vez de repor a instalacao no
+    # caminho de busca: assim o duble segue valendo para todos os outros ramos e um so ponto
+    # depende da maquina.
+    #
+    # A ausencia do binario aqui PULA, nao reprova. A travessia tem de fechar igual numa
+    # maquina sem instalacao — o fail-closed da ausencia ja tem ramo proprio, logo acima, e e
+    # dublado justamente para nao depender de quem instalou o que.
+    if [ -z "$GITLEAKS_REAL" ]; then
+      printf '  \033[33mpula\033[0m  a ferramenta real nao esta na maquina — ramo 15c ignorado\n'
+    else
+      rearma nenhum
+      head_antes="$(git -C "$destino" rev-parse HEAD)"
+      # O par completo, e nao so a chave de acesso: a regra casa o PAR. E nunca as chaves de
+      # exemplo da documentacao da AWS, que sao allowlisted e devolveriam 0 — teste escrito
+      # com elas parece furo do portao quando e dado ruim.
+      cat > "$destino/src/Prova.Api/credencial.txt" <<'EOF'
+aws_access_key_id     = "AKIA2E0A8F3B244C9986"
+aws_secret_access_key = "kZ8mN3pQr7TvWxYz1AbCdEfGhJkLmNpQrStUvWxY"
+EOF
+      # O diretorio do binario real entra no caminho de busca no lugar do duble; o agente
+      # segue fora, como em todo ramo que nao mede revisao.
+      st="$(roda F01 concluída src/Prova.Api/credencial.txt false \
+        "$(dirname "$GITLEAKS_REAL"):$PATH_SEM_AGENTE")"
+      espera_saida 2 "$st" "a ferramenta real acha o segredo e retem o turno"
+      espera_texto "$saida" "gitleaks reprovou" "a reprovacao da ferramenta real e anunciada"
+      if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
+        ok "a ferramenta real impede o commit"
+      else
+        nok "a ferramenta real impede o commit" "HEAD andou com credencial no indice"
+      fi
+      # O que o duble nao podia provar: que o relatorio REAL traz o endereco do achado. Sem
+      # `-v` a ferramenta imprime so a contagem, e o marcador nasceria sem arquivo nem linha —
+      # o proximo turno saberia que falhou e nao onde corrigir.
+      espera_texto "$hooks/.gitleaks-pending" "credencial\.txt" \
+        "o marcador da ferramenta real nomeia o arquivo"
+      espera_texto "$hooks/.gitleaks-pending" "Line: +[0-9]+" \
+        "o marcador da ferramenta real traz a linha"
+      espera_texto "$hooks/.gitleaks-pending" "RuleID: +[a-z-]+" \
+        "o marcador da ferramenta real nomeia a regra"
+      # E que o valor NAO viaja junto. O marcador e lido para dentro do contexto do agente;
+      # sem `--redact` a camada que existe para impedir credencial de vazar entregaria a
+      # credencial em claro ao processo seguinte.
+      nega_texto "$hooks/.gitleaks-pending" "kZ8mN3pQr7TvWxYz1AbCdEfGhJkLmNpQrStUvWxY" \
+        "o marcador nao carrega o valor do segredo em claro"
+      espera_texto "$hooks/.gitleaks-pending" "REDACTED" "o valor aparece redigido no lugar"
+      git -C "$destino" reset -q 2>/dev/null || true
+      rm -f "$destino/src/Prova.Api/credencial.txt"
+
+      # Indice limpo contra a ferramenta real: o outro lado do codigo de saida. Sem este par,
+      # um portao que retivesse sempre passaria no ramo acima e ninguem veria.
+      rearma nenhum
+      head_antes="$(git -C "$destino" rev-parse HEAD)"
+      printf '\npublic static class SegredoReal\n{\n    public static int Um() => 1;\n}\n' \
+        >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+      st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false \
+        "$(dirname "$GITLEAKS_REAL"):$PATH_SEM_AGENTE")"
+      espera_saida 0 "$st" "a ferramenta real libera o indice limpo"
+      espera_texto "$saida" "gitleaks: indice limpo" "a varredura real limpa e anunciada"
+      if [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
+        ok "indice limpo pela ferramenta real produz commit"
+      else
+        nok "indice limpo pela ferramenta real produz commit" "HEAD nao andou"
+      fi
+    fi
+  else
+    # Perfil com a varredura desligada: o portao nao a chama, e o dublê fica intocado. Sem o
+    # binario no caminho de busca, um perfil que ainda a exigisse retera o turno — entao o
+    # commit verde abaixo e a propria prova de que o interruptor responde.
+    rearma nenhum
+    head_antes="$(git -C "$destino" rev-parse HEAD)"
+    printf '\npublic static class SegredoE\n{\n    public static int Um() => 1;\n}\n' \
+      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+    export PROVA_DUBLE_MODO=limpo
+    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+    unset PROVA_DUBLE_MODO
+    espera_saida 0 "$st" "perfil que desliga a varredura fecha o turno sem ela"
+    nega_texto "$saida" "gitleaks:" "o portao nao anuncia varredura que o perfil desligou"
+    if [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
+      ok "perfil que desliga a varredura produz commit sem o binario na maquina"
+    else
+      nok "perfil que desliga a varredura produz commit sem o binario na maquina" "HEAD nao andou"
+    fi
   fi
 
   # ---- 16. o laco recusa comecar com a arvore suja -------------------------------------

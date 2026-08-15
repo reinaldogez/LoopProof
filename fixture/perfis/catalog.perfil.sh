@@ -36,5 +36,10 @@ PERFIL_PRECEDENTES="precedentes.md"
 # declaracao o portao roda todos os revisores que o harness traz. O perfil vizinho declara a
 # lista curta, e o par mostra que a escolha e do repositorio e nao do metodo.
 
+# PERFIL_GITLEAKS tambem fica omitido de proposito, pela mesma razao e no sentido oposto:
+# sem declaracao a varredura de segredo vem ligada. O perfil vizinho declara o desligamento
+# explicito, e o par prova que o padrao e o interruptor existem de fato — um perfil so nao
+# distinguiria "ligado por omissao" de "ligado sem alternativa".
+
 PERFIL_TENTATIVAS_TETO=3
 PERFIL_REENTRADA_TETO=6

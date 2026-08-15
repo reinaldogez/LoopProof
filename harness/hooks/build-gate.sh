@@ -47,6 +47,8 @@ perfil_exige "$here"
 . "$here/lib-tasks.sh"
 # shellcheck source=lib-review.sh
 . "$here/lib-review.sh"
+# shellcheck source=lib-gitleaks.sh
+. "$here/lib-gitleaks.sh"
 
 input="$(cat)"
 stop_hook_active="$(json_bool "$input" '.stop_hook_active' stop_hook_active)"
@@ -506,6 +508,25 @@ if [ "$turn_loop" -eq 1 ]; then
     # harness, a unica que cobre commit feito a mao, e ela dispara tambem para o commit
     # emitido logo abaixo. O caminho de commit recusado ja devolve a tarefa para
     # em-andamento e conta a tentativa, com a saida do gancho no fluxo de erro.
+
+    # Varredura deterministica de segredo, antes da revisao por modelo. A ordem e por custo
+    # e por confiabilidade: regex e entropia decidem em milissegundos e nao erram a chave
+    # literal, que e justamente o ponto cego do modelo. Segredo achado retem o turno aqui,
+    # sem gastar a chamada de revisao — e sem mandar o indice com a credencial para outro
+    # processo. Ausencia do binario tambem retem: a politica desta camada e fail-closed,
+    # porque quem segue e um laco que commita sozinho.
+    if ! gitleaks_gate "$repo_root" "$here"; then
+      echo "build-gate: gitleaks reprovou — commit abortado, tarefa volta para em-andamento." >&2
+      echo "build-gate: veja .gitleaks-pending para os achados." >&2
+      # Reter aqui pula a revisao, e com ela o `rm -f` que a revisao faz do proprio marcador
+      # ao comecar. Um finding de um turno anterior sobreviveria a este, e o contrato manda o
+      # agente corrigir o que estiver em .review-pending: ele gastaria o turno atras de um
+      # finding que talvez ja nao exista, enquanto o segredo continua no indice. O marcador so
+      # vale para o indice que o produziu, e este indice mudou.
+      rm -f "$(review_pending_path "$here")"
+      set_field "$queue" "$turn_task" Estado "em-andamento"
+      reter_ou_bloquear "segredo no indice preparado (gitleaks)"
+    fi
 
     # Segunda passada de revisao sobre o mesmo indice. Reprovacao segue a mesma mecanica:
     # tarefa volta para em-andamento e conta tentativa. Indisponibilidade de infra do

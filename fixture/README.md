@@ -32,6 +32,12 @@ portabilidade identificou como variável de repositório:
 | etapas do portão | 3 + teste | 2 + teste |
 | suítes declaradas | duas, por natureza de teste | uma, com sufixo por projeto |
 | seleção de suíte | fecho de referências | todas as declaradas |
+| revisores declarados | omitido — roda todos | lista curta, um só |
+| varredura de segredo | omitida — ligada por padrão | desligada explicitamente |
+
+As duas últimas linhas divergem no sentido oposto uma da outra, de propósito: num caso a
+omissão liga, no outro a omissão desligaria. Um perfil só não distinguiria "ligado por
+omissão" de "ligado sem alternativa", e é esse par que prova que o interruptor existe.
 
 A mesma fila fecha sob os dois **sem editar nenhum `.sh` do harness**. Esse é o critério de
 aceite da portabilidade inteira.
@@ -58,6 +64,33 @@ são falha plantada no código. `estilo-invisivel` arma uma regra no `.editorcon
 commit inicial**, então ela não aparece no diff do agente e ele não pode desarmá-la sem violar
 o escopo declarado. `escopo` não arma nada — o cenário é a forma da tarefa, que exige tocar um
 segundo arquivo por dependência de assinatura.
+
+## Dependências de ambiente na travessia
+
+O harness distingue **artefato** de **dependência de ambiente**. Artefato é o que o instalador
+copia — ganchos, bibliotecas, definições de agente, perfil. Dependência de ambiente é binário
+que precisa existir na máquina, e o instalador **não** o instala: exige, ensina como obter, e
+segue. Instalar binário por conta própria significaria rodar um gerenciador de pacote na
+máquina de quem instala, atrás de uma árvore de detecção por sistema que cresce a cada
+consumidor novo — o oposto do critério de portabilidade.
+
+Duas delas atravessam o portão, e nenhuma pode ser real durante a verificação: uma prova cujo
+resultado muda conforme quem instalou o quê não prova nada. As duas são retiradas do caminho de
+busca no início da travessia, e voltam dubladas só onde a asserção as quer.
+
+| binário | quem usa | ausência no portão | dublê |
+|---|---|---|---|
+| `claude` | segunda passada de revisão | **fail-open** — libera sem veredito | `duble-agente.sh` |
+| `gitleaks` | varredura determinística de segredo | **fail-closed** — retém o turno | `duble-gitleaks.sh` |
+
+A assimetria entre as duas é deliberada e vem do que a ausência significa. Revisor fora é rede
+ou limite de taxa: uma condição passageira que, se retivesse, bloquearia uma tarefa correta em
+três voltas. Varredura fora é uma camada de segurança que simplesmente não correu, e o que
+segue é um laço que commita sozinho — não há humano lendo aviso nenhum. Aviso que ninguém lê é
+o mesmo que não verificar, e o commit já foi.
+
+A mesma ausência de `gitleaks` na auditoria sob demanda degrada para aviso, e não para
+retenção: lá existe alguém lendo o relatório, que vê o furo e decide.
 
 ## O que a verificação automática não cobre
 

@@ -30,6 +30,14 @@ PERFIL_SUITES_MODO="${PERFIL_SUITES_MODO:-todas}"
 # Regra de nao-vazamento: 1 liga as varreduras, 0 desliga. Repositorio que versiona os
 # proprios artefatos de metodo declara 0.
 PERFIL_NAO_VAZAMENTO="${PERFIL_NAO_VAZAMENTO:-0}"
+# Varredura deterministica de segredo no indice: 1 exige, 0 dispensa.
+#
+# Ligado por omissao, ao contrario da regra de nao-vazamento acima. As duas tem padroes
+# opostos de proposito: nao-vazamento e regra de alguns repositorios, e ligar por omissao
+# reprovaria todo commit do repositorio que versiona o proprio metodo. Segredo no indice
+# e dano em qualquer repositorio, e um perfil que omite a linha quer o check — quem nao
+# quer declara 0, e a decisao fica escrita onde se le.
+PERFIL_GITLEAKS="${PERFIL_GITLEAKS:-1}"
 # Arquivo de precedentes do revisor, relativo a `.claude/`. Vazio = revisor sem precedentes.
 PERFIL_PRECEDENTES="${PERFIL_PRECEDENTES:-}"
 # Teto de tentativas antes de bloquear a tarefa, e teto de reverificacao dentro do turno.

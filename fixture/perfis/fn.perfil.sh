@@ -33,5 +33,14 @@ PERFIL_PRECEDENTES="precedentes.md"
 # embutida no metodo.
 PERFIL_REVISORES=("task-reviewer")
 
+# Desligamento explicito da varredura de segredo, oposto a omissao do perfil vizinho. Aqui
+# ele existe para provar que o interruptor responde; num repositorio real esta linha so se
+# escreve com a razao junto, porque ela abre mao de uma camada que o portao nao repoe.
+#
+# Efeito colateral util: a travessia deste perfil nao depende de o binario estar na maquina,
+# entao os ramos de commit continuam deterministicos onde gitleaks nao existe. Quem prova o
+# caminho ligado e o perfil vizinho, com o binario dublado.
+PERFIL_GITLEAKS=0
+
 PERFIL_TENTATIVAS_TETO=3
 PERFIL_REENTRADA_TETO=6

@@ -94,12 +94,25 @@ O critério de aceite da portabilidade é **instalar num repositório novo sem e
 | `PERFIL_PORTAO` | etapas do portão, na ordem, com `{alvo}` substituído pela solution |
 | `PERFIL_SUITES` / `PERFIL_SUITES_MODO` | suítes declaradas e como selecioná-las (`todas`, `referencia`, `nenhuma`) |
 | `PERFIL_ENV` | variáveis exportadas para o portão (por exemplo, desligar um gancho de pré-commit concorrente) |
-| `PERFIL_NAO_VAZAMENTO` | liga ou desliga as varreduras de não-vazamento |
+| `PERFIL_NAO_VAZAMENTO` | liga ou desliga as varreduras de não-vazamento (padrão: desligada) |
+| `PERFIL_GITLEAKS` | exige ou dispensa a varredura determinística de segredo (padrão: **exige**) |
 | `PERFIL_PRECEDENTES` | arquivo de precedentes do revisor |
 | `PERFIL_TENTATIVAS_TETO` / `PERFIL_REENTRADA_TETO` | quando bloquear a tarefa e quando desistir de reverificar |
 
 Se um `.sh` precisar de edição para instalar em algum repositório, o que forçou a edição ainda
 é perfil disfarçado de método, e vira item de trabalho.
+
+As duas varreduras têm padrões **opostos**, e a diferença é o que cada omissão custa.
+Não-vazamento é regra de alguns repositórios — ligá-la por omissão reprovaria todo commit
+justamente do repositório que versiona o próprio método. Segredo no índice é dano em qualquer
+repositório, então quem omite ganha o check; dispensá-lo é ato explícito, com a razão escrita
+ao lado.
+
+`PERFIL_GITLEAKS` depende de um binário que o instalador **não** instala: `gitleaks` é
+dependência de ambiente, exigida e documentada, nunca empacotada. No portão a ausência é
+**fail-closed** — sem o binário nenhum turno fecha com commit, porque quem segue é um laço que
+commita sozinho e não há humano lendo aviso. A mesma ausência numa auditoria sob demanda apenas
+avisa: lá existe quem leia.
 
 ---
 

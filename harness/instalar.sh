@@ -75,7 +75,7 @@ mkdir -p "$alvo/hooks" "$alvo/agents" "$alvo/skills"
 
 # Ganchos e bibliotecas. O gancho nativo de pre-commit nao vai para `.claude/`: ele e
 # instalado direto no diretorio de ganchos do controle de versao, mais abaixo.
-for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh mark-build-pending.sh; do
+for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh lib-gitleaks.sh mark-build-pending.sh; do
   cp "$here/hooks/$f" "$alvo/hooks/$f"
 done
 # Todas as definicoes de agente, e nao so as que o perfil deste repositorio invoca. Definicao
@@ -166,3 +166,32 @@ done
 
 echo "instalar: perfil $perfil instalado em $destino"
 echo "instalar: verifique o HEAD antes da primeira rodada — $here/verificar-nao-vazamento.sh $destino"
+
+# Dependencia de ambiente, verificada por ultimo e sem abortar.
+#
+# O que este script provisiona e artefato: ganchos, bibliotecas, definicoes de agente,
+# perfil, contratos. Binario da maquina nao e artefato, e instala-lo aqui significaria
+# rodar um gerenciador de pacote na maquina de quem instala — surpresa — atras de uma
+# arvore de deteccao por sistema e por gerenciador que cresce a cada consumidor novo. O
+# criterio de portabilidade e instalar sem editar `.sh`; uma arvore dessas e o oposto.
+# Entao aqui se exige e se ensina, nao se instala.
+#
+# E avisa em vez de abortar, por duas razoes. A instalacao nao tem desfazer — a esta
+# altura os ganchos ja foram copiados, o contrato ja foi montado e as exclusoes ja foram
+# escritas; abortar deixaria instalacao pela metade, que e pior que instalacao completa
+# com um aviso. E a pergunta que importa nao e se o binario existe nesta maquina agora,
+# e sim se existe na maquina onde o portao vai rodar — que pode ser outra, e depois. Quem
+# de fato cobra e o portao, a cada turno, e ele e fail-closed: sem o binario nenhum commit
+# passa. Nada escapa por este aviso ser aviso.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "instalar: AVISO — gitleaks nao esta no caminho de busca desta maquina." >&2
+  echo "instalar: o portao exige a varredura de segredo e e fail-closed: enquanto o binario" >&2
+  echo "instalar: faltar na maquina que roda o laco, nenhum turno fecha com commit." >&2
+  echo "instalar: instale-o antes da primeira rodada —" >&2
+  echo "instalar:   macOS ....... brew install gitleaks" >&2
+  echo "instalar:   Linux ....... pacote da distribuicao, ou o binario das releases" >&2
+  echo "instalar:   Windows ..... winget install gitleaks   (ou scoop install gitleaks)" >&2
+  echo "instalar:   releases .... https://github.com/gitleaks/gitleaks/releases" >&2
+  echo "instalar: se este repositorio realmente nao deve exigi-lo, declare PERFIL_GITLEAKS=0" >&2
+  echo "instalar: no perfil, com a razao escrita." >&2
+fi

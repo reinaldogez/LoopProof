@@ -15,9 +15,16 @@ A cada iteração, ler nesta ordem:
    tarefa permanece em-andamento até a revisão passar. Um finding que você julgue improcedente
    não se resolve suprimindo à mão: só o humano dispensa falso positivo. Se não conseguir
    satisfazê-lo, o mecanismo de tentativas fecha a tarefa como bloqueada, como em qualquer gate.
-3. O artefato de tarefas nomeado no contrato do repositório — a fila de trabalho e o estado
+3. Se `.gitleaks-pending` existir ao lado dos marcadores do harness: a varredura determinística
+   de segredo reprovou o último turno. O arquivo nomeia o arquivo e a linha de cada achado.
+   Corrija tirando o valor do controle de versão — variável de ambiente, cofre, arquivo
+   ignorado. **Não** troque o valor por outro literal e **não** mascare o padrão para a
+   ferramenta parar de acusar: o que se corrige é o segredo estar no repositório, não o alarme.
+   Se o arquivo disser que o binário está ausente, isso não é correção de código — é dependência
+   de ambiente, e quem instala é o humano.
+4. O artefato de tarefas nomeado no contrato do repositório — a fila de trabalho e o estado
    de cada tarefa.
-4. Sob demanda, quando a tarefa exigir: os artefatos de planejamento nomeados no contrato do
+5. Sob demanda, quando a tarefa exigir: os artefatos de planejamento nomeados no contrato do
    repositório.
 
 Não reescrever de memória o que essas fontes já dizem. Consultá-las.
@@ -65,12 +72,20 @@ executadas pelo gate: execute cada uma você mesmo antes de marcar a tarefa como
 reporte a saída. Não pedir aprovação humana antes de editar.
 
 O gate pode devolver uma tarefa de `concluída` para `em-andamento` quando recusa o commit —
-índice vazio, vazamento estrutural, finding de revisão, ou falha do próprio commit. Isso não é
-alguém desfazendo o trabalho: leia a mensagem no fluxo de erro, corrija a causa, conclua de novo.
+índice vazio, vazamento estrutural, segredo no índice, finding de revisão, ou falha do próprio
+commit. Isso não é alguém desfazendo o trabalho: leia a mensagem no fluxo de erro, corrija a
+causa, conclua de novo.
 
 Cada reprovação por veredito de código conta uma tentativa na tarefa. Na terceira, a tarefa é
 marcada `bloqueada`, ganha uma linha `Bloqueio:` com o resumo da causa, e o turno é liberado.
-Isto vale igual para build, estilo, teste, vazamento e revisão: um só teto, um só significado.
+Isto vale igual para build, estilo, teste, vazamento, segredo e revisão: um só teto, um só
+significado.
+
+A varredura de segredo é **fail-closed**: se a ferramenta que a executa não estiver na máquina,
+o turno é retido do mesmo jeito que se ela tivesse achado algo. Não há como fechar um turno com
+commit sem essa camada ter corrido. Isso difere da auditoria sob demanda, onde a mesma ausência
+apenas gera aviso — lá há um humano lendo o relatório; aqui o que segue é um laço que commita
+sozinho, e aviso que ninguém lê é o mesmo que não verificar.
 
 **Não suprimir diagnóstico para o portão passar.** Nem `#pragma warning disable`, nem `NoWarn`,
 nem `SuppressMessage`, nem rebaixar severidade na configuração de estilo, nem excluir arquivo da

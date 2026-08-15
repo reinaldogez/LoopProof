@@ -15,6 +15,32 @@ changelog e não repete o que os arquivos já dizem.
   máquina. O `claude` veio por winget, em `%LOCALAPPDATA%\Microsoft\WinGet\Packages\...`, e
   resolve sem sufixo `.exe`. Enquanto o `PATH` não estava propagado, shell aberto antes da
   instalação continuava sem enxergá-los — o `PATH` é lido na abertura do shell.
+- **`gitleaks` 8.30.1 está instalado** (winget, `Gitleaks.Gitleaks`), em
+  `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Gitleaks.Gitleaks_*\gitleaks.exe`. Num terminal
+  aberto **depois** da instalação ele resolve como `gitleaks`, sem caminho. Não há `scoop` nem
+  `choco` nesta máquina; o único gerenciador é `winget`.
+- **Sessão de agente aberta antes da instalação não enxerga o binário, e nenhum shell filho
+  recupera isso.** O `PATH` é lido na abertura do processo, então `bash -lc`, `PowerShell` e
+  qualquer outro shell disparado de dentro da sessão herdam o `PATH` velho — `command -v
+  gitleaks` falha ali mesmo com o binário instalado e funcionando. Isso é ambiente, não defeito
+  do harness, e vale para todo binário instalado no meio de uma sessão (já valeu para `claude` e
+  `jq`). Ao verificar dependência de ambiente a partir de uma sessão antiga, o resultado
+  negativo não prova ausência: confirme num terminal novo antes de concluir.
+- **A sintaxe do portão foi confirmada contra o binário real 8.30.1.** `gitleaks git --staged .`
+  é válida; índice limpo devolve `0` e índice com segredo devolve `1` com `leaks found: N` — que
+  são exatamente os códigos de que `gitleaks_gate` depende. `protect` ainda existe, mas é a forma
+  antiga e não deve ser usada.
+- **Duas armadilhas de dado de teste, descobertas com o binário real.** A primeira: as chaves de
+  exemplo da documentação da AWS (`AKIAIOSFODNN7EXAMPLE` e o par dela) são **allowlisted** e não
+  acusam — um teste escrito com elas devolve `0` e parece furo do portão quando é dado ruim. A
+  segunda: a chave de acesso **sozinha** também não acusa; a regra casa o **par** (access key +
+  secret key). Quem for escrever caso de teste de segredo precisa das duas coisas, senão mede
+  silêncio e conclui errado.
+- **A travessia do fixture agora tira `gitleaks` do `PATH` junto com `claude`,** pela mesma
+  razão e uma a mais: a varredura é dependência de ambiente, então pode existir aqui e faltar
+  ali, e uma prova cujo resultado muda conforme quem instalou o quê não prova nada. Uma
+  instalação real ainda varreria os arquivos sintéticos que o script fabrica e devolveria
+  veredito que não é o que se mede. Os dois voltam dublados só onde a asserção os quer.
 - **A travessia do fixture dependia, sem saber, de o binário do agente estar ausente.** Com
   `claude` no `PATH`, `fixture/verificar.sh` passou a chamar a revisão de verdade e cinco
   ramos reprovaram: a revisão recusa os diffs sintéticos que o script fabrica para alcançar o
@@ -53,6 +79,38 @@ changelog e não repete o que os arquivos já dizem.
   e a varredura embutida no portão foram removidas — eram a mesma regra em três
   implementações com três formatos de falha. A implementação dos padrões continua uma só,
   em `leak_scan_staged`.
+- **`gitleaks` é dependência de ambiente, e o instalador exige em vez de instalar.** A
+  alternativa — `instalar.sh` rodando `scoop`/`winget`/`brew`/`apt` — significaria rodar um
+  gerenciador de pacote na máquina de quem instala, atrás de uma árvore de detecção por sistema
+  e por gerenciador que ganha um galho a cada consumidor novo. Isso é o oposto do critério de
+  aceite da portabilidade. O instalador copia artefato; binário externo é exigido, documentado
+  com o comando por sistema, e verificado em tempo de execução.
+- **A ausência de `gitleaks` tem duas políticas diferentes, e a diferença é quem lê o aviso.**
+  Na **instalação**, avisa e segue: a instalação não tem desfazer, e abortar no meio deixaria
+  ganchos copiados e contrato montado pela metade — pior que instalação completa com aviso. E a
+  pergunta que importa não é se o binário existe na máquina que instala, e sim se existe na que
+  roda o laço, que pode ser outra e depois. No **portão**, retém (fail-closed): quem segue é um
+  laço que commita sozinho, e não há humano lendo. Aviso que ninguém lê é o mesmo que não
+  verificar, e o commit já foi. Numa **auditoria sob demanda** a mesma ausência só avisa, porque
+  lá existe quem leia. Nada escapa pelo aviso da instalação ser aviso: o portão recobra a cada
+  turno.
+- **`PERFIL_GITLEAKS` vem ligado por omissão, ao contrário de `PERFIL_NAO_VAZAMENTO`.** Os dois
+  padrões são opostos de propósito: não-vazamento é regra de alguns repositórios, e ligá-la por
+  omissão reprovaria todo commit do repositório que versiona o próprio método. Segredo no índice
+  é dano em qualquer repositório, então quem omite ganha o check e dispensá-lo é ato explícito.
+- **O achado da varredura chega ao executor por `.gitleaks-pending`, não por `stderr`.** Espelha
+  `.review-pending`, e a razão é o conteúdo: o próximo turno precisa de `arquivo:linha:regra`
+  para corrigir a linha certa. Pelo caminho de `stderr` o agente receberia o resumo grepado de
+  uma linha que vai para o campo `Tentativas`, competindo com a saída de build. O marcador de
+  ausência do binário diz explicitamente que **não é correção de código** — sem isso o laço
+  gastaria as três tentativas tentando editar código para resolver um binário que falta.
+- **A varredura roda antes da revisão por modelo.** Ordem por custo e por confiabilidade: regex
+  e entropia decidem em milissegundos e não erram a chave literal, que é o ponto cego conhecido
+  do modelo. Efeito colateral que também importa: um índice com credencial não viaja para outro
+  processo. Consequência não óbvia — reter aqui **pula** a revisão, e com ela o `rm -f` que a
+  revisão faz do próprio marcador ao começar; sem remover `.review-pending` na retenção por
+  segredo, o finding de um turno anterior sobreviveria e o contrato mandaria o agente corrigir
+  o finding errado enquanto o segredo segue no índice.
 - **A guarda de segunda parada do turno reverifica em vez de liberar.** O eixo da decisão era
   onde o agente vê o erro: mantendo o portão no encerramento do turno, ele corrige dentro do
   mesmo turno; tirando o portão de lá, a correção custaria uma iteração inteira. Escolhida a

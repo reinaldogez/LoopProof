@@ -80,5 +80,18 @@ Valem aqui como valem no método:
 
 Os `.sh` do harness rodam sob `bash` em Linux, macOS e Git Bash no Windows. Nenhum recurso
 exclusivo de uma dessas plataformas. Dependência externa é declarada e verificada em
-`harness/hooks/lib-json.sh` e no cabeçalho de `harness/ralph.sh` — não se acrescenta dependência
-nova sem degradação explícita para o caso de ela faltar.
+`harness/hooks/lib-json.sh`, em `harness/hooks/lib-gitleaks.sh` e no cabeçalho de
+`harness/ralph.sh` — não se acrescenta dependência nova sem degradação explícita para o caso de
+ela faltar.
+
+**Dependência de ambiente não é artefato.** O instalador copia artefato; ele não instala binário
+na máquina de ninguém. Binário externo é exigido, documentado com o comando de instalação por
+sistema, e verificado em tempo de execução — nunca empacotado nem instalado por uma árvore de
+detecção de gerenciador de pacote, que é justamente a espécie de galho que cresce a cada
+consumidor novo.
+
+A degradação escolhida é parte da declaração, e ela varia por **quem lê o aviso**, não por
+gosto. Onde há humano na frente do resultado, faltar pode degradar para aviso visível. Onde o
+que segue é um laço que commita sozinho, faltar retém: aviso que ninguém lê é o mesmo que não
+verificar. As duas posturas convivem hoje — `jq` e o binário do agente degradam para aviso,
+`gitleaks` no portão retém — e cada uma está escrita ao lado da razão.
