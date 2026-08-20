@@ -3,7 +3,9 @@
 #
 # Dependências: `git` e `claude`. `jq` é opcional — sem ele o laço roda igual, mas a
 # renderização legível do fluxo de eventos é substituída por um aviso, e o transcript fica
-# só no arquivo de log da iteração.
+# só no arquivo de log da iteração. A classificação do fim da iteração também degrada, por
+# extração textual: ela decide se a rodada morreu por ambiente ou por tarefa, e ficar
+# indisponível justamente em quem não tem `jq` devolveria o defeito que ela conserta.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,6 +15,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 perfil_exige "$here"
 # shellcheck source=hooks/lib-tasks.sh
 . "$here/hooks/lib-tasks.sh"
+# shellcheck source=hooks/lib-desfecho.sh
+. "$here/hooks/lib-desfecho.sh"
 
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 max="${1:-8}"
@@ -164,15 +168,48 @@ for i in $(seq 1 "$max"); do
     # sabe distinguir é o próprio portão, que anuncia o veredito antes de soltar.
     if grep -qs 'build-gate:.*INFRAESTRUTURA' "$logdir/iter-$i.log"; then
       echo "ralph: iteração $i liberada por infraestrutura, sem commit — ambiente, não código."
+      registra_sessao "$stamp-iter$i" "$sid" "infra-portao" "-"
       exit 2
     fi
-    echo "ralph: iteração $i não produziu commit (saída do claude: $st) — parando."; exit 1
+
+    # Falha da camada de API é ambiente, não código — a mesma classe do veredito de
+    # infraestrutura acima, e por isso o mesmo código de saída. O que muda é a mensagem:
+    # nos dois casos o trabalho pode estar íntegro na árvore, e anunciar isso como tarefa
+    # que falhou é o que leva alguém a refazer o que já está no disco.
+    detalhe="$(detalhe_do_erro "$logdir/iter-$i.jsonl")"
+    if ! sessao_produziu_trabalho "$logdir/iter-$i.jsonl"; then
+      echo "ralph: iteração $i — a sessão não chegou a começar (API), nada foi executado."
+      # Sessão que morreu antes de começar não chega a emitir evento de fim, então não há
+      # detalhe a mostrar; a contagem de novas tentativas fica no log da iteração.
+      case "$detalhe" in
+        *[!$'\t'-]*) printf '  · motivo registrado: %s\n' "$(printf '%s' "$detalhe" | tr '\t' ' ')" ;;
+      esac
+      echo "  · a fila está intacta; repita a rodada."
+      registra_sessao "$stamp-iter$i" "$sid" "api-sem-inicio" "$detalhe"
+      exit 2
+    fi
+    if fim_foi_erro "$logdir/iter-$i.jsonl"; then
+      echo "ralph: iteração $i — a sessão foi cortada no meio (API), sem chegar ao portão."
+      printf '  · motivo registrado: %s\n' "$(printf '%s' "$detalhe" | tr '\t' ' ')"
+      echo "  · o trabalho pode estar íntegro na árvore — confira antes de refazer."
+      [ -n "$sid" ] && echo "  · sessão: $sid  (claude --resume $sid)"
+      echo "  · marcadores de turno podem ter ficado; a próxima rodada exige árvore limpa."
+      registra_sessao "$stamp-iter$i" "$sid" "api-cortada" "$detalhe"
+      exit 2
+    fi
+
+    # Nada casou: o fim não se declarou erro e houve trabalho de assistente. Continua sendo a
+    # mensagem indistinta de antes, de propósito — atribuir à tarefa o que não foi diagnosticado
+    # é o defeito que os dois ramos acima consertam, e ele voltaria aqui por um chute.
+    echo "ralph: iteração $i não produziu commit (saída do claude: $st) — parando."
+    registra_sessao "$stamp-iter$i" "$sid" "sem-commit" "-"
+    exit 1
   fi
   commit="$(git -C "$repo_root" log -1 --pretty=%h)"
   echo "  ✓ $(git -C "$repo_root" log -1 --pretty=%s)"
   echo "  · sessão: $sid  (claude --resume $sid)"
-  printf '%s  %s  %s  %s\n' "$stamp-iter$i" "$sid" "$commit" \
-    "$(git -C "$repo_root" log -1 --pretty=%s)" >> "$sessions"
+  registra_sessao "$stamp-iter$i" "$sid" "$commit" \
+    "$(git -C "$repo_root" log -1 --pretty=%s)"
 done
 
 echo; echo "ralph: teto de $max iterações atingido."

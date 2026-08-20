@@ -75,7 +75,7 @@ mkdir -p "$alvo/hooks" "$alvo/agents" "$alvo/skills"
 
 # Ganchos e bibliotecas. O gancho nativo de pre-commit nao vai para `.claude/`: ele e
 # instalado direto no diretorio de ganchos do controle de versao, mais abaixo.
-for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh lib-gitleaks.sh lib-turno.sh mark-build-pending.sh; do
+for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh lib-gitleaks.sh lib-turno.sh lib-desfecho.sh mark-build-pending.sh; do
   cp "$here/hooks/$f" "$alvo/hooks/$f"
 done
 # Todas as definicoes de agente, e nao so as que o perfil deste repositorio invoca. Definicao
