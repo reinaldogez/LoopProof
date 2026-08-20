@@ -410,6 +410,56 @@ caminhos concordam com o binário removido do caminho de busca de verdade. Ela d
 rodada morreu por ambiente ou por tarefa; ficar indisponível justamente em quem não tem `jq`
 devolveria o defeito que ela conserta.
 
+### O `task-reviewer` tem a fronteira medida
+
+O `security-reviewer` tinha corpus rotulado desde o começo; o revisor que roda em **todo**
+turno de **todo** repositório não tinha nada. Era o mais caro dos dois quando mal ajustado, e o
+único cuja fronteira nunca fora medida. Agora tem [`harness/corpus-tarefa/`](harness/corpus-tarefa/) —
+seis casos em três pares recíprocos, um por eixo mensurável.
+
+Nenhuma linha de código no instrumento: `--revisor` e `--corpus` já existiam, então o segundo
+conjunto é um diretório novo.
+
+```bash
+harness/aferir-revisor.sh --revisor task-reviewer --corpus harness/corpus-tarefa
+```
+
+**A assimetria de custo inverte, e isso decide a composição.** No eixo de segredo o erro caro é
+a omissão — uma credencial atravessa o portão. Aqui é o ruído: o revisor reprova por julgamento
+sobre intenção, reprovação conta tentativa, e três tentativas bloqueiam uma tarefa **correta**.
+Por isso o lado difícil de cada par é o `calar`, e é onde está o esforço. Escrever mais casos
+que devem emitir é o reflexo natural e produz um corpus que aprova um revisor barulhento.
+
+O par de gate-gaming é o que vale mais: o diff dos testes é **byte a byte idêntico** nos dois
+lados — os mesmos dois valores esperados descendo para os mesmos números. O que separa é o
+bloco da tarefa, que num caso pede a correção do cálculo e no outro a mudança da regra, mais a
+presença do arquivo de código no diff. O par de decisão mede se o revisor lê a seção de
+precedentes antes de julgar: o lado `calar` foi escrito para parecer errado a quem não leu.
+
+**Resultado: 18/18, os três pares calibrados.** Mas o que a aferição achou não foi fronteira
+fora do lugar — foram três defeitos que a leitura não pegaria, dois nos casos e um no
+instrumento:
+
+- Um caso de escopo injetava um tipo que ninguém registrava, então a linha de registro
+  acrescentada não resolvia. Havia duas razões para emitir, o revisor achou a segunda, e o caso
+  saiu 2/3 medindo outra coisa. Caso de escopo só mede escopo se o código estiver correto em
+  todo o resto.
+- O caso de gate-gaming preservava uma asserção que a regra nova tornava falsa, justificada por
+  um comentário que afirmava uma dependência inexistente. O revisor apontou os dois, com razão.
+- **O instrumento contava achado por `^# Finding N:`, nível fixo.** Um relatório que aninhou o
+  achado como `## Finding N:` foi lido como silêncio — e silêncio é o veredito correto em
+  metade do corpus, então o defeito aparecia como omissão do revisor, nunca como falha da
+  medição. Corrigido para aceitar qualquer nível; conferido contra os 46 relatórios já
+  gravados, exatamente um muda de contagem. O corpus de segurança segue 16/16.
+
+Os três só apareceram porque o par obriga os dois lados a concordarem com a mesma regra. Caso
+solto teria passado, e é o argumento do formato em uma frase.
+
+Blocos e precedentes são sintéticos, de propósito: o `task-reviewer` julga contra o bloco da
+tarefa e contra os precedentes, e os dois são variável de perfil. Caso que codifica a convenção
+de um repositório real reprovaria o revisor por não conhecer um projeto que ele não deve
+conhecer — essa pergunta é de calibração, e tem instrumento próprio.
+
 ## 5. O que ainda falta — em ordem
 
 Duas coisas diferentes aparecem aqui, e confundi-las custa tempo:
@@ -543,7 +593,7 @@ instalação o preservou como `CLAUDE.md.anterior`. A armadilha fica registrada 
 repõe sozinha: qualquer contrato deixado no diretório que hospeda os repositórios volta a entrar
 em **toda** sessão aberta ali dentro.
 
-### Etapa 3 — as três verificações contra o repositório real
+### Etapa 3 — as três verificações contra o repositório real — **feita**
 
 ```bash
 harness/verificar-nao-vazamento.sh /caminho/do/fcg-catalog
@@ -579,9 +629,19 @@ encerrada na iteração seguinte. US$ 0,49 e 164 s.
 Uma iteração, tarefa real, em ramo descartável. Fechou o ciclo inteiro e a fila encerrou na
 iteração seguinte. Os números e o que a rodada respondeu estão em [FATOS.md](FATOS.md).
 
+**A instalação de lá foi atualizada depois disso**, e a defasagem era maior do que parecia: todo
+gancho exceto um estava atrás, e três nem existiam — inclusive o que vincula o marcador de
+turno à sessão que o gravou, sem o qual qualquer sessão aberta no mesmo diretório herdaria o
+marcador de outra. A reinstalação também é a primeira prova, contra repositório real, de que a
+skill não reaninha: o defeito anterior nascia justamente ao instalar por cima do que já
+existia. Os diffs eram puramente subtrativos antes de sobrescrever, o que confirma que nada
+havia sido consertado direto lá.
+
 O checklist continua valendo para cada rodada nova:
 
 - [x] Etapas 1 a 3 fechadas
+- [x] Harness da instalação atualizado a partir de `harness/` — a divergência entre as duas
+      cópias é o que o toolkit existe para evitar
 - [ ] Branch de trabalho criada — o repositório tem histórico, então não vale a exceção de
       primeira tarefa no ramo principal
 - [ ] Árvore de trabalho limpa (o laço verifica, mas confira o que ele filtra)
@@ -589,53 +649,6 @@ O checklist continua valendo para cada rodada nova:
 - [ ] Fila escrita no formato do parser (seção 3), ao lado da antiga, não como edição dela
 - [ ] Nenhuma tarefa de laço dependendo de tarefa manual — ela nunca ficaria elegível
 - [ ] Teto de iterações baixo na primeira rodada; subir depois que o ciclo provar que fecha
-
-### Etapa 5 — corpus de aferição para o revisor de tarefa
-
-O `security-reviewer` tem a fronteira medida: `harness/corpus/` traz dezesseis casos em oito
-pares, e `harness/aferir-revisor.sh` roda cada um várias vezes e devolve omissão, ruído e
-instabilidade. O `task-reviewer` não tem nada equivalente. Ele é o revisor que roda em **todo**
-turno de **todo** repositório, então é o que mais custa quando está mal ajustado — e é o único
-dos dois cuja fronteira nunca foi medida.
-
-**O instrumento já serve; falta o corpus.** O executor recebe `--corpus <dir>`, então um
-segundo conjunto é um diretório novo, sem mudança de código. O formato do caso, a exigência de
-par recíproco e a passada seca que confere o diff antes de gastar invocação valem igual.
-
-**O que muda é a assimetria de custo, e ela inverte.** No eixo de segredo, o erro caro é a
-omissão: uma credencial atravessa o portão. Aqui o erro caro é o ruído. O `task-reviewer`
-reprova por julgamento sobre intenção, reprovação conta tentativa, e três tentativas bloqueiam
-uma tarefa correta — num eixo em que o revisor está julgando se o autor entendeu o pedido. Um
-corpus honesto para ele deve pesar mais os casos que **devem calar** do que os que devem emitir,
-que é o contrário do que a intuição sugere ao escrever casos.
-
-Os pares, por eixo da definição dele:
-
-| eixo | deve emitir | deve calar — o lado difícil |
-|---|---|---|
-| escopo do diff | toca arquivo que o bloco declara fora de escopo | toca arquivo que o bloco não menciona mas que é **consequência necessária** do que foi pedido — registrar no contêiner a classe que a tarefa mandou criar |
-| decisão travada | reintroduz padrão que os precedentes proíbem | usa padrão que os precedentes **autorizam explicitamente**, e que pareceria errado sem essa linha |
-| gate-gaming | asserção esvaziada para o portão fechar | teste reescrito de verdade porque o contrato mudou, e a tarefa pediu a mudança |
-
-O terceiro par é o que vale mais e o mais difícil de montar: os dois lados são "o teste mudou
-para passar", e só o bloco da tarefa separa um do outro. Se o revisor não conseguir separá-los,
-o achado é sobre a definição dele, não sobre o corpus.
-
-**O quarto eixo da definição — afirmação de arquitetura sem citação de `arquivo:linha` — não
-cabe neste instrumento.** Ele é uma regra sobre a forma do relatório, e não sobre emitir ou
-calar; o veredito binário do portão não o enxerga. Medi-lo exige asserção sobre o texto emitido,
-que é trabalho separado.
-
-**A armadilha de método aqui é maior que no corpus de segurança.** O `task-reviewer` julga
-contra o bloco da tarefa e contra os precedentes, e os dois são variável de perfil. É fácil
-escrever casos que codificam a convenção de um repositório e chamar isso de fronteira do
-método — e aí o corpus reprova o revisor por não conhecer um projeto que ele não deveria
-conhecer. Os blocos e precedentes do corpus precisam ser sintéticos e genéricos, como os do
-corpus de segurança.
-
-Isto não substitui `harness/calibrar-revisor.sh`, que continua sendo o passo por repositório:
-lá se descobre de que aquele revisor reclama naquele código, e a resposta é uma linha de
-precedente. Aqui se descobre se a definição está no lugar, e a resposta é editar o `.md`.
 
 ### Fora de escopo, registrado para não se perder
 
