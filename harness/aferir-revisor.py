@@ -84,7 +84,13 @@ CORPUS = os.path.join(RAIZ, "corpus")
 # de codigo dentro, e a cerca de tres fecharia no lugar errado.
 CERCA = "````"
 
-CABECALHO_FINDING = re.compile(r"^# Finding \d+:", re.MULTILINE)
+# O nivel do cabecalho e livre. O formato pede `# Finding N:`, mas o revisor as vezes aninha o
+# achado sob o cabecalho do relatorio e emite `## Finding N:`, com o mesmo conteudo. Exigir um
+# nivel so faz o relatorio inteiro ser lido como silencio, e silencio e o veredito correto em
+# metade do corpus: o erro nao aparece como falha do instrumento, aparece como omissao do
+# revisor num caso e como acerto no outro. Foi assim que um caso saiu 2/3 com as tres rodadas
+# tendo emitido o mesmo achado, no mesmo arquivo e na mesma linha.
+CABECALHO_FINDING = re.compile(r"^#{1,6} Finding \d+:", re.MULTILINE)
 CONFIANCA = re.compile(r"^\*\s*Confian[cç]a:\s*([0-9.]+)", re.MULTILINE)
 
 EMITIR, CALAR = "emitir", "calar"
