@@ -28,7 +28,7 @@ não há gate automático. O que existe é o produto (`harness/`), o lugar onde 
 | `bash`, `git`, `awk`, `sed` | sim | nada roda |
 | `dotnet` | sim | o portão não tem o que executar |
 | `claude` no `PATH` | sim | o laço não roda, e a revisão degrada para "indisponível" **sem veredito** |
-| `jq` | não | o laço roda igual; só a renderização legível do fluxo fica desligada |
+| `jq` | não | o laço roda igual; a renderização legível do fluxo fica desligada e a classificação do fim da iteração passa a extração textual |
 | `timeout` | recomendada | sem ela a revisão fica sem teto próprio e pode consumir o teto do portão |
 
 ### Instalar num repositório
@@ -343,7 +343,10 @@ antes do conserto: `v1` de fora, `v2` aninhado. O destino passa a ser removido a
 ([instalar.sh:118](harness/instalar.sh#L118)), e três instalações seguidas deixam um só
 `SKILL.md`, com o conteúdo da última origem. **Repositório que já reinstalou carrega o
 diretório aninhado e precisa apagá-lo à mão uma vez** — o conserto do script não desfaz o que
-a instalação anterior deixou.
+a instalação anterior deixou. No `fcg-catalog` isso já foi feito, e o estado encontrado lá era
+o pior caso da forma: não havia `SKILL.md` externo nenhum, só o aninhado. Como a descoberta
+exige `skills/<nome>/SKILL.md`, aquela skill esteve **invisível** ao agente desde a
+reinstalação, não apenas desatualizada.
 
 **O veredito da revisão nomeia quem revisou.** A linha limpa saía idêntica tendo rodado um
 revisor ou cinco, e a de indisponibilidade não dizia quem faltou; um perfil que declara
@@ -358,6 +361,54 @@ importa.
 
 Provar que os dois revisores rodaram na T04 do catálogo exigia abrir os registros de sessão em
 `~/.claude/projects/`. Isso era perícia, não observabilidade.
+
+### O laço distingue falha de API de falha de tarefa
+
+Duas rodadas reais morreram por indisponibilidade de API e as duas foram anunciadas como se a
+tarefa tivesse falhado. A mensagem única cobria três causas que exigem reações opostas: o
+agente trabalhou e não fechou, a sessão nunca começou, e a sessão foi cortada no meio. As duas
+últimas levam a refazer trabalho que está íntegro no disco — numa delas havia 50 turnos e oito
+caminhos editados na árvore.
+
+**A distinção é estrutural, e isso é a decisão de projeto.** Não se classifica por
+`api_error_status` nem por texto de mensagem: a lista de falhas de API cresce do lado de fora,
+e todo tipo novo cairia no ramo de "a tarefa falhou" sem ninguém descobrir. Os dois
+discriminantes não leem nem status nem texto — um pergunta se houve evento de assistente
+([lib-desfecho.sh:29](harness/hooks/lib-desfecho.sh#L29)), o outro se o próprio evento de fim
+se declarou erro ([lib-desfecho.sh:44](harness/hooks/lib-desfecho.sh#L44)). `subtype` não
+serve: vale `success` mesmo quando a sessão morreu por erro de API, e era o único campo que a
+renderização lia. Um limite de gasto, uma sobrecarga e um tipo que ainda não existe caem todos
+do mesmo lado — verificado com um `terminal_reason` inventado, que a travessia classifica
+certo sem que o código o conheça.
+
+**O que não casar com nenhum dos dois continua indistinto, de propósito.** Chutar "a tarefa
+falhou" para o caso não diagnosticado é o defeito que isto conserta, e ele voltaria por um
+palpite. O controle está na travessia: fim limpo sem commit continua saindo com o código de
+tarefa e a mensagem antiga.
+
+Falha de API é ambiente, então reusa o código de saída do veredito de infraestrutura — mesma
+classe, mesma reação. O que muda é a mensagem: diz que o trabalho pode estar íntegro na
+árvore, oferece `claude --resume` e avisa dos marcadores de turno que travariam a rodada
+seguinte na pré-condição de árvore limpa.
+
+**O tipo do erro fica registrado sem que a decisão dependa dele.** O registro de sessões só
+recebia linha quando a iteração commitava — conhecia apenas sucesso, e a iteração que morre,
+que é a que alguém vai querer analisar depois, sumia do histórico. Agora toda saída escreve,
+com os campos do evento de fim transcritos sem interpretação:
+
+```
+20260820-1806-iter1  c7e7b3e8-709b  api-cortada  429  rate_limit  api_error  limite de gasto atingido
+```
+
+Registrar não é classificar: um status desconhecido é gravado igual, porque gravar não exige
+conhecer. Isso importa porque o `.jsonl` bruto da iteração vive em diretório temporário e é o
+primeiro a ser apagado — foi assim que a evidência das duas rodadas que motivaram esta
+distinção se perdeu entre o diagnóstico e o conserto.
+
+A classificação degrada sem `jq`, por extração textual, e a travessia verifica que os dois
+caminhos concordam com o binário removido do caminho de busca de verdade. Ela decide se a
+rodada morreu por ambiente ou por tarefa; ficar indisponível justamente em quem não tem `jq`
+devolveria o defeito que ela conserta.
 
 ## 5. O que ainda falta — em ordem
 
@@ -539,66 +590,7 @@ O checklist continua valendo para cada rodada nova:
 - [ ] Nenhuma tarefa de laço dependendo de tarefa manual — ela nunca ficaria elegível
 - [ ] Teto de iterações baixo na primeira rodada; subir depois que o ciclo provar que fecha
 
-### Etapa 5 — o laço não distingue falha de API de falha de tarefa
-
-Duas rodadas reais morreram por indisponibilidade de API e as duas foram anunciadas como se a
-tarefa tivesse falhado. O laço só olha se `HEAD` andou; quando não andou, imprime
-`iteração N não produziu commit (saída do claude: S)` e para. Essa mensagem hoje cobre três
-causas que exigem reações opostas: o agente trabalhou e não fechou (problema de tarefa), a
-sessão nunca começou (API fora), e a sessão foi cortada no meio (teto de gasto). Quem lê o
-terminal não consegue separá-las, e a segunda e a terceira levam a refazer trabalho que está
-íntegro no disco.
-
-O laço já sabe fazer essa distinção para um caso — o veredito de infraestrutura do portão, em
-[`ralph.sh:165`](harness/ralph.sh#L165). Falta o equivalente para a camada de API, e o dado
-necessário já está no `.jsonl` da iteração, sem chamada extra.
-
-**Caso A — a sessão nunca começou.** Todos os eventos do fluxo são `init` seguido de
-`api_retry` até o teto do cliente, e nenhum evento `assistant`. O laço trata como iteração
-improdutiva e culpa a tarefa.
-
-- Evidência: `/tmp/ralph-20260730-040910/iter-1.jsonl` — 1 `init`, 6 `api_retry`, nada mais;
-  o log de depuração ao lado tem 7 ocorrências de `Overloaded` e 14 de `529`.
-- Discriminante: zero eventos de tipo `assistant` no `.jsonl`.
-
-**Caso B — a sessão foi cortada no meio, com trabalho materializado.** O evento `result` traz
-`"subtype":"success"`, e é só esse campo que a renderização em
-[`ralph.sh:102`](harness/ralph.sh#L102) lê para imprimir a linha de fim. O turno havia rodado
-50 turnos, editado oito caminhos e gravado o arquivo de fatos; o portão nunca chegou a
-disparar, porque a sessão morreu por erro de API e não por fim de turno.
-
-- Evidência: `/tmp/ralph-20260730-041811/iter-1.jsonl`, sessão
-  `c7e7b3e8-709b-4d87-aed8-c0cc1af51f8a`, 2026-07-30T07:33:14Z. Campos do evento `result`:
-
-  ```
-  "subtype":"success"            ← o único que a renderização lê hoje
-  "is_error":true
-  "terminal_reason":"api_error"
-  "api_error_status":429
-  "error":"rate_limit"
-  "result":"You've hit your monthly spend limit ..."
-  "num_turns":50  "duration_ms":885839  "total_cost_usd":1.3697663
-  ```
-
-- Discriminante: `is_error` e `terminal_reason` no evento `result`. `subtype` não serve —
-  vale `success` mesmo aqui. Nenhuma linha `build-gate:` no log de depuração confirma, do
-  outro lado, que o portão não rodou.
-
-O que falta implementar, nos dois casos: sair com código próprio, distinto do código de tarefa
-que não fechou, e dizer na mensagem que o trabalho pode estar íntegro na árvore — porque está.
-Ambos deixam os marcadores `.build-pending` e `.turn-task` no lugar, já que o `trap` do portão
-só limpa quando o próprio portão é morto por sinal, e o portão não chegou a rodar. A rodada
-seguinte, então, esbarra na pré-condição de árvore limpa sem explicar por quê, o que é o
-terceiro sintoma da mesma lacuna.
-
-O vínculo por sessão mudou o que esse marcador órfão custa, mas não o resolveu: quem o encontra
-agora é liberado com aviso em vez de preso, e o marcador não é destruído por quem não é dono
-dele. O trabalho continua íntegro na árvore e continua sem ninguém dizer que está.
-
-Vale notar que `jq` é opcional no laço: a discriminação precisa degradar como o resto já
-degrada, ou fica indisponível justamente em quem não tem a renderização legível.
-
-### Etapa 6 — corpus de aferição para o revisor de tarefa
+### Etapa 5 — corpus de aferição para o revisor de tarefa
 
 O `security-reviewer` tem a fronteira medida: `harness/corpus/` traz dezesseis casos em oito
 pares, e `harness/aferir-revisor.sh` roda cada um várias vezes e devolve omissão, ruído e
