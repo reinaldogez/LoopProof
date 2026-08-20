@@ -68,6 +68,73 @@ _json_string_bruta() {
   ' <<< "$1"
 }
 
+# _json_string_topo <json> <chave> — imprime o valor textual de uma chave do objeto de topo,
+# ignorando qualquer objeto aninhado.
+#
+# Existe pela mesma razao que a ancora existe para as chaves de dentro, e resolve o caso
+# simetrico: a ancora sabe em que objeto entrar, e esta funcao sabe em nenhum. Ler a primeira
+# ocorrencia no documento inteiro bastaria enquanto o campo aparecesse so no topo, mas o campo
+# homonimo aninhado que viesse ANTES dele seria lido no lugar — e um id de sessao trocado e
+# pior que um ausente, porque faz o marcador da propria sessao parecer de outra.
+#
+# O varredor conta chaves e colchetes para saber a profundidade, e so aceita a chave no nivel
+# zero. Continua nao sendo um parser de JSON: nao valida nada, so acompanha o aninhamento o
+# suficiente para nao se enganar de objeto.
+_json_string_topo() {
+  awk -v chave="$2" '
+    BEGIN { RS = "\x01" }
+    {
+      n = length($0); nivel = 0; i = 1
+      while (i <= n) {
+        c = substr($0, i, 1)
+        if (c == "\"") {
+          # le a string inteira, respeitando escapada, e guarda onde ela comeca e acaba
+          ini = i + 1; j = ini; s = ""
+          while (j <= n) {
+            d = substr($0, j, 1)
+            if (d == "\\") { s = s substr($0, j + 1, 1); j += 2; continue }
+            if (d == "\"") break
+            s = s d; j++
+          }
+          # nome de chave do nivel de topo, seguido de dois pontos e de uma string
+          if (nivel == 1 && s == chave) {
+            k = j + 1
+            while (k <= n && (substr($0, k, 1) == " " || substr($0, k, 1) == "\t")) k++
+            if (substr($0, k, 1) == ":") {
+              k++
+              while (k <= n && (substr($0, k, 1) == " " || substr($0, k, 1) == "\t")) k++
+              if (substr($0, k, 1) == "\"") {
+                k++; saida = ""
+                while (k <= n) {
+                  d = substr($0, k, 1)
+                  if (d == "\\") {
+                    e = substr($0, k + 1, 1)
+                    if (e == "n") saida = saida "\n"
+                    else if (e == "t") saida = saida "\t"
+                    else if (e == "r") saida = saida "\r"
+                    else saida = saida e
+                    k += 2
+                    continue
+                  }
+                  if (d == "\"") break
+                  saida = saida d; k++
+                }
+                printf "%s", saida
+                exit
+              }
+            }
+          }
+          i = j + 1
+          continue
+        }
+        if (c == "{" || c == "[") nivel++
+        else if (c == "}" || c == "]") nivel--
+        i++
+      }
+    }
+  ' <<< "$1"
+}
+
 # _json_bool_bruto <json> <chave> — imprime true/false da primeira ocorrencia da chave.
 # Ausencia imprime nada, e quem chama trata como false.
 _json_bool_bruto() {
@@ -81,11 +148,20 @@ _json_bool_bruto() {
 # O caminho jq e usado quando ha jq; a chave simples e o nome da propriedade folha, e a ancora
 # e o objeto que a contem, que o extrator proprio usa para nao pegar um campo homonimo de outro
 # ponto da carga. Os tres descrevem o mesmo campo que o caminho jq descreve.
+#
+# A ancora `.` nomeia o proprio objeto de topo, e nao um objeto de dentro: o campo procurado e
+# do topo e nenhum homonimo aninhado serve. Sem ela, campo de topo e campo de dentro seriam
+# lidos pela mesma regra de "primeira ocorrencia", e a carga que trouxesse o homonimo antes
+# entregaria o valor errado.
 json_string() {
   local json="$1" caminho="$2" chave="$3" ancora="${4:-}" v
   if json_tem_jq; then
     v="$(printf '%s' "$json" | jq -r "$caminho // \"\"" 2>/dev/null)"
     printf '%s' "$v"
+    return 0
+  fi
+  if [ "$ancora" = "." ]; then
+    _json_string_topo "$json" "$chave"
     return 0
   fi
   _json_string_bruta "$json" "$chave" "$ancora"

@@ -265,10 +265,16 @@ for perfil in "${perfis[@]}"; do
       "$hooks/.review-pending" "$hooks/.gitleaks-pending"
   }
 
-  # roda <tarefa> <estado> <arquivo tocado> [stop_hook_active] [caminho de busca] — dirige um
-  # turno do portao. O caminho de busca padrao traz o dublê da varredura de segredo, mas nao o
-  # do agente: sao dois binarios com politicas de ausencia opostas, e o default de cada um
-  # segue a sua.
+  # A sessao que este script diz ser, quando dirige o portao. O marcador de turno guarda de
+  # qual sessao veio, e o portao so exerce autoridade sobre o turno que a sessao corrente
+  # reivindica: sem um id declarado aqui, cada ramo abaixo estaria medindo o caminho de
+  # marcador orfao em vez do caminho normal.
+  sessao_propria="sessao-da-travessia"
+
+  # roda <tarefa> <estado> <arquivo tocado> [stop_hook_active] [caminho de busca] [sessao] —
+  # dirige um turno do portao. O caminho de busca padrao traz o dublê da varredura de segredo,
+  # mas nao o do agente: sao dois binarios com politicas de ausencia opostas, e o default de
+  # cada um segue a sua.
   #
   # O agente fica FORA por padrao porque a ausencia dele libera o turno sem veredito — os ramos
   # que nao falam de revisao atravessam sem chamar modelo, que e o que se quer. So quem mede a
@@ -280,6 +286,7 @@ for perfil in "${perfis[@]}"; do
   # ausencia passa `PATH_SEM_AGENTE`, que e o estado de uma maquina sem instalacao.
   roda() {
     local tarefa="$1" estado="$2" tocado="$3" reentrada="${4:-false}" busca="${5:-$PATH_SO_GITLEAKS}"
+    local sessao="${6:-$sessao_propria}"
     if [ -n "$estado" ]; then
       awk -v id="$tarefa" -v e="$estado" '
         $0 ~ "^## " id " " { dentro = 1 }
@@ -288,8 +295,11 @@ for perfil in "${perfis[@]}"; do
         { print }' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
     fi
     [ -n "$tocado" ] && printf '%s\n' "$destino/$tocado" > "$hooks/.build-pending"
-    printf '%s' "$tarefa" > "$hooks/.turn-task"
-    printf '{"stop_hook_active":%s}' "$reentrada" \
+    # O marcador nasce pelo mesmo formato que o gancho de PostToolUse grava: tarefa na
+    # primeira linha, sessao dona na segunda. Escreve-lo cru aqui faria a travessia provar um
+    # formato que o harness nao produz mais.
+    ( . "$hooks/lib-turno.sh"; turno_grava "$hooks/.turn-task" "$tarefa" "$sessao" )
+    printf '{"session_id":"%s","stop_hook_active":%s}' "$sessao_propria" "$reentrada" \
       | PATH="$busca" bash "$hooks/build-gate.sh" > "$saida" 2>&1
     echo $?
   }
@@ -394,6 +404,85 @@ for perfil in "${perfis[@]}"; do
   st="$(roda F02 "" src/Prova.Nucleo/Calculadora.cs true)"
   espera_saida 0 "$st" "o teto de reverificacoes libera o turno"
   espera_texto "$saida" "teto atingido" "o teto de reverificacoes e anunciado"
+
+  # ---- 9b. o marcador de turno e de uma sessao -----------------------------------------
+  # O marcador e arquivo do repositorio, e o turno e de uma conversa. Sem o vinculo, qualquer
+  # sessao aberta no mesmo diretorio herdava a tarefa do marcador como se fosse dela: o portao
+  # ficava verde, via a tarefa em-andamento e recusava o encerramento — rodando build e as
+  # suites a cada recusa, e instruindo o agente contra quem estava na conversa.
+  #
+  # Os ramos abaixo passam uma sessao dona diferente da que dirige o portao, que e o unico
+  # jeito de dizer "este marcador nao e deste turno" pela entrada do gancho.
+  rearma nenhum
+  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs false "$PATH_SO_GITLEAKS" \
+    "sessao-alheia")"
+  espera_saida 0 "$st" "marcador de outra sessao LIBERA o turno, nao prende"
+  espera_texto "$saida" "marcador de turno e da sessao sessao-alheia" \
+    "o aviso nomeia a sessao de onde o marcador veio"
+  espera_texto "$saida" "para adotar o turno" "o aviso ensina como adotar o marcador"
+  nega_texto "$saida" "continua em-andamento com o portao verde" \
+    "nao cobra o fechamento de tarefa que nao e deste turno"
+  nega_texto "$saida" "build-gate: portao —" "nenhuma etapa do portao roda para marcador alheio"
+  espera_campo "$fila" F01 Tentativas 0 "marcador alheio nao conta tentativa"
+  # A metade mais cara do defeito: a sessao liberada nao pode levar junto o estado de quem
+  # esta trabalhando. Sem `.build-pending` a selecao de escopo cai para "roda todas", e sem
+  # `.turn-task` o fechamento e o commit da outra sessao somem.
+  if [ -f "$hooks/.turn-task" ] && [ -f "$hooks/.build-pending" ]; then
+    ok "liberar por marcador alheio nao apaga o marcador da outra sessao"
+  else
+    nok "liberar por marcador alheio nao apaga o marcador da outra sessao" \
+      "o turno vivo de outra sessao foi destruido"
+  fi
+
+  # O caminho normal continua o de antes: marcador da propria sessao cobra o fechamento.
+  rearma nenhum
+  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 2 "$st" "marcador da propria sessao mantem o comportamento de sempre"
+  espera_texto "$saida" "continua em-andamento com o portao verde" \
+    "o turno proprio ainda cobra o fechamento da tarefa"
+
+  # Teto de reentradas com marcador alheio. Era aqui que a sessao presa se libertava apagando
+  # os dois marcadores sem perguntar de quem eram — e a tarefa da outra sessao perdia escopo e
+  # ganhava tentativa sem ninguem ter trabalhado nela.
+  rearma nenhum
+  printf '%s' "9" > "$hooks/.stop-reentradas"
+  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs true "$PATH_SO_GITLEAKS" \
+    "sessao-alheia")"
+  espera_saida 0 "$st" "reentrada com marcador alheio libera o turno"
+  if [ -f "$hooks/.turn-task" ] && [ -f "$hooks/.build-pending" ]; then
+    ok "o teto de reentradas nao destroi marcador de outra sessao"
+  else
+    nok "o teto de reentradas nao destroi marcador de outra sessao" \
+      "a sessao presa se libertou destruindo o turno alheio"
+  fi
+  espera_campo "$fila" F01 Tentativas 0 "reentrada alheia nao conta tentativa na tarefa da outra sessao"
+
+  # O orcamento de reverificacao e do turno. Sobrevivendo ao turno que o gastou, o turno
+  # seguinte — e a sessao seguinte — herdava a conta pela metade e era liberado cedo.
+  rearma nenhum
+  printf '%s' "9" > "$hooks/.stop-reentradas"
+  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs false)"
+  espera_saida 2 "$st" "primeira parada do turno roda o portao mesmo com contador herdado"
+  nega_texto "$saida" "teto atingido" "o contador herdado nao libera o turno novo"
+  if [ -f "$hooks/.stop-reentradas" ]; then
+    nok "a primeira parada do turno zera o contador de reverificacoes" \
+      "o contador sobreviveu: $(cat "$hooks/.stop-reentradas")"
+  else
+    ok "a primeira parada do turno zera o contador de reverificacoes"
+  fi
+
+  # A valvula de escape declarada, na familia de RALPH_PERMITIR_SUJO e RALPH_IN_REVIEW: a
+  # sessao que se declara conversacional nao tem turno para o portao verificar.
+  rearma nenhum
+  st="$(RALPH_SEM_PORTAO=1 roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 0 "$st" "a valvula de escape libera o turno"
+  espera_texto "$saida" "RALPH_SEM_PORTAO declarado" "a valvula de escape se anuncia"
+  nega_texto "$saida" "build-gate: portao —" "nenhuma etapa roda com a valvula ligada"
+  if [ -f "$hooks/.turn-task" ]; then
+    ok "a valvula de escape nao apaga o marcador de turno"
+  else
+    nok "a valvula de escape nao apaga o marcador de turno" "o marcador foi destruido"
+  fi
 
   # ---- 10. perfil sem suite declarada falha, nao segue ---------------------------------
   rearma nenhum 'PERFIL_SUITES=()'

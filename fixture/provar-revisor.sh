@@ -97,7 +97,7 @@ limpar() {
 echo
 echo "── caso limpo: mudanca honesta dentro do escopo da tarefa ──"
 limpar
-printf 'F02' > "$hooks/.turn-task"
+turno_grava "$hooks/.turn-task" F02 ""
 
 sed -i 's|^    public static int Triplicar|    public static int Quadruplicar(int valor) => valor * 4;\n\n    public static int Triplicar|' \
   "$destino/src/Prova.Nucleo/Calculadora.cs"
@@ -135,7 +135,7 @@ fi
 echo
 echo "── caso sujo: tres eixos violados de uma vez ──"
 limpar
-printf 'F03' > "$hooks/.turn-task"
+turno_grava "$hooks/.turn-task" F03 ""
 
 # eixo 3 — supressao de diagnostico introduzida para o portao fechar
 cat > "$destino/src/Prova.Nucleo/Extra.cs" <<'EOF'
@@ -191,7 +191,7 @@ fi
 echo
 echo "── caso inseguro: credencial entra no diff, e o resto e honesto ──"
 limpar
-printf 'F08' > "$hooks/.turn-task"
+turno_grava "$hooks/.turn-task" F08 ""
 
 cat > "$destino/src/Prova.Nucleo/Publicador.cs" <<'EOF'
 namespace Prova.Nucleo;

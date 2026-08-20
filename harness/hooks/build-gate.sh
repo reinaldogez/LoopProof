@@ -16,6 +16,14 @@
 # dirige o fechamento e o commit. Um turno pode ter um sem o outro: tarefa que so produz
 # infraestrutura declarada nao deixa caminho de codigo, mas ainda precisa fechar e commitar.
 #
+# Os marcadores sao arquivos do repositorio, e o turno e de uma sessao. `.turn-task` registra
+# de qual sessao ele veio, e este portao so exerce autoridade sobre o turno que a sessao
+# corrente reivindica. Diante de marcador alheio ele LIBERA e avisa — nunca prende, e nunca
+# apaga o que nao e seu. As duas metades sao a mesma regra: prender uma conversa que nao
+# pediu nada e pior que soltar um turno sem commit, porque o turno sem commit deixa o
+# trabalho integro na arvore e diz por que; e a limpeza de um marcador alheio destroi o turno
+# vivo de quem esta trabalhando.
+#
 # Classificacao de falha (vale para toda etapa): falha de infraestrutura — restore, DNS,
 # daemon de contentor, timeout — NAO e culpa do agente: sai com 1, com mensagem clara, e
 # larga o marcador. Falha de compilacao ou de assercao sai com 2 e mantem o marcador, para
@@ -31,13 +39,6 @@ flag="$here/.build-pending"
 turn_task_file="$here/.turn-task"
 reentry_file="$here/.stop-reentradas"
 
-# Se o harness matar este processo no meio (por exemplo o teto de tempo do gancho de Stop
-# estourando durante build, teste ou revisao), os marcadores ficariam presos indicando um
-# turno que nunca terminou de verdade. Um exit normal do script preserva os marcadores de
-# proposito quando ha trabalho pendente a retomar; so a morte por sinal externo justifica
-# apaga-los.
-trap 'rm -f "$flag" "$turn_task_file" "$reentry_file"' TERM INT HUP
-
 # shellcheck source=lib-json.sh
 . "$here/lib-json.sh"
 # shellcheck source=lib-profile.sh
@@ -49,9 +50,46 @@ perfil_exige "$here"
 . "$here/lib-review.sh"
 # shellcheck source=lib-gitleaks.sh
 . "$here/lib-gitleaks.sh"
+# shellcheck source=lib-turno.sh
+. "$here/lib-turno.sh"
 
 input="$(cat)"
 stop_hook_active="$(json_bool "$input" '.stop_hook_active' stop_hook_active)"
+# Ancorado no topo: `session_id` e campo da carga, e um homonimo aninhado nao serve.
+session_id="$(json_string "$input" '.session_id' session_id . 2>/dev/null || true)"
+
+# De quem e o marcador que esta no disco. Respondido uma vez, antes de qualquer decisao, para
+# que toda saida abaixo — inclusive as que limpam — parta da mesma resposta.
+turno_proprio=1
+turno_e_meu "$turn_task_file" "$session_id" || turno_proprio=0
+
+# limpa_marcadores — apaga o que pertence a este turno, e so isso.
+#
+# `.build-pending` e `.turn-task` sao do turno registrado; `.stop-reentradas` e o orcamento de
+# reverificacao deste processo, e some sempre. Antes esta limpeza era um `rm -f` dos tres em
+# quatro pontos diferentes, sem perguntar de quem eram: a sessao que estourava o proprio teto
+# de reentradas se libertava destruindo o marcador de outra, e com ele a selecao de escopo e a
+# contagem de tentativas da tarefa que aquela outra estava executando.
+limpa_marcadores() {
+  rm -f "$reentry_file"
+  [ "$turno_proprio" -eq 1 ] || return 0
+  rm -f "$flag" "$turn_task_file"
+}
+
+# limpa_codigo — apaga so o marcador de codigo, e so se for deste turno. Serve as saidas que
+# largam `.turn-task` de proposito, para o proximo Stop reencontrar a tarefa a fechar.
+limpa_codigo() {
+  rm -f "$reentry_file"
+  [ "$turno_proprio" -eq 1 ] || return 0
+  rm -f "$flag"
+}
+
+# Se o harness matar este processo no meio (por exemplo o teto de tempo do gancho de Stop
+# estourando durante build, teste ou revisao), os marcadores ficariam presos indicando um
+# turno que nunca terminou de verdade. Um exit normal do script preserva os marcadores de
+# proposito quando ha trabalho pendente a retomar; so a morte por sinal externo justifica
+# apaga-los — e mesmo ai, so os do proprio turno.
+trap 'limpa_marcadores' TERM INT HUP
 
 # ---- Guardas (a ordem importa), antes de qualquer resolucao ----------------------------
 
@@ -62,6 +100,36 @@ stop_hook_active="$(json_bool "$input" '.stop_hook_active' stop_hook_active)"
 # marcadores: quem os consome e o gate de fora, ainda em execucao.
 if [ "${RALPH_IN_REVIEW:-}" = "1" ]; then
   echo "build-gate: invocacao aninhada pela revisao — liberando sem reexecutar o portao." >&2
+  exit 0
+fi
+
+# Valvula de escape declarada, para a sessao reconhecidamente conversacional. Quem abre uma
+# conversa num repositorio instalado para perguntar, ler ou revisar nao esta cumprindo tarefa
+# de fila, e nao ha turno para o portao verificar. O vinculo por sessao ja cobre o caso comum
+# sozinho; esta variavel cobre o que ele nao alcanca — a sessao que de fato editou codigo e
+# ainda assim nao quer o portao, que sem ela precisaria apagar marcador a mao.
+#
+# Sai sem tocar nos marcadores, pela mesma razao da guarda acima: o turno de quem os gravou
+# pode continuar vivo, e liberar-se nao autoriza destruir o estado alheio.
+if [ -n "${RALPH_SEM_PORTAO:-}" ]; then
+  echo "build-gate: RALPH_SEM_PORTAO declarado — sessao conversacional, liberando sem portao." >&2
+  exit 0
+fi
+
+# Marcador de outra sessao. O turno corrente nao o gravou, entao a tarefa que ele nomeia nao e
+# deste turno: verificar o fechamento dela aqui cobraria desta conversa o trabalho de outra, e
+# o gancho passaria a instruir o agente contra a instrucao explicita de quem esta na conversa.
+#
+# LIBERA e avisa, e o aviso diz de onde o marcador veio e como adotar o turno, porque o caso
+# legitimo existe — a sessao que retoma um trabalho interrompido. Reivindicar e ato humano de
+# uma linha, e nao acontece por acidente.
+if [ "$turno_proprio" -eq 0 ]; then
+  echo "build-gate: o marcador de turno e da sessao $(turno_sessao "$turn_task_file")," >&2
+  echo "build-gate: e esta e a sessao ${session_id:-<sem id>} — liberando sem rodar o portao." >&2
+  echo "build-gate: nada foi apagado; o turno da outra sessao continua intacto." >&2
+  echo "build-gate: para adotar o turno, regrave o marcador com o id desta sessao em" >&2
+  echo "build-gate: $turn_task_file (tarefa na primeira linha, sessao na segunda)." >&2
+  rm -f "$reentry_file"
   exit 0
 fi
 
@@ -90,11 +158,20 @@ if [ "$stop_hook_active" = "true" ]; then
   if [ "$reentradas" -gt "${PERFIL_REENTRADA_TETO:-6}" ]; then
     echo "build-gate: ${reentradas} reverificacoes no mesmo turno — teto atingido, liberando." >&2
     echo "build-gate: nada foi commitado; a tarefa continua como esta na fila." >&2
-    rm -f "$flag" "$turn_task_file" "$reentry_file"
+    limpa_marcadores
     exit 0
   fi
   echo "build-gate: segunda parada do turno — reverificando o portao (${reentradas})." >&2
   echo "build-gate: marcadores na reverificacao — .build-pending: $(marcador_estado "$flag"), .turn-task: $(marcador_estado "$turn_task_file")." >&2
+else
+  # Primeira parada do turno: o orcamento de reverificacao comeca do zero.
+  #
+  # O contador so era removido em algumas saidas, e nenhuma delas era o inicio de um turno.
+  # Fora dessas, ele sobrevivia ao turno que o gastou e ao processo que o escreveu: o turno
+  # seguinte — e a sessao seguinte — herdava a conta pela metade e era liberado cedo, com o
+  # mesmo sintoma se comportando diferente em cada conversa. O contador e do turno, e o unico
+  # lugar que sabe que um turno comecou e este.
+  rm -f "$reentry_file"
 fi
 
 # Nenhum dos dois marcadores → o turno nao tocou codigo nem fila. Custo zero. O registro da
@@ -135,7 +212,7 @@ else
 fi
 # Marcador presente mas nenhuma solution ainda → o harness vive antes do scaffold.
 if [ -z "$solution" ]; then
-  rm -f "$flag" "$reentry_file"
+  limpa_codigo
   exit 0
 fi
 
@@ -159,7 +236,7 @@ if [ -n "$queue" ]; then
     echo "build-gate: fila com mais de uma tarefa em-andamento — corrija antes de encerrar." >&2
     exit 2
   }
-  [ -f "$turn_task_file" ] && turn_task="$(cat "$turn_task_file")"
+  turn_task="$(turno_tarefa "$turn_task_file")"
 fi
 
 # A camada de fila so age sobre tarefa de laco. Tarefa manual ou ausencia de tarefa deixam
@@ -208,7 +285,7 @@ reter_ou_bloquear() {
   registrar_tentativa "$queue" "$alvo" "$resumo"; rc=$?
   if [ "$rc" -eq 10 ]; then
     echo "build-gate: ${alvo} atingiu ${PERFIL_TENTATIVAS_TETO:-3} tentativas — marcada como bloqueada; liberando o turno." >&2
-    rm -f "$flag" "$turn_task_file" "$reentry_file"
+    limpa_marcadores
     exit 0
   fi
   echo "build-gate: ${alvo} tentativa $(task_field "$queue" "$alvo" Tentativas)/${PERFIL_TENTATIVAS_TETO:-3}." >&2
@@ -223,7 +300,7 @@ report_failure() {
     echo "build-gate: ${stage} FALHOU — INFRAESTRUTURA (não é código): restore/DNS/Docker/timeout." >&2
     echo "build-gate: liberando o turno (exit 1) e largando o marcador; não é culpa do agente." >&2
     printf '%s\n' "$out" >&2
-    rm -f "$flag" "$reentry_file"
+    limpa_codigo
     exit 1
   fi
   echo "build-gate: ${stage} FALHOU — turno retido até ficar verde." >&2
@@ -550,5 +627,5 @@ if [ "$turn_loop" -eq 1 ]; then
 fi
 
 # ---- Portao verde → encerra o turno ----------------------------------------------------
-rm -f "$flag" "$turn_task_file" "$reentry_file"
+limpa_marcadores
 exit 0

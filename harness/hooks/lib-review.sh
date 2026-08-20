@@ -20,6 +20,13 @@
 # registra o motivo, para nao travar o loop por indisponibilidade. So um finding real
 # devolve nao-zero. Simetrico ao exit 1 de infra do build-gate.
 
+# O formato do marcador de turno e lido aqui para achar o bloco da tarefa. A carga e propria
+# porque esta biblioteca tem chamadores que nao sao o gate — a calibracao e a prova do
+# revisor —, e depender de o chamador ter carregado a dependencia antes faria o bloco da
+# tarefa sumir em silencio justamente nesses.
+# shellcheck source=lib-turno.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib-turno.sh"
+
 # review_pending_path <here> — caminho do marcador efemero, irmao de .build-pending.
 review_pending_path() {
   printf '%s/.review-pending\n' "$1"
@@ -138,7 +145,7 @@ review_gate() {
 
   # Bloco da tarefa do turno, para o eixo de escopo. Sem fila, segue com bloco vazio —
   # o reviewer ainda avalia os demais eixos e declara a lacuna.
-  turn_task="$(cat "$here/.turn-task" 2>/dev/null || true)"
+  turn_task="$(turno_tarefa "$here/.turn-task")"
   if [ -n "$turn_task" ]; then
     local queue range start end
     queue="$(tasks_file 2>/dev/null || true)"

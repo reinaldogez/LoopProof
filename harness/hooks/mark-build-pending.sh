@@ -15,6 +15,12 @@
 # tarefa em andamento para observar, e a verificacao de fechamento e o commit por tarefa
 # seriam pulados por inteiro. Rodando a cada edicao — inclusive na edicao que move a tarefa
 # para em-andamento — o id e capturado enquanto ainda esta visivel.
+#
+# Junto do id da tarefa vai o id da sessao que editou. `.turn-task` e arquivo do repositorio,
+# nao da conversa: sem esse vinculo, qualquer sessao aberta no mesmo diretorio herda o
+# marcador como se o turno fosse dela — inclusive a que nao editou nada e nao tem tarefa
+# nenhuma a fechar. O vinculo nasce aqui porque e aqui que o marcador nasce, e a carga de
+# PostToolUse traz o campo pelo mesmo caminho que ja traz o arquivo tocado.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,9 +33,14 @@ turn_task_file="$here/.turn-task"
 carrega_perfil "$here" 2>/dev/null || true
 # shellcheck source=lib-tasks.sh
 . "$here/lib-tasks.sh" 2>/dev/null || true
+# shellcheck source=lib-turno.sh
+. "$here/lib-turno.sh" 2>/dev/null || true
 
 input="$(cat)"
 file_path="$(json_string "$input" '.tool_input.file_path' file_path tool_input 2>/dev/null || true)"
+# Ancorado no topo: `session_id` e campo da carga, nao de `tool_input`. A carga de PostToolUse
+# traz o resultado da ferramenta junto, e um homonimo vindo de la nao e a sessao deste turno.
+session_id="$(json_string "$input" '.session_id' session_id . 2>/dev/null || true)"
 
 case "$file_path" in
   *.cs|*.csproj) printf '%s\n' "$file_path" >> "$here/.build-pending" ;;
@@ -42,7 +53,7 @@ if [ ! -f "$turn_task_file" ]; then
     queue="$(tasks_file)" || queue=""
     if [ -n "$queue" ]; then
       current="$(in_progress_task "$queue" 2>/dev/null)" || current=""
-      [ -n "$current" ] && printf '%s' "$current" > "$turn_task_file"
+      [ -n "$current" ] && turno_grava "$turn_task_file" "$current" "$session_id"
     fi
   } 2>/dev/null || true
 fi
