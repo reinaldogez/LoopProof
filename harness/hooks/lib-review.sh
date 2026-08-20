@@ -171,7 +171,7 @@ review_gate() {
   # um cabecalho que nomeia quem falou: dois relatorios empilhados sem dono viram um texto que
   # o proximo turno nao sabe atribuir, e atribuir errado manda corrigir o eixo errado. O
   # cabecalho e de nivel dois de proposito, para nao colidir com o ancoramento do veredito.
-  local -a revisores=() indisponiveis=()
+  local -a revisores=() indisponiveis=() revisaram=()
   local r relatos="" tem_finding=0
   while IFS= read -r r; do
     [ -n "$r" ] && revisores+=("$r")
@@ -183,14 +183,15 @@ review_gate() {
       indisponiveis+=("$r")
       continue
     fi
+    revisaram+=("$r")
     _review_has_finding "$report" && tem_finding=1
     relatos+="## Revisor: $r"$'\n\n'"$report"$'\n\n'
   done
   rm -f "$diff_file" "$block_file"
 
   # Infra: reviewer indisponivel. Nao e veredito — libera o turno, registra e sai limpo.
-  if [ "${#indisponiveis[@]}" -eq "${#revisores[@]}" ]; then
-    echo "review: indisponivel (rede/rate-limit/binario) — liberando o turno sem veredito." >&2
+  if [ "${#revisaram[@]}" -eq 0 ]; then
+    echo "review: indisponivel (rede/rate-limit/binario) para ${indisponiveis[*]} — liberando o turno sem veredito." >&2
     return 0
   fi
 
@@ -212,12 +213,17 @@ review_gate() {
       echo
       printf '%s\n' "$relatos"
     } > "$pending"
-    echo "review: finding(s) registrados em .review-pending — turno retido." >&2
+    echo "review: finding(s) registrados em .review-pending por ${revisaram[*]} — turno retido." >&2
     return 1
   fi
 
   # Limpo: garante ausencia do marcador e libera.
+  #
+  # O veredito nomeia quem o produziu. Sem isso, um perfil que declara revisores a menos — ou
+  # que erra um nome, que cai em indisponibilidade e libera — sai identico a uma revisao
+  # completa, e a diferenca so aparece garimpando registro de sessao. Quem le a linha limpa
+  # precisa saber sobre quantos eixos ela fala.
   rm -f "$pending"
-  echo "review: sem findings >= 0.8." >&2
+  echo "review: sem findings >= 0.8 (${revisaram[*]})." >&2
   return 0
 }
