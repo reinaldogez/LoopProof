@@ -860,6 +860,107 @@ EOF
   st=$?
   espera_saida 1 "$st" "o laco para diante de tarefa bloqueada"
   espera_texto "$saida" "F03" "o laco nomeia a tarefa bloqueada"
+
+  # ---- 19. falha de API nao e falha de tarefa -----------------------------------------
+  # Duas rodadas reais morreram por indisponibilidade de API e as duas foram anunciadas como
+  # tarefa que nao fechou, o que leva a refazer trabalho que esta integro no disco. A
+  # distincao e estrutural de proposito: nenhum dos ramos le status numerico nem texto de
+  # mensagem, porque a lista de falhas de API cresce do lado de fora e todo tipo novo cairia
+  # no lado errado. O registro guarda o tipo; a decisao nao depende dele.
+  rearma nenhum
+  # O laco cria um diretorio de log por rodada dentro de TMPDIR. Apontado para dentro da
+  # instalacao, ele deixaria tres diretorios de sobra na arvore que a conferencia de
+  # integridade vigia; um diretorio proprio, apagado ao fim, mantem a arvore como estava.
+  tmp_laco="${destino%/}.tmp-laco"
+  rm -rf "$tmp_laco"; mkdir -p "$tmp_laco"
+
+  export PROVA_DUBLE_MODO=laco-api-sem-inicio
+  TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
+    bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
+  st=$?
+  unset PROVA_DUBLE_MODO
+  espera_saida 2 "$st" "sessao que nao comecou sai como ambiente, nao como tarefa"
+  espera_texto "$saida" "não chegou a começar" "a sessao que nao comecou e anunciada como tal"
+  nega_texto "$saida" "não produziu commit" "sessao que nao comecou nao e culpada pela tarefa"
+  espera_texto "$tmp_laco/ralph-sessoes.log" "api-sem-inicio" \
+    "o registro guarda o desfecho da sessao que nao comecou"
+
+  export PROVA_DUBLE_MODO=laco-api-cortada
+  TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
+    bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
+  st=$?
+  unset PROVA_DUBLE_MODO
+  espera_saida 2 "$st" "sessao cortada sai como ambiente, nao como tarefa"
+  espera_texto "$saida" "cortada no meio" "a sessao cortada e anunciada como tal"
+  espera_texto "$saida" "pode estar íntegro na árvore" "o laco avisa que o trabalho pode estar na arvore"
+  espera_texto "$saida" "claude --resume" "o laco oferece retomar a sessao"
+  nega_texto "$saida" "não produziu commit" "sessao cortada nao e culpada pela tarefa"
+  # O tipo do erro fica registrado sem que a decisao dependa dele: e o que permite entender
+  # depois o que aconteceu, quando o .jsonl da iteracao ja tiver sido apagado.
+  espera_texto "$tmp_laco/ralph-sessoes.log" "api-cortada" \
+    "o registro guarda o desfecho da sessao cortada"
+  espera_texto "$tmp_laco/ralph-sessoes.log" "429" "o registro guarda o status da API"
+  espera_texto "$tmp_laco/ralph-sessoes.log" "rate_limit" "o registro guarda o erro da API"
+
+  # Controle: fim limpo sem commit continua sendo problema de tarefa. Sem este ramo, os dois
+  # acima poderiam estar capturando todo fim sem commit e a distincao seria aparente.
+  export PROVA_DUBLE_MODO=laco-fim-limpo
+  TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
+    bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
+  st=$?
+  unset PROVA_DUBLE_MODO
+  espera_saida 1 "$st" "fim limpo sem commit continua sendo falha de tarefa"
+  espera_texto "$saida" "não produziu commit" "fim limpo sem commit mantem a mensagem indistinta"
+  rm -rf "$tmp_laco"
+
+  # ---- 19b. a classificacao degrada sem jq ---------------------------------------------
+  # `jq` e opcional no laco, e esta classificacao decide se a rodada morreu por ambiente ou
+  # por tarefa. Ficar indisponivel em quem nao tem `jq` devolveria o defeito que ela conserta,
+  # entao os dois caminhos precisam concordar. As funcoes sao carregadas do laco instalado e
+  # exercitadas com `jq` fora do caminho de busca.
+  fluxo_sem_inicio="${destino%/}.fluxo-sem-inicio.jsonl"
+  fluxo_cortada="${destino%/}.fluxo-cortada.jsonl"
+  PROVA_DUBLE_MODO=laco-api-sem-inicio "$duble_dir/claude" < /dev/null > "$fluxo_sem_inicio" 2>/dev/null
+  PROVA_DUBLE_MODO=laco-api-cortada    "$duble_dir/claude" < /dev/null > "$fluxo_cortada"    2>/dev/null
+
+  # O filtro de binarios da travessia tira `claude` e `gitleaks`, nao `jq` — sem tirar tambem
+  # o `jq` os dois ambientes abaixo seriam o mesmo caminho, e a assercao passaria sem provar
+  # nada. A verificacao logo apos o laco confirma que ele saiu mesmo do caminho de busca.
+  caminho_sem_jq=""
+  IFS=':' read -r -a partes_do_caminho <<< "$PATH"
+  for p in "${partes_do_caminho[@]}"; do
+    [ -n "$p" ] || continue
+    achou_jq=""
+    for sufixo in "" .exe .cmd .bat; do
+      [ -e "$p/jq$sufixo" ] && achou_jq=1 && break
+    done
+    [ -n "$achou_jq" ] && continue
+    caminho_sem_jq="${caminho_sem_jq:+$caminho_sem_jq:}$p"
+  done
+  if PATH="$caminho_sem_jq" command -v jq >/dev/null 2>&1; then
+    nok "a classificacao do fim concorda sem-jq" "jq continua alcancavel; o ramo nao provaria nada"
+    caminho_sem_jq=""
+  fi
+
+  for ambiente in com-jq sem-jq; do
+    caminho="$PATH"
+    [ "$ambiente" = "sem-jq" ] && caminho="$caminho_sem_jq"
+    resultado="$(
+      PATH="$caminho"
+      # shellcheck disable=SC1090
+      . "$hooks/lib-desfecho.sh"
+      sessao_produziu_trabalho "$fluxo_sem_inicio" && a=sim || a=nao
+      fim_foi_erro "$fluxo_cortada" && b=sim || b=nao
+      printf '%s %s %s' "$a" "$b" "$(detalhe_do_erro "$fluxo_cortada" | tr '\t' ' ')"
+    )"
+    case "$resultado" in
+      "nao sim 429 rate_limit api_error "*)
+        ok "a classificacao do fim concorda $ambiente" ;;
+      *)
+        nok "a classificacao do fim concorda $ambiente" "veio '$resultado'" ;;
+    esac
+  done
+  rm -f "$fluxo_sem_inicio" "$fluxo_cortada"
 done
 
 echo

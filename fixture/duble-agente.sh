@@ -60,6 +60,37 @@ EOF
     exit 1
     ;;
 
+  laco-api-sem-inicio)
+    # O laço invoca o agente com `--output-format stream-json`, então o que ele lê é o fluxo
+    # de eventos, não o relatório de texto dos modos acima. Estes três modos existem para
+    # exercitar a classificação do fim da iteração sem gastar chamada de modelo.
+    #
+    # Sessão que nunca começou: `init` e novas tentativas até o teto, nenhum evento de
+    # assistente e nenhum evento de fim. É o que o laço vê quando a API está fora.
+    echo '{"type":"system","subtype":"init","session_id":"prova-sem-inicio","model":"claude-opus-5"}'
+    echo '{"type":"system","subtype":"api_retry","attempt":1,"max_retries":6}'
+    echo '{"type":"system","subtype":"api_retry","attempt":6,"max_retries":6}'
+    exit 1
+    ;;
+
+  laco-api-cortada)
+    # Sessão cortada no meio, com trabalho já materializado. O `subtype` do evento de fim vale
+    # "success" mesmo aqui — é a armadilha que justifica ler `is_error` e `terminal_reason`.
+    echo '{"type":"system","subtype":"init","session_id":"prova-cortada","model":"claude-opus-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"src/Prova.Nucleo/Calculadora.cs"}}]}}'
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","api_error_status":429,"error":"rate_limit","result":"limite de gasto atingido","num_turns":50,"total_cost_usd":1.36}'
+    exit 1
+    ;;
+
+  laco-fim-limpo)
+    # Fim sem erro e sem commit: não é falha de API, e deve seguir indistinto. É o controle
+    # que impede os dois ramos acima de capturarem o caso que continua sendo da tarefa.
+    echo '{"type":"system","subtype":"init","session_id":"prova-limpo","model":"claude-opus-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"nada a fazer"}]}}'
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"total_cost_usd":0.02}'
+    exit 0
+    ;;
+
   *)
     echo "duble-agente: modo desconhecido: $modo" >&2
     exit 64
