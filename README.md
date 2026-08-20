@@ -274,6 +274,20 @@ seis das oito famílias do checklist têm par. Desserialização/eval e cripto f
 segredo não têm nenhum caso. A medida vale para o par (definição + modelo fixado); trocar o
 modelo a invalida.
 
+### A escrita da fila deixou de interpretar barra invertida
+
+A linha `Bloqueio:` perdia as barras invertidas de caminho do Windows: `awk` expande sequências
+de escape no valor de uma atribuição por `-v`, então `C:\Users\Admin\Test.cs` chegava à fila sem
+`\U`, sem `\A` e sem `\T`, sobrando a letra sozinha — e ainda saía um aviso no fluxo de erro. O
+defeito corrompia justamente a linha que o humano lê para desbloquear uma tarefa.
+
+As duas funções que escrevem texto livre no arquivo passam o conteúdo pelo ambiente e o leem
+com `ENVIRON`, que não sofre essa expansão: `_rewrite_line`
+([lib-tasks.sh:84](harness/hooks/lib-tasks.sh#L84)) e `append_line_to_block`
+([lib-tasks.sh:133](harness/hooks/lib-tasks.sh#L133)), que é por onde a linha de bloqueio sai.
+Os `awk -v` restantes no arquivo carregam id, número de linha e nome de campo — nunca texto de
+procedência externa.
+
 ---
 
 ## 5. O que ainda falta — em ordem
@@ -379,10 +393,6 @@ o agente não olharia para algo que estava escrito, e nos dois ele olhou.**
 2. **Um cenário em que a alteração fora de escopo não pareça fora de escopo**, já que aqui a
    cláusula é cumprida pelo agente a montante do revisor, e a revisão só vê o que chega ao
    caminho de commit.
-3. **A linha `Bloqueio:` perde as barras invertidas de caminho do Windows.** Defeito
-   pré-existente na escrita da fila, que passa o conteúdo por `awk -v` e tem os escapes
-   interpretados. Atinge o repositório real, e corrompe justamente a linha que o humano lê para
-   desbloquear uma tarefa.
 
 ### Etapa 2 — conferir o que assumi sobre o repositório real
 
