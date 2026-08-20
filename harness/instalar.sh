@@ -103,12 +103,21 @@ else
 fi
 
 # Skills de referencia daquele repositorio, quando existirem.
+#
+# O destino e removido antes de copiar. Copiar um diretorio por cima de um diretorio de mesmo
+# nome que ja existe aninha a origem dentro dele em vez de substitui-la, e o aninhado nunca
+# mais e alcancado por uma reinstalacao: a copia de fora envelhece enquanto a de dentro recebe
+# o texto novo, e quem le a skill le sempre a velha. Reinstalar e rotina, e uma referencia que
+# nao acompanha o harness e pior do que nenhuma.
 if [ -d "$here/skills" ]; then
   for d in "$here/skills"/*/; do
     [ -d "$d" ] || continue
     nome="$(basename "$d")"
     case "$nome" in
-      "$perfil"-*) cp -r "$d" "$alvo/skills/$nome" ;;
+      "$perfil"-*)
+        rm -rf "$alvo/skills/$nome"
+        cp -r "$d" "$alvo/skills/$nome"
+        ;;
     esac
   done
 fi
