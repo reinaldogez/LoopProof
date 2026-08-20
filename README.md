@@ -76,6 +76,14 @@ Solte de um Git Bash, não de dentro de uma sessão do agente — cada iteraçã
 O laço recusa começar com a árvore de trabalho suja (`RALPH_PERMITIR_SUJO=1` ignora), e para
 nomeando a tarefa se encontrar alguma bloqueada.
 
+### Abrir uma conversa num repositório instalado
+
+Sessão que só pergunta, lê ou revisa não cumpre tarefa de fila, e o portão não tem turno a
+verificar. O vínculo por sessão já cobre isso sozinho — o marcador de turno é de quem o
+gravou, e o portão libera a conversa alheia com um aviso. Para a sessão que editou código e
+ainda assim não quer o portão, `RALPH_SEM_PORTAO=1` libera o turno sem rodar etapa nenhuma e
+sem tocar em marcador.
+
 ### Desbloquear uma tarefa
 
 Ato humano, e é só isto: ler a linha `Bloqueio:`, resolver a causa fora do laço, repor
@@ -287,6 +295,38 @@ com `ENVIRON`, que não sofre essa expansão: `_rewrite_line`
 ([lib-tasks.sh:133](harness/hooks/lib-tasks.sh#L133)), que é por onde a linha de bloqueio sai.
 Os `awk -v` restantes no arquivo carregam id, número de linha e nome de campo — nunca texto de
 procedência externa.
+
+### O marcador de turno passou a ser de uma sessão
+
+`.turn-task` é arquivo do repositório e guardava só o id da tarefa, sem nada que dissesse de
+qual conversa ele veio. Qualquer sessão aberta no mesmo diretório herdava a tarefa como se o
+turno fosse dela: o portão ficava verde, via `Estado: em-andamento` e recusava o encerramento —
+rodando build e as três suítes a cada recusa, e instruindo o agente contra a instrução explícita
+de quem estava na conversa. Ao estourar o teto de reentradas, a conversa presa se libertava
+apagando os marcadores **de outra sessão**, destruindo com eles a seleção de escopo e somando
+tentativa a uma tarefa em que ninguém trabalhou.
+
+O marcador agora registra a sessão que o gravou, e o formato mora num lugar só,
+[lib-turno.sh](harness/hooks/lib-turno.sh) — antes ele era lido cru em três pontos, e o terceiro
+([lib-review.sh:148](harness/hooks/lib-review.sh#L148)) teria montado um id inválido em silêncio,
+tirando o bloco da tarefa do revisor. Três regras saíram disso:
+
+- **Marcador alheio libera e avisa**, nomeando a sessão de origem e ensinando a adotar o turno.
+  A polaridade é o ponto: prender uma conversa que não pediu nada é pior que soltar um turno sem
+  commit, porque o turno sem commit deixa o trabalho íntegro na árvore e diz por quê.
+- **Nenhuma saída apaga marcador que não é do próprio turno** — as seis, o `trap` inclusive.
+- **Marcador sem dono é reivindicado**, não recusado: o do formato antigo sobrevive a uma
+  instalação nova, e o gancho dirigido sem carga continua exercendo a autoridade que tem.
+
+`.stop-reentradas` também vazava entre turnos e entre sessões — só era removido em algumas
+saídas, e nenhuma era o início de um turno. Zerado na primeira parada, que é o único ponto que
+sabe que um turno começou.
+
+Efeito colateral do vínculo, medido e consertado junto: o extrator sem `jq` lia a primeira
+ocorrência do campo no documento inteiro, então um `session_id` aninhado que viesse antes do de
+topo seria lido no lugar. Id de sessão trocado é pior que ausente — faz o marcador da própria
+sessão parecer alheio, que é o único jeito de o conserto reintroduzir o defeito que ele corrige.
+`json_string` ganhou âncora de topo.
 
 ---
 
@@ -522,100 +562,14 @@ só limpa quando o próprio portão é morto por sinal, e o portão não chegou 
 seguinte, então, esbarra na pré-condição de árvore limpa sem explicar por quê, o que é o
 terceiro sintoma da mesma lacuna.
 
+O vínculo por sessão mudou o que esse marcador órfão custa, mas não o resolveu: quem o encontra
+agora é liberado com aviso em vez de preso, e o marcador não é destruído por quem não é dono
+dele. O trabalho continua íntegro na árvore e continua sem ninguém dizer que está.
+
 Vale notar que `jq` é opcional no laço: a discriminação precisa degradar como o resto já
 degrada, ou fica indisponível justamente em quem não tem a renderização legível.
 
-### Etapa 6 — o marcador de turno é do repositório, não da sessão
-
-O portão prendeu conversas que não tinham nada a ver com a fila. Sessões abertas na extensão do
-editor, sobre atualizar o CLI e trocar de modelo, sem editar arquivo nenhum, foram impedidas de
-encerrar seis vezes seguidas — cada recusa rodando o portão inteiro, build e as três suítes, duas
-delas subindo contêiner.
-
-A cadeia é curta e cada elo já está no repositório:
-
-1. `.claude/hooks/.turn-task` é arquivo do repositório. Guarda só o id da tarefa
-   ([`mark-build-pending.sh:45`](harness/hooks/mark-build-pending.sh#L45)), sem nada que diga de
-   qual sessão ele veio.
-2. A rodada que morreu no teto de gasto deixou o arquivo para trás — o `trap` de
-   [`build-gate.sh:39`](harness/hooks/build-gate.sh#L39) só limpa quando o próprio portão é morto
-   por sinal, e ali o portão nunca chegou a rodar. É o terceiro sintoma descrito na etapa 5,
-   visto do outro lado.
-3. O portão só descarta um turno quando **os dois** marcadores estão ausentes
-   ([`build-gate.sh:101`](harness/hooks/build-gate.sh#L101)). `.turn-task` sozinho já liga a
-   camada de fila inteira, e isso é deliberado: um turno que só escreveu infraestrutura declarada
-   ainda tem tarefa a fechar.
-4. E o portão **nunca lê `session_id`**. O único campo que ele extrai do payload do gancho é
-   `stop_hook_active`, em [`build-gate.sh:52`](harness/hooks/build-gate.sh#L52).
-
-O efeito somado: qualquer sessão aberta naquele diretório herda a tarefa do marcador órfão como
-se fosse o turno dela. O portão fica verde, vê `Estado: em-andamento`, e recusa o encerramento em
-[`build-gate.sh:478`](harness/hooks/build-gate.sh#L478).
-
-O que isso expõe é maior que o desperdício. **O gancho passa a instruir o agente contra a
-instrução explícita de quem está na conversa.** O usuário diz para parar; o portão diz para não
-encerrar sem mover a tarefa. A sessão observada resolveu isso bem — recusou editar a fila e
-devolveu a decisão —, mas o desenho não deveria colocá-la nessa posição. O portão tem autoridade
-sobre *o turno de uma tarefa do laço*, e está exercendo autoridade sobre *qualquer turno naquele
-diretório*.
-
-**A sessão presa canibaliza o turno legítimo.** Este é o sintoma mais caro, e só apareceu depois,
-quando a tarefa presa foi concluída à mão. Ao estourar o teto de reentradas, a saída de
-[`build-gate.sh:91`](harness/hooks/build-gate.sh#L91) apaga `.build-pending` e `.turn-task` — que
-não são da conversa presa, são **do turno vivo de outra sessão**. A conversa presa se liberta
-destruindo o estado de quem estava trabalhando.
-
-A cadeia está registrada em transcript. A sessão conversacional `4c690bbf` chegou a sete
-reverificações, estourou o teto e executou a limpeza; a sessão seguinte, `a5ba8ade`, já abre com
-`.build-pending: ausente, .turn-task: ausente`. Na retomada, `.turn-task` voltou a existir porque
-a edição da fila passa pelo gancho de PostToolUse enquanto a tarefa ainda está em-andamento, mas
-`.build-pending` só é realimentado por edição de `.cs` ou `.csproj`, e o código já estava escrito
-havia horas. O portão então fechou a tarefa anunciando `escopo afetado DESCONHECIDO — as suites
-declaradas rodam todas`, em vez da seleção por fecho de referência que as próprias sessões presas
-mostram funcionando.
-
-A degradação é conservadora e o resultado continuou correto — sem escopo conhecido, roda tudo.
-Mas o preço foi as três suítes, duas conteinerizadas, no lugar das selecionadas, e a perda foi
-silenciosa: nada no fluxo diz que o escopo era conhecível e foi destruído por outra sessão.
-
-Efeito colateral também medido: a tarefa saiu de `Tentativas: 0` para `Tentativas: 1` sem que
-ninguém trabalhasse nela, e fechou com esse valor tendo passado o portão de primeira. Com
-`PERFIL_TENTATIVAS_TETO` em 3, conversas paralelas conseguem bloquear uma tarefa sozinhas.
-
-**Defeito secundário, no mesmo arquivo.** `.stop-reentradas` nunca é zerado no início de um turno
-novo. O bloco que mexe nele só roda com `stop_hook_active` verdadeiro
-([`build-gate.sh:83`](harness/hooks/build-gate.sh#L83)), e a remoção acontece em três saídas:
-marcadores ausentes, sem solução, e teto atingido. Fora dessas, o orçamento de reverificação vaza
-entre turnos e entre sessões — uma sessão pode ser liberada cedo porque outra já gastou a conta.
-É o que faz o mesmo sintoma se comportar diferente em conversas diferentes.
-
-Direção de conserto, com o dado que já chega ao gancho:
-
-- Gravar o `session_id` junto do id da tarefa quando `.turn-task` é criado. `lib-json.sh` já expõe
-  `json_string`, e o payload do Stop carrega o campo — sem dependência nova e sem chamada extra.
-- Diante de um `session_id` que não bate, **liberar e avisar**, nunca bloquear: uma linha dizendo
-  de qual sessão o marcador veio e como adotá-lo. A polaridade é o ponto — prender uma conversa
-  alheia é pior que soltar um turno sem commit, porque o turno sem commit deixa o trabalho
-  íntegro na árvore e diz por quê.
-- Nenhuma saída deve apagar marcador que não é do próprio turno. A limpeza por teto de reentradas
-  hoje apaga os dois marcadores sem verificar de quem são; com o `session_id` gravado, ela passa a
-  ter como saber, e só limpa o que lhe pertence.
-- Zerar `.stop-reentradas` quando `stop_hook_active` for falso.
-- Uma válvula de escape declarada, na família de `RALPH_PERMITIR_SUJO` e `RALPH_IN_REVIEW`, para o
-  caso de a sessão ser reconhecidamente conversacional.
-
-**Sobre a retomada manual, medido e não suposto:** `claude --resume <id>` no CLI **preserva** o
-`session_id`. A retomada da sessão `c7e7b3e8-709b-4d87-aed8-c0cc1af51f8a` em 2026-07-30 continuou
-a escrever no mesmo `.jsonl`, que cresceu de 378 KB para 468 KB e contém um único `sessionId`
-distinto. Então o vínculo por sessão não quebra o caminho de recuperação de uma iteração
-interrompida.
-
-Isso vale para uma versão do cliente e um modo de retomada; o seletor da extensão, ou retomar de
-um ponto do meio da conversa, podem forkar. É justamente por isso que o veredito de id divergente
-tem de ser liberar-e-avisar: assim o conserto continua correto sob as duas respostas, e não fica
-a uma mudança de comportamento do cliente de inutilizar a recuperação.
-
-### Etapa 7 — corpus de aferição para o revisor de tarefa
+### Etapa 6 — corpus de aferição para o revisor de tarefa
 
 O `security-reviewer` tem a fronteira medida: `harness/corpus/` traz dezesseis casos em oito
 pares, e `harness/aferir-revisor.sh` roda cada um várias vezes e devolve omissão, ruído e
@@ -662,7 +616,7 @@ Isto não substitui `harness/calibrar-revisor.sh`, que continua sendo o passo po
 lá se descobre de que aquele revisor reclama naquele código, e a resposta é uma linha de
 precedente. Aqui se descobre se a definição está no lugar, e a resposta é editar o `.md`.
 
-### Etapa 8 — dois defeitos que a primeira rodada com dois revisores expôs
+### Etapa 7 — dois defeitos que a primeira rodada com dois revisores expôs
 
 Os dois apareceram atualizando o `fcg-catalog` de um revisor para dois, com o repositório já
 a três tarefas de andamento. Nenhum dos dois é visível por leitura do fonte.
