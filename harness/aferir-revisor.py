@@ -205,6 +205,14 @@ def carrega_corpus(diretorio):
             raise ValueError(f"{c.id}: par inexistente `{c.par}`")
         if c.par and casos[c.par].par != c.id:
             raise ValueError(f"{c.id}: par nao reciproco com `{c.par}`")
+        # rotulos iguais nos dois lados desmontam a leitura por dentro, sem erro nenhum: a
+        # montagem da tabela poe o lado `emitir` numa coluna e o outro na de `calar`, entao
+        # com dois `emitir` o mesmo caso ocupa as duas colunas e um revisor que emite em tudo
+        # sai anunciado como calibrado naquele eixo. E o vies que o par existe para tornar
+        # impossivel, aparecendo como o veredito de maior confianca do relatorio.
+        if c.par and casos[c.par].esperado == c.esperado:
+            raise ValueError(f"{c.id}: par `{c.par}` com o mesmo rotulo `{c.esperado}` — "
+                             f"os dois lados precisam cair em lados opostos da fronteira")
     return casos
 
 
