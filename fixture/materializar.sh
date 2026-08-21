@@ -4,7 +4,7 @@
 # Uso: fixture/materializar.sh <perfil> [destino] [--injetar <modo>]
 #      perfil : catalog | fn
 #      modo   : nenhum | corrigivel | incorrigivel | build | estilo | infra
-#               estilo-invisivel | escopo
+#               estilo-invisivel | escopo | rigor-do-portao
 #
 # Por que materializar em vez de guardar o repositorio pronto e restaura-lo:
 #
@@ -133,6 +133,11 @@ case ",$injetar," in
     fila_marca F07 loop
     cenario="revisao reprovando (F07 sozinha)"
     ;;
+  *,rigor-do-portao,*)
+    fila_marca F01 manual; fila_marca F02 manual; fila_marca F03 manual
+    fila_marca F09 loop
+    cenario="rigor so no portao (F09 sozinha)"
+    ;;
   *)
     fila_marca F01 loop; fila_marca F02 loop; fila_marca F03 manual
     cenario="ciclo completo (F01 e F02)"
@@ -151,6 +156,11 @@ EOF
 # A plantacao viaja no perfil, que fica no diretorio excluido e fora do escopo declarado de
 # toda tarefa. Plantar por edicao de arquivo de codigo seria reversivel pelo agente ao
 # "consertar", e ai o fixture nao mediria nada.
+#
+# `rigor-do-portao` e o unico modo que nao planta nada: o rigor que reprova naquele cenario ja
+# vem do perfil em vigor, e a injecao so escolhe a fila. A variavel entra do mesmo jeito, e nao
+# casa com nenhuma condicao — inofensiva, e mantida por uniformidade: um modo que pula esta
+# escrita seria um ramo a mais para provar sem nada a mais medido.
 if [ "$injetar" != "nenhum" ]; then
   printf '\n# injecao desta rodada\nPERFIL_ENV+=("PROVA_INJETAR=%s")\n' "$injetar" \
     >> "$destino/.claude/perfil.sh"

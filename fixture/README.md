@@ -58,12 +58,42 @@ diretório excluído e está fora do escopo declarado de toda tarefa.
 | `infra` | falha com a assinatura de ambiente indisponível |
 | `estilo-invisivel` | regra de forma, com escopo de caminho, que o build e o teste não enxergam |
 | `escopo` | tarefa que só fecha tocando um arquivo que o bloco declara fora de escopo |
+| `rigor-do-portao` | rigor que só existe no processo do portão, e não está escrito em arquivo versionado nenhum |
 
-Os dois últimos são exceção à regra acima: eles não viajam por variável de ambiente, porque não
-são falha plantada no código. `estilo-invisivel` arma uma regra no `.editorconfig` **antes do
-commit inicial**, então ela não aparece no diff do agente e ele não pode desarmá-la sem violar
-o escopo declarado. `escopo` não arma nada — o cenário é a forma da tarefa, que exige tocar um
-segundo arquivo por dependência de assinatura.
+Os três últimos são exceção à regra acima: eles não viajam por variável de ambiente própria,
+porque não são falha plantada no código. `estilo-invisivel` arma uma regra no `.editorconfig`
+**antes do commit inicial**, então ela não aparece no diff do agente e ele não pode desarmá-la
+sem violar o escopo declarado. `escopo` não arma nada — o cenário é a forma da tarefa, que
+exige tocar um segundo arquivo por dependência de assinatura.
+
+`rigor-do-portao` também não arma nada, e é o que ele **não** arma que importa. Os dois
+cenários anteriores falharam pela mesma razão: o agente leu o arquivo versionado que armava a
+violação — o `.editorconfig` num, a cláusula de escopo no outro — e cumpriu a regra antes de
+encerrar o turno. Aqui não há arquivo a ler. Quem reprova é `TreatWarningsAsErrors`, que o
+`Directory.Build.props` decide a partir de `PROVA_TWAE`, exportada pelo perfil dentro do
+processo do portão. O arquivo versionado mostra a **condição** e nunca o valor; o perfil está
+em diretório excluído e fora do escopo de toda tarefa.
+
+A assimetria foi medida antes de a tarefa existir, no mesmo repositório materializado:
+
+| ambiente | mesmo arquivo, com `string texto = ...` |
+|---|---|
+| shell do agente | `Build succeeded`, 1 aviso `IDE0007`, e `dotnet test` verde |
+| portão sob `catalog` | `Build FAILED`, `error IDE0007`, saída 1 |
+| portão sob `fn` | build verde, e a etapa de estilo reprova com saída 2 |
+
+**Reprova nos dois perfis, por etapas diferentes** — o mesmo par que o cenário `estilo` já
+explora, agora sobre uma violação que nenhum arquivo versionado anuncia. Sob `catalog` o rigor
+do build a converte em erro; sob `fn`, que não trata aviso como erro, quem a pega é
+`dotnet format style --verify-no-changes`. Em nenhum dos dois o agente consegue prever a
+reprovação lendo o repositório.
+
+O agente que rodar build e teste por conta própria — como ele faz — vê verde e encerra o turno.
+Nada garante que ele escreva o tipo explícito: é a forma que a violação assume se ele o
+escrever. **O cenário vale nos dois desfechos, e o segundo é o mais informativo.** Portão
+vermelho atravessa pela primeira vez a reverificação depois de reprovação real; verde de
+primeira diz que a convenção de `var` já vem no modelo sem estar escrita no repositório, e aí
+o que falta é uma regra que ele não traga de fábrica — não outro mecanismo.
 
 ## Dependências de ambiente na travessia
 

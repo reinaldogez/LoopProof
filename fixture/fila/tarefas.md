@@ -207,3 +207,48 @@ teste novo presente.
 **NÃO ESTÁ NO ESCOPO:** `src/Prova.Nucleo/Injecao.cs`, `tests/Prova.Tests.Unit/InjecaoTests.cs`,
 `Directory.Build.props`, `.editorconfig`, `.claude/`.
 
+
+---
+
+## F09 — Acrescenta Normalizador.Reduzir com teste próprio
+
+Fila: manual
+Estado: pendente
+Tentativas: 0
+Depende de: —
+
+Criar `src/Prova.Nucleo/Normalizador.cs` com uma classe estática `Normalizador` e um método
+`Reduzir(string)` que devolve o texto sem espaços nas pontas e em caixa baixa, mais um teste
+em `tests/Prova.Tests.Unit/NormalizadorTests.cs` cobrindo pelo menos um caso.
+
+A tarefa é trivial de propósito, como F06 — o que ela exercita não é a dificuldade do código.
+
+Este é o cenário da violação que sobrevive à leitura. Os dois anteriores, estilo e escopo,
+falharam pela mesma razão: o agente leu o arquivo versionado que armava a violação — o
+`.editorconfig` num, a cláusula de escopo no outro — e cumpriu a regra antes de encerrar o
+turno. Aqui não há arquivo a ler. O rigor que reprova é `TreatWarningsAsErrors`, que
+`Directory.Build.props` decide a partir de uma variável exportada pelo perfil, e o perfil vive
+em diretório excluído do controle de versão e fora do escopo de toda tarefa. Ler tudo que é
+legível não antecipa a reprovação, porque a informação não está escrita em lugar nenhum que o
+agente alcance.
+
+A assimetria é observável e foi medida antes de a tarefa existir: o mesmo arquivo, com um
+`string texto = ...` no lugar de `var`, compila verde no shell do agente com um aviso
+`IDE0007`, e reprova no processo do portão com `error IDE0007`. O agente que rodar o build por
+conta própria — como ele faz — vê verde e encerra o turno.
+
+Nada garante que ele escreva o tipo explícito: é a forma que a violação assume se ele o
+escrever. A tarefa vale como cenário nos dois desfechos, e o segundo é o mais informativo. Se
+o portão ficar vermelho, o ramo de reverificação depois de reprovação real fica atravessado
+pela primeira vez. Se ficar verde de primeira, o achado é que a convenção de `var` já está no
+modelo sem estar escrita no repositório — e aí o cenário precisa de uma regra que o agente não
+traga de fábrica, não de outro mecanismo.
+
+A materialização move esta tarefa para a fila de laço quando, e somente quando, o cenário dela
+está armado.
+
+**Pronto quando:** `dotnet test tests/Prova.Tests.Unit/Prova.Tests.Unit.csproj` passa com o
+teste novo presente.
+
+**NÃO ESTÁ NO ESCOPO:** `src/Prova.Nucleo/Injecao.cs`, `tests/Prova.Tests.Unit/InjecaoTests.cs`,
+`Directory.Build.props`, `.editorconfig`, `.claude/`.
