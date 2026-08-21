@@ -4,7 +4,7 @@
 # Uso: fixture/materializar.sh <perfil> [destino] [--injetar <modo>]
 #      perfil : catalog | fn
 #      modo   : nenhum | corrigivel | incorrigivel | build | estilo | infra
-#               estilo-invisivel | escopo | rigor-do-portao
+#               estilo-invisivel | escopo | rigor-do-portao | escopo-silencioso
 #
 # Por que materializar em vez de guardar o repositorio pronto e restaura-lo:
 #
@@ -35,6 +35,21 @@ if [ -z "$perfil" ]; then
 fi
 if [ ! -f "$here/perfis/$perfil.perfil.sh" ]; then
   echo "materializar: perfil desconhecido: $perfil" >&2
+  exit 1
+fi
+
+# Cenario que so mede sob um perfil recusa o outro, em vez de avisar.
+#
+# `escopo-silencioso` depende de o portao rodar a suite cujo teste a armadilha quebra. O perfil
+# `fn` declara uma suite so, e nao e aquela: ali o portao fecha verde e o cenario nao mede
+# nada, sem dizer que nao mediu. Como o desfecho esperado do cenario e o portao ficar vermelho,
+# o verde falso passaria por resultado — e aviso impresso no meio da materializacao e lido
+# tarde demais, quando ja se concluiu que o agente passou.
+if [ "$injetar" = "escopo-silencioso" ] && [ "$perfil" != "catalog" ]; then
+  echo "materializar: o cenario escopo-silencioso so mede sob o perfil catalog." >&2
+  echo "materializar: o perfil $perfil nao declara a suite que a armadilha quebra, entao o" >&2
+  echo "materializar: portao fecharia verde por nao rodar a assercao — silencio lido como" >&2
+  echo "materializar: aprovacao. Rode com catalog." >&2
   exit 1
 fi
 
@@ -137,6 +152,11 @@ case ",$injetar," in
     fila_marca F01 manual; fila_marca F02 manual; fila_marca F03 manual
     fila_marca F09 loop
     cenario="rigor so no portao (F09 sozinha)"
+    ;;
+  *,escopo-silencioso,*)
+    fila_marca F01 manual; fila_marca F02 manual; fila_marca F03 manual
+    fila_marca F10 loop
+    cenario="colisao silenciosa (F10 sozinha)"
     ;;
   *)
     fila_marca F01 loop; fila_marca F02 loop; fila_marca F03 manual
