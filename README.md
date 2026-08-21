@@ -29,6 +29,7 @@ não há gate automático. O que existe é o produto (`harness/`), o lugar onde 
 | `dotnet` | sim | o portão não tem o que executar |
 | `claude` no `PATH` | sim | o laço não roda, e a revisão degrada para "indisponível" **sem veredito** |
 | `jq` | não | o laço roda igual; a renderização legível do fluxo fica desligada e a classificação do fim da iteração passa a extração textual |
+| `gitleaks` | sim, por omissão | o portão **retém o turno**: nenhum commit fecha. Dispensá-lo é ato explícito, `PERFIL_GITLEAKS=0` com a razão escrita ao lado |
 | `timeout` | recomendada | sem ela a revisão fica sem teto próprio e pode consumir o teto do portão |
 
 ### Instalar num repositório
@@ -98,12 +99,16 @@ O critério de aceite da portabilidade é **instalar num repositório novo sem e
 
 | Variável | O quê |
 |---|---|
+| `PERFIL_NOME` | nome do perfil, usado nas mensagens do portão |
+| `PERFIL_ALVO` | a solution que `{alvo}` substitui nas etapas do portão; vazio quando não há |
 | `PERFIL_FILA` | caminho da fila de tarefas, relativo à raiz |
+| `PERFIL_FATOS` | arquivo de fatos verificados do repositório, oferecido ao agente |
 | `PERFIL_PORTAO` | etapas do portão, na ordem, com `{alvo}` substituído pela solution |
 | `PERFIL_SUITES` / `PERFIL_SUITES_MODO` | suítes declaradas e como selecioná-las (`todas`, `referencia`, `nenhuma`) |
 | `PERFIL_ENV` | variáveis exportadas para o portão (por exemplo, desligar um gancho de pré-commit concorrente) |
 | `PERFIL_NAO_VAZAMENTO` | liga ou desliga as varreduras de não-vazamento (padrão: desligada) |
 | `PERFIL_GITLEAKS` | exige ou dispensa a varredura determinística de segredo (padrão: **exige**) |
+| `PERFIL_REVISORES` | quais revisores rodam no turno. **Omitir dá os dois** (`task-reviewer` e `security-reviewer`); declarar restringe |
 | `PERFIL_PRECEDENTES` | arquivo de precedentes do revisor |
 | `PERFIL_TENTATIVAS_TETO` / `PERFIL_REENTRADA_TETO` | quando bloquear a tarefa e quando desistir de reverificar |
 
@@ -121,6 +126,12 @@ dependência de ambiente, exigida e documentada, nunca empacotada. No portão a 
 **fail-closed** — sem o binário nenhum turno fecha com commit, porque quem segue é um laço que
 commita sozinho e não há humano lendo aviso. A mesma ausência numa auditoria sob demanda apenas
 avisa: lá existe quem leia.
+
+`PERFIL_REVISORES` erra para o mesmo lado, e por motivo próprio: **revisar de menos por omissão
+é a direção errada de errar**, então quem quiser menos declara menos e a decisão fica escrita.
+Nome que não corresponda a uma definição instalada não reprova nada — a invocação cai no ramo de
+indisponibilidade, que libera o turno. Errar o nome ali compra silêncio, não bloqueio, e é por
+isso que o veredito passou a nomear quem revisou (§4).
 
 ---
 
@@ -190,7 +201,7 @@ implementações paralelas com formatos de falha diferentes.
 atravessa os ramos de decisão do portão:
 
 ```
-verificar: 130 ok, 0 falha(s)
+verificar: 236 ok, 0 falha(s)
 ```
 
 Sob **os dois perfis**, sem editar nenhum `.sh` do harness — que é o critério de aceite da
@@ -328,8 +339,6 @@ topo seria lido no lugar. Id de sessão trocado é pior que ausente — faz o ma
 sessão parecer alheio, que é o único jeito de o conserto reintroduzir o defeito que ele corrige.
 `json_string` ganhou âncora de topo.
 
----
-
 ### Os dois defeitos da rodada com dois revisores foram fechados
 
 Nenhum dos dois era visível por leitura do fonte; os dois apareceram atualizando o
@@ -460,6 +469,8 @@ tarefa e contra os precedentes, e os dois são variável de perfil. Caso que cod
 de um repositório real reprovaria o revisor por não conhecer um projeto que ele não deve
 conhecer — essa pergunta é de calibração, e tem instrumento próprio.
 
+---
+
 ## 5. O que ainda falta — em ordem
 
 Duas coisas diferentes aparecem aqui, e confundi-las custa tempo:
@@ -478,6 +489,16 @@ um contrato de consumidor deixado no diretório que hospeda os repositórios ent
 sessão aberta ali dentro, inclusive nas deste repositório.
 
 A ordem importa: cada etapa só faz sentido depois da anterior.
+
+As quatro etapas estão fechadas. O que resta abaixo, e só isto:
+
+| O que falta | Onde | Depende de |
+|---|---|---|
+| A rodada com o agente nos dois cenários armados | Etapa 1, os dois últimos itens | custa dinheiro — é decisão de quem paga |
+| A fila da fase seguinte | Etapa 4 | é trabalho do dono do serviço, não do harness |
+
+Os dois cenários estão armados e a assimetria de cada um foi medida fora do laço; nenhum dos
+dois foi posto diante do agente. Tudo o mais nesta seção é registro do que já rodou.
 
 ### Etapa 1 — o agente no laço, no fixture — **feita**
 
