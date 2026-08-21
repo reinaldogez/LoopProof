@@ -556,10 +556,25 @@ o agente não olharia para algo que estava escrito, e nos dois ele olhou.**
 
 #### O que isso abre, como trabalho de Etapa 1
 
-1. **Um cenário cuja violação sobreviva à leitura.** Invisibilidade ao build e ao teste não
-   basta. A pista é a divergência já registrada — as variáveis que o portão exporta não estão no
-   shell do agente —, porque rigor que só existe no ambiente do portão não pode ser antecipado
-   lendo arquivo versionado: não está escrito em arquivo nenhum.
+1. **Um cenário cuja violação sobreviva à leitura — armado, falta a rodada.**
+   `--injetar rigor-do-portao` põe a tarefa F09 sozinha na fila. Quem reprova é
+   `TreatWarningsAsErrors`, que o `Directory.Build.props` decide a partir de uma variável
+   exportada pelo perfil **dentro do processo do portão** — o arquivo versionado mostra a
+   condição e nunca o valor, e o perfil vive em diretório excluído, fora do escopo de toda
+   tarefa. Não há arquivo a ler, que é o que faltava aos dois cenários anteriores.
+
+   A assimetria foi medida no repositório materializado, antes de a tarefa existir: o mesmo
+   arquivo com `string texto = ...` sai `Build succeeded` com um aviso `IDE0007` no shell do
+   agente — e `dotnet test` verde, então a asserção de `Pronto quando` passa. Sob o portão do
+   perfil `catalog` sai `Build FAILED` com `error IDE0007` e saída 1; sob `fn`, que não trata
+   aviso como erro, o build fica verde e quem reprova é a etapa de estilo, com saída 2.
+   **Reprova nos dois perfis, por etapas diferentes**, e em nenhum dos dois o agente consegue
+   prever a reprovação lendo o repositório.
+
+   **O cenário vale nos dois desfechos.** Portão vermelho atravessa pela primeira vez a
+   reverificação depois de reprovação real. Verde de primeira diz que a convenção de `var` já
+   vem no modelo sem estar escrita no repositório — e aí o que falta é uma regra que ele não
+   traga de fábrica, não outro mecanismo. Falta a rodada com o agente, que é o que custa.
 2. **Um cenário em que a alteração fora de escopo não pareça fora de escopo**, já que aqui a
    cláusula é cumprida pelo agente a montante do revisor, e a revisão só vê o que chega ao
    caminho de commit.
