@@ -1,5 +1,10 @@
 # LoopProof
 
+> **Este README descreve a v1**, a versão em bash que lê a fila própria do harness. Ela está
+> congelada na tag `v1.0.0`, e os perfis, contratos e precedentes citados abaixo existem lá. A
+> v2 lê a fila nativa do GitHub Spec Kit e não é compatível com a v1; enquanto ela não fecha,
+> o repositório de prova em [fixture/](fixture/README.md) é a descrição do que a v2 afirma.
+
 **Um loop de agente de IA que programa sozinho, mas não faz commit de nada sem provar que
 funciona.**
 
