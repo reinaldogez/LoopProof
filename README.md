@@ -1,4 +1,44 @@
-# agentic-toolkit
+# LoopProof
+
+**Um loop de agente de IA que programa sozinho, mas não faz commit de nada sem provar que
+funciona.**
+
+Agentes de código, como o Claude Code, já conseguem executar tarefas sem ninguém olhando. O
+problema é o que eles entregam quando ninguém confere: tarefa dada como pronta com teste
+quebrado, mudança fora do que foi pedido, credencial esquecida no código. O LoopProof é a
+camada que confere, a cada tarefa, antes de qualquer coisa entrar no histórico do projeto.
+
+### Como funciona
+
+1. **Uma fila de tarefas** é escrita em Markdown, com dependências entre elas.
+2. **O loop abre uma sessão nova do agente para cada tarefa**, uma por vez, sem humano
+   acompanhando.
+3. **Quando o agente termina, um portão automático verifica o trabalho:** compila, confere o
+   estilo, roda os testes, procura segredos vazados e pede uma segunda revisão, feita por outro
+   agente, que compara o código com o que a tarefa pedia.
+4. **Só se tudo passar o portão faz o commit.** Se algo falhar, o erro volta para o agente
+   corrigir no mesmo turno. Depois de três tentativas sem sucesso, a tarefa é bloqueada e
+   espera uma pessoa.
+
+**O que o diferencia:** o agente não tem permissão para fazer commit. Quem faz é o portão.
+Por isso, todo commit no histórico passou por todas as verificações, e dá para confiar no
+histórico sem reler cada mudança.
+
+### Como ele é provado
+
+- Um **repositório de prova** atravessa cada decisão do portão (aprovar, reter, contar
+  tentativa, bloquear, recusar commit) em minutos, sob duas configurações diferentes.
+- O **revisor por IA é aferido** contra um conjunto de casos rotulados, para medir se ele
+  reprova o que deve e aprova o que deve.
+- O loop já **rodou em repositório real**, com custo e tempo medidos por tarefa.
+
+**Tecnologias:** Bash (Linux, macOS e Git Bash no Windows), ganchos do Claude Code, Git e
+gitleaks. Os projetos atendidos hoje são .NET. O que muda de um projeto para outro fica num
+único arquivo de configuração por repositório.
+
+---
+
+## Em detalhe
 
 Harness para rodar uma fila de tarefas através de um agente, sem humano no turno. Cada
 iteração é um processo novo que lê a fila do disco, executa **uma** tarefa e encerra; um

@@ -1,4 +1,4 @@
-# agentic-toolkit — contrato do repositório
+# LoopProof — contrato do repositório
 
 Este repositório **é o método**, não um serviço. Aqui não há fila de trabalho, não há tarefa a
 selecionar, não há `.specify/` e não há gate automático. Uma sessão aberta na raiz não deve

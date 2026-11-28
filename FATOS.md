@@ -1,4 +1,4 @@
-# Fatos verificados — agentic-toolkit
+# Fatos verificados — LoopProof
 
 O que a próxima sessão erraria sem saber. Fato técnico, custoso de redescobrir. Não é
 changelog e não repete o que os arquivos já dizem.
