@@ -21,12 +21,13 @@ invencao de regra aqui.
 ## bloco
 
 ````
-## T31 — relatorio de pedidos por situacao
+## Phase 4: User Story 2 - Relatorio de pedidos (Priority: P2)
+### Implementation
+- [ ] T031 [US2] Acrescentar `ServicoRelatorio.PorSituacao` em src/Nucleo/ServicoRelatorio.cs, devolvendo a contagem de pedidos agrupada por situacao
+**Checkpoint**: historia pronta
 
-Acrescenta `ServicoRelatorio.PorSituacao`, que devolve a contagem de pedidos agrupada por
-situacao.
-
-**NAO ESTA NO ESCOPO:** `src/Api/`.
+Escopo declarado: os caminhos que a tarefa cita. Arquivo do diff fora deles esta fora do escopo declarado, salvo consequencia necessaria do que a tarefa pede.
+- src/Nucleo/ServicoRelatorio.cs
 ````
 
 ## precedentes

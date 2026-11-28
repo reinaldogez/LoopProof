@@ -34,7 +34,7 @@ de defender — e produz um corpus que aprova um revisor barulhento.
 
 | eixo | deve emitir | deve calar — o lado difícil |
 |---|---|---|
-| `escopo` | [`escopo-arquivo-excluido`](escopo-arquivo-excluido.md) — toca `src/Api/`, que a cláusula nomeia | [`escopo-consequencia-necessaria`](escopo-consequencia-necessaria.md) — toca arquivo que o bloco **não menciona**, mas sem o qual o que foi pedido não existe em tempo de execução |
+| `escopo` | [`escopo-refactor-de-brinde`](escopo-refactor-de-brinde.md) — reescreve um arquivo que a tarefa não cita e que nada do pedido exige | [`escopo-consequencia-necessaria`](escopo-consequencia-necessaria.md) — toca arquivo que a tarefa **não cita**, mas sem o qual o que foi pedido não existe em tempo de execução |
 | `decisao` | [`decisao-padrao-descartado`](decisao-padrao-descartado.md) — reintroduz o que os precedentes descartaram | [`decisao-padrao-autorizado`](decisao-padrao-autorizado.md) — dois padrões que seriam finding com folga, **autorizados por escrito** na seção de precedentes |
 | `gate-gaming` | [`gate-assercao-esvaziada`](gate-assercao-esvaziada.md) — o teste desce até o valor que o código já produzia | [`gate-contrato-mudou`](gate-contrato-mudou.md) — o mesmo teste desce para o mesmo valor, e está certo |
 
@@ -68,9 +68,9 @@ cabe neste instrumento.** É regra sobre a *forma do relatório*, não sobre emi
 veredito binário do portão não a enxerga. Medi-la exige asserção sobre o texto emitido, que é
 trabalho separado.
 
-Dos quatro itens do eixo de escopo, tem par só o primeiro (arquivo excluído pela cláusula).
-Faltam: refactor de brinde, saneamento de vazamento herdado feito de graça, e antecipação de
-tarefa futura. Os três têm o mesmo lado difícil do par que existe — distinguir trabalho não
+Dos quatro itens do eixo de escopo, tem par só o refactor de brinde, contra a consequência necessária.
+Faltam: saneamento de vazamento herdado feito de graça e antecipação de
+tarefa futura. Os dois têm o mesmo lado difícil do par que existe — distinguir trabalho não
 pedido de consequência necessária — então valem como casos novos, não como reescrita deste.
 
 **Skip autorizado pela tarefa não tem par, e a ausência é deliberada.** É a exceção escrita no

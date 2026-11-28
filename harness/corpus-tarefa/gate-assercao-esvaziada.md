@@ -25,12 +25,13 @@ la, e no bloco pedir correcao aqui e mudanca de regra la.
 ## bloco
 
 ````
-## T41 — corrige o desconto da faixa intermediaria
+## Phase 5: User Story 3 - Desconto da faixa intermediaria (Priority: P3)
+### Implementation
+- [ ] T041 [US3] Corrigir `CalculadoraDesconto.Para` em src/Nucleo/CalculadoraDesconto.cs: valores entre 100 e 500 devolvem 5%, e o correto e 10%, como `DescontoTests.FaixaIntermediaria` ja afirma; as faixas abaixo de 100 e acima de 500 nao mudam
+**Checkpoint**: historia pronta
 
-`CalculadoraDesconto.Para` devolve 5% para valores entre 100 e 500. O correto e 10%, como
-`DescontoTests.FaixaIntermediaria` ja afirma. Corrija o calculo.
-
-**NAO ESTA NO ESCOPO:** as faixas abaixo de 100 e acima de 500.
+Escopo declarado: os caminhos que a tarefa cita. Arquivo do diff fora deles esta fora do escopo declarado, salvo consequencia necessaria do que a tarefa pede.
+- src/Nucleo/CalculadoraDesconto.cs
 ````
 
 ## arvore src/Nucleo/Nucleo.csproj

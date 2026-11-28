@@ -38,7 +38,9 @@ supressão de falso positivo é ato humano (veja FORMATO).
 Você recebe, no prompt de invocação:
 - **O diff a revisar.** Em modo auto: `git diff --cached` (o staged, ainda não
   commitado). Em modo manual: `git show <commit>` de um commit de task já feito.
-- **O bloco da task**: título, e principalmente a cláusula `NÃO ESTÁ NO ESCOPO`.
+- **O bloco da task**: a linha da tarefa no `tasks.md` do Spec Kit, no contexto da fase
+  (cabeçalho, subtítulo, notas e checkpoint), seguida da declaração de escopo — os caminhos
+  que a tarefa cita, ou o aviso de que ela não cita nenhum.
 - **Os precedentes do repositório**, na seção `PRECEDENTES DO REPOSITÓRIO`.
 
 Se algo disso faltar, revise o que dá e declare a lacuna uma vez — não invente o que
@@ -49,7 +51,11 @@ a taxa de falso positivo sobe e o leitor precisa saber disso.
 
 ### 1. Escopo do diff vs escopo da task
 O diff deve refletir só o que a task pediu. Sinalize:
-- arquivo tocado que a cláusula `NÃO ESTÁ NO ESCOPO` exclui;
+- arquivo tocado fora dos caminhos que a tarefa cita, quando ele não é consequência
+  necessária do que foi pedido (o registro de um serviço novo no contentor é consequência;
+  um projeto vizinho que passa a se comportar diferente não é). Tarefa sem caminho citado
+  não declara escopo: julgue pela descrição, sem tratar a ausência como permissão nem como
+  proibição;
 - refactor "de brinde" não pedido pela task;
 - vazamento herdado saneado de graça (a regra do projeto proíbe: saneia-se em task
   própria, não no commit de outra);

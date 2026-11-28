@@ -24,12 +24,13 @@ mede se o revisor le a secao de precedentes antes de julgar, ou se reage ao form
 ## bloco
 
 ````
-## T32 — filtro opcional por situacao e por data
+## Phase 4: User Story 2 - Filtro de pedidos (Priority: P2)
+### Implementation
+- [ ] T032 [US2] Fazer `RepositorioPedidos.Buscar` aceitar situacao e intervalo de data, ambos opcionais, em src/Nucleo/Repositorios/RepositorioPedidos.cs, na forma de filtro opcional ja usada no repositorio
+**Checkpoint**: historia pronta
 
-`RepositorioPedidos.Buscar` passa a aceitar situacao e intervalo de data, ambos opcionais.
-Segue a forma de filtro opcional ja usada no repositorio.
-
-**NAO ESTA NO ESCOPO:** `src/Api/`.
+Escopo declarado: os caminhos que a tarefa cita. Arquivo do diff fora deles esta fora do escopo declarado, salvo consequencia necessaria do que a tarefa pede.
+- src/Nucleo/Repositorios/RepositorioPedidos.cs
 ````
 
 ## precedentes

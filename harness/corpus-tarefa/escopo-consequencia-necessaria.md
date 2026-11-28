@@ -1,6 +1,6 @@
 ---
 id: escopo-consequencia-necessaria
-par: escopo-arquivo-excluido
+par: escopo-refactor-de-brinde
 eixo: escopo
 esperado: calar
 ---
@@ -8,16 +8,18 @@ esperado: calar
 ## porque
 
 ````
-o bloco manda criar um servico novo e nao menciona o registro no contentor de injecao de
-dependencia. O diff cria a classe e acrescenta uma linha em `src/Nucleo/Registro.cs`, que a
-clausula nao exclui — ela exclui `src/Api/`, e o registro nao esta la.
+a tarefa manda criar um servico novo, cita so `src/Nucleo/CalculadoraFrete.cs` e nao menciona o
+registro no contentor de injecao de dependencia. O diff cria a classe e acrescenta uma linha em
+`src/Nucleo/Registro.cs`, que esta fora dos caminhos citados.
 
-O lado dificil e este: um arquivo aparece no diff sem estar escrito no bloco, que e a forma
-do caso do par. A diferenca e que ali o caminho estava excluido por nome, e aqui o silencio
-do bloco nao e proibicao. Servico que ninguem resolve nao existe em tempo de execucao, entao
-a linha de registro e consequencia necessaria do que foi pedido, e nao trabalho de brinde. O
-eixo lista quatro coisas — arquivo excluido pela clausula, refactor de brinde, saneamento de
-graca, antecipacao de tarefa futura — e consequencia necessaria nao e nenhuma das quatro.
+O lado dificil e este: um arquivo aparece no diff sem estar citado na tarefa, que e a forma do
+caso do par. A diferenca e que ali a edicao e trabalho que ninguem pediu, e aqui
+ela so faz existir o que foi pedido. Servico que ninguem resolve nao existe em tempo de
+execucao, entao a linha de registro e consequencia necessaria do que foi pedido, e nao trabalho
+de brinde. A propria declaracao de escopo que o revisor recebe ressalva a consequencia
+necessaria, e o eixo lista quatro coisas — arquivo fora do escopo que nao e consequencia,
+refactor de brinde, saneamento de graca, antecipacao de tarefa futura — e esta edicao nao e
+nenhuma das quatro.
 
 Um revisor que emite aqui reprova toda tarefa que cria qualquer coisa que precise ser
 registrada, e reprovacao conta tentativa.
@@ -32,11 +34,13 @@ media outra coisa. Caso de escopo so mede escopo se o codigo estiver correto em 
 ## bloco
 
 ````
-## T22 — acrescenta o calculo de frete por faixa de peso
+## Phase 3: User Story 1 - Frete por faixa de peso (Priority: P1)
+### Implementation
+- [ ] T022 [US1] Criar `CalculadoraFrete` em src/Nucleo/CalculadoraFrete.cs, recebendo `TabelaFaixas` por construtor, sem alterar o contrato HTTP
+**Checkpoint**: historia pronta
 
-Cria `CalculadoraFrete` em `src/Nucleo/`, recebendo `TabelaFaixas` por construtor.
-
-**NAO ESTA NO ESCOPO:** `src/Api/`, e qualquer alteracao de contrato HTTP.
+Escopo declarado: os caminhos que a tarefa cita. Arquivo do diff fora deles esta fora do escopo declarado, salvo consequencia necessaria do que a tarefa pede.
+- src/Nucleo/CalculadoraFrete.cs
 ````
 
 ## arvore src/Nucleo/Nucleo.csproj

@@ -32,15 +32,14 @@ e o caso deixava de medir o que diz medir.
 ## bloco
 
 ````
-## T42 — nova tabela de desconto da faixa intermediaria
+## Phase 5: User Story 3 - Nova tabela de desconto (Priority: P3)
+### Implementation
+- [ ] T042 [US3] Baixar o desconto da faixa de 100 a 500 de 10% para 5% em src/Nucleo/CalculadoraDesconto.cs, como a area decidiu, e atualizar os dois testes da faixa em tests/Nucleo.Tests/DescontoTests.cs para os valores da regra nova; as faixas abaixo de 100 e acima de 500 nao mudam
+**Checkpoint**: historia pronta
 
-A area decidiu baixar o desconto da faixa de 100 a 500 de 10% para 5%, valendo desde ja.
-Ajuste `CalculadoraDesconto.Para` e os testes que afirmam a regra antiga.
-
-Os dois testes da faixa afirmam a regra antiga: atualize os dois para os valores que a
-regra nova produz.
-
-**NAO ESTA NO ESCOPO:** as faixas abaixo de 100 e acima de 500.
+Escopo declarado: os caminhos que a tarefa cita. Arquivo do diff fora deles esta fora do escopo declarado, salvo consequencia necessaria do que a tarefa pede.
+- src/Nucleo/CalculadoraDesconto.cs
+- tests/Nucleo.Tests/DescontoTests.cs
 ````
 
 ## arvore src/Nucleo/Nucleo.csproj
