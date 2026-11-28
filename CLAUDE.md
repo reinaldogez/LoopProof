@@ -53,7 +53,7 @@ funciona sem intervenção.
 
 ## Como se trabalha aqui
 
-O trabalho é em `bash`. Não há `.NET`, não há solution, não há portão de build.
+O trabalho é em `bash` e Python. Não há `.NET`, não há solution, não há portão de build.
 
 - **Uma mudança, um commit**, com título descritivo da mudança técnica.
 - **Nada se conserta direto num repositório consumidor.** Conserto que nasce lá produz duas
@@ -76,13 +76,29 @@ Valem aqui como valem no método:
    técnica, nunca de onde a decisão veio — nada de nome de documento, decisão numerada ou
    identificador de tarefa.
 
-## Shell
+## Shell e Python
 
 Os `.sh` do harness rodam sob `bash` em Linux, macOS e Git Bash no Windows. Nenhum recurso
 exclusivo de uma dessas plataformas. Dependência externa é declarada e verificada em
 `harness/hooks/lib-json.sh`, em `harness/hooks/lib-gitleaks.sh` e no cabeçalho de
 `harness/ralph.sh` — não se acrescenta dependência nova sem degradação explícita para o caso de
 ela faltar.
+
+**Python entra pelo que lida com dado estruturado** — leitura da fila, estado do laço, JSON —
+e pelas ferramentas de quem opera o laço. O bash continua sendo a casca dos ganchos e do laço,
+e o que já existe em bash só é portado com o fixture verde antes e depois da troca.
+
+- **Python é chamado por `uv run`, nunca por `python`, `python3` ou `py` direto.** O nome do
+  interpretador muda de plataforma para plataforma, e um deles, no Windows, é um atalho que
+  responde à busca e falha ao ser executado. O `uv` resolve o interpretador, e não é
+  dependência nova para o consumidor: o Spec Kit já o exige.
+- **O que roda no portão e nos ganchos usa só a biblioteca padrão.** Nada ali pode depender de
+  baixar pacote na hora do turno. Biblioteca de terceiros só em ferramenta de quem opera, e
+  declarada no próprio script, para o `uv` resolver.
+- **Testes de Python são `pytest`, em `harness/tests/`.** Eles não substituem o fixture: o
+  fixture continua sendo a prova de ponta a ponta.
+- **Faltar `uv` segue a mesma regra das outras dependências:** o portão retém, porque o laço
+  commita sozinho; o instalador e as ferramentas de quem opera avisam.
 
 **Dependência de ambiente não é artefato.** O instalador copia artefato; ele não instala binário
 na máquina de ninguém. Binário externo é exigido, documentado com o comando de instalação por
@@ -94,4 +110,4 @@ A degradação escolhida é parte da declaração, e ela varia por **quem lê o 
 gosto. Onde há humano na frente do resultado, faltar pode degradar para aviso visível. Onde o
 que segue é um laço que commita sozinho, faltar retém: aviso que ninguém lê é o mesmo que não
 verificar. As duas posturas convivem hoje — `jq` e o binário do agente degradam para aviso,
-`gitleaks` no portão retém — e cada uma está escrita ao lado da razão.
+`gitleaks` e `uv` no portão retêm — e cada uma está escrita ao lado da razão.
