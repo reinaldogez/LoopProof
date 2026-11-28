@@ -27,8 +27,24 @@ VERSOES_TESTADAS = ("0.9.5", "1.0.4", "1.4.6")
 NUCLEO_DE_VERSAO = re.compile(r"^\d+\.\d+\.\d+")
 
 
+# As duas formas em que o `specify init --integration claude` instala o implement, com o
+# comando que chama cada uma. A skill e a forma atual; o comando e o das versoes anteriores e
+# o de quem desliga as skills na inicializacao.
+FORMAS_DO_IMPLEMENT = (
+    (
+        Path(".claude") / "skills" / "speckit-implement" / "SKILL.md",
+        "/speckit-implement",
+    ),
+    (Path(".claude") / "commands" / "speckit.implement.md", "/speckit.implement"),
+)
+
+
 class FeatureNaoApontada(LookupError):
     """Nem a variavel nem o ponteiro do Spec Kit dizem qual feature executar."""
+
+
+class ImplementAusente(LookupError):
+    """O repositorio nao tem o implement do Spec Kit instalado para o Claude Code."""
 
 
 @dataclass(frozen=True)
@@ -78,6 +94,22 @@ def _le_ponteiro(raiz: Path) -> str:
         return ""
     valor = dados.get("feature_directory", "") if isinstance(dados, dict) else ""
     return valor.strip() if isinstance(valor, str) else ""
+
+
+def forma_do_implement(raiz: Path) -> str:
+    """O comando que chama o implement na forma que o repositorio instalou.
+
+    Descoberto, e nao suposto: a forma depende da versao do Spec Kit e das opcoes da
+    inicializacao. Com as duas presentes vale a skill, que e a que o Spec Kit atual escreve.
+    """
+    for arquivo, comando in FORMAS_DO_IMPLEMENT:
+        if (raiz / arquivo).is_file():
+            return comando
+    procurados = " nem ".join(arquivo.as_posix() for arquivo, _ in FORMAS_DO_IMPLEMENT)
+    raise ImplementAusente(
+        f"o implement do Spec Kit nao esta instalado para o Claude Code: nao achei {procurados}"
+        " (rode `specify init --here --integration claude`)"
+    )
 
 
 def versao_do_repositorio(raiz: Path) -> str | None:

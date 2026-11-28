@@ -77,16 +77,33 @@ set_field() {
   _fila grava "$2" "$campo=$4"
 }
 
-# in_progress_task <arquivo> — o id da tarefa em andamento. Nenhuma → nada, retorna zero.
-# Duas ou mais → erro no fluxo de erro, retorna 2.
-in_progress_task() { _fila em-andamento; }
-
 # blocked_tasks <arquivo> — um id por linha, de cada tarefa aberta bloqueada.
 blocked_tasks() { _fila bloqueadas; }
 
 # fila_seleciona — o que o laco faz agora. Primeira linha: `executar <id>`, `concluida` ou
 # `parada`; as seguintes explicam.
 fila_seleciona() { _fila seleciona; }
+
+# fila_pendencias — o que faria o implement do Spec Kit parar para perguntar, uma pendencia por
+# linha; nao-zero quando houver alguma. Numa rodada sem humano, qualquer uma impede o comeco.
+fila_pendencias() { _fila pendencias; }
+
+# fila_implement — o comando que chama o implement do Spec Kit na forma que o repositorio
+# instalou; nao-zero, dizendo o que falta, quando nenhuma das formas esta instalada.
+fila_implement() { _fila implement; }
+
+# fila_abre <arquivo> <id> — grava a tarefa como em andamento no estado do laco e imprime o id
+# da sessao que vai executa-la.
+fila_abre() { _fila abre "$2"; }
+
+# confere_marcas <arquivo> <id> — o que o turno mudou no tasks.md fora do `[X]` e das notas da
+# propria tarefa, comparado ao HEAD, uma mudanca por linha. Retorna 0 sem mudanca alheia, 1 com
+# alguma, e 2 quando o tasks.md nao esta no HEAD e nao ha com que comparar.
+confere_marcas() { _fila confere-marcas "$2"; }
+
+# devolve_tarefa <arquivo> <id> — a linha da tarefa volta para `[ ]` e ela fica em andamento no
+# estado do laco. E o que o portao faz quando recusa o commit: o `[X]` so vale junto do commit.
+devolve_tarefa() { _fila devolve "$2"; }
 
 # registrar_tentativa <arquivo> <id> <resumo> — conta uma tentativa e decide se a tarefa
 # ainda tem folga ou se bateu o teto.

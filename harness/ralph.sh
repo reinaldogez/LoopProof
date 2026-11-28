@@ -19,6 +19,8 @@ perfil_exige "$here"
 . "$here/hooks/lib-tasks.sh"
 # shellcheck source=hooks/lib-desfecho.sh
 . "$here/hooks/lib-desfecho.sh"
+# shellcheck source=hooks/lib-turno.sh
+. "$here/hooks/lib-turno.sh"
 
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 max="${1:-8}"
@@ -47,8 +49,26 @@ fi
 aviso_versao="$(fila_aviso_de_versao 2>/dev/null || true)"
 [ -n "$aviso_versao" ] && echo "ralph: aviso — $aviso_versao" >&2
 
-prompt='Siga o contrato de leitura e a regra de seleção do contrato do repositório.
-Execute exatamente uma tarefa: a próxima elegível. Não execute uma segunda.'
+# O laço escolhe a tarefa e o implement do Spec Kit a executa, na forma que o repositório
+# instalou. Sem nenhuma das formas não há o que chamar.
+if ! implement="$(fila_implement 2>"$logdir/fila.err")"; then
+  echo "ralph: $(cat "$logdir/fila.err")" >&2
+  exit 1
+fi
+
+# Pré-condição de rodada sem humano. O implement para e pergunta quando uma checklist da
+# feature tem item aberto, e uma dúvida marcada no planejamento é uma pergunta que ninguém
+# respondeu. Numa sessão sem terminal não há quem responda; a rodada não começa.
+if ! pendencias="$(fila_pendencias 2>"$logdir/fila.err")"; then
+  if [ -z "$pendencias" ]; then
+    echo "ralph: $(cat "$logdir/fila.err")" >&2
+    exit 1
+  fi
+  echo "ralph: a rodada não começa — o implement do Spec Kit pararia para perguntar, e não há quem responda:" >&2
+  printf '%s\n' "$pendencias" | sed 's/^/  /' >&2
+  echo "ralph: feche os itens de checklist e responda as dúvidas do planejamento, e rode de novo." >&2
+  exit 1
+fi
 
 # Pré-condição de rodada: árvore de trabalho limpa.
 #
@@ -116,18 +136,6 @@ render() {
       else empty end'
 }
 
-# sessao_de <jsonl> — id da sessão da iteração, com ou sem jq.
-sessao_de() {
-  if tem_jq; then
-    jq -Rrs --unbuffered '
-        split("\n")[] | fromjson? // empty
-        | select(.type=="system" and .subtype=="init") | .session_id' \
-      "$1" 2>/dev/null | head -1
-    return 0
-  fi
-  grep -o '"session_id":"[^"]*"' "$1" 2>/dev/null | head -1 | sed 's/.*:"//; s/"$//'
-}
-
 echo "ralph: perfil ${PERFIL_NOME:-<sem nome>} · log em $logdir"
 
 for i in $(seq 1 "$max"); do
@@ -156,12 +164,26 @@ for i in $(seq 1 "$max"); do
       ;;
   esac
   [ -n "$explicacao" ] && printf 'ralph: %s\n' "$explicacao"
+  tarefa="${desfecho#executar }"
   bloqueadas_antes="$(blocked_tasks "$queue" 2>/dev/null || true)"
 
-  head_before="$(git -C "$repo_root" rev-parse HEAD)"
-  echo; echo "═══ iteração $i ═══"
+  # A tarefa é do laço desde antes de a sessão abrir: em andamento no estado, e o marcador de
+  # turno gravado com o id da sessão que o laço gera e passa ao agente. O portão só reconhece o
+  # turno da sessão que o marcador nomeia, então o vínculo nasce aqui, e não da primeira edição.
+  if ! sid="$(fila_abre "$queue" "$tarefa" 2>"$logdir/fila.err")" || [ -z "$sid" ]; then
+    echo "ralph: não consegui gravar $tarefa em andamento no estado do laço — $(cat "$logdir/fila.err")" >&2
+    exit 1
+  fi
+  turno_grava "$here/hooks/.turn-task" "$tarefa" "$sid"
 
+  head_before="$(git -C "$repo_root" rev-parse HEAD)"
+  echo; echo "═══ iteração $i · $tarefa ═══"
+
+  # O implement do Spec Kit faria a fila inteira numa sessão; o pedido o restringe à tarefa que
+  # o laço escolheu, e o portão recusa o turno se ele marcar outra.
+  prompt="$implement Execute somente a tarefa $tarefa. Não execute nenhuma outra tarefa."
   claude -p "$prompt (ralph $stamp · iteração $i)" \
+      --session-id "$sid" \
       --permission-mode bypassPermissions \
       --model claude-opus-5-5 \
       --output-format stream-json --verbose --include-partial-messages \
@@ -169,8 +191,6 @@ for i in $(seq 1 "$max"); do
     | tee "$logdir/iter-$i.jsonl" \
     | render
   st="${PIPESTATUS[0]}"
-
-  sid="$(sessao_de "$logdir/iter-$i.jsonl")"
 
   echo; echo "  ── gate ──"
   grep -h 'build-gate:\|^leak:\|^pre-commit:\|^review:' "$logdir/iter-$i.log" 2>/dev/null | tail -12 || true

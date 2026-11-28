@@ -93,6 +93,47 @@ class Fila:
         return "\n".join(partes)
 
 
+def mudancas_fora_da_tarefa(antes: Fila, depois: Fila, id_tarefa: str) -> list[str]:
+    """O que o turno mudou no `tasks.md` alem do `[X]` e das notas da propria tarefa.
+
+    O implement foi restrito a uma tarefa. Checkbox marcado ou desmarcado em outra, linha de
+    tarefa reescrita, tarefa acrescentada ou removida: nada disso e o turno que o laco pediu, e
+    o commit levaria uma mudanca na fila que ninguem conferiu. Na propria tarefa so a marca e
+    as notas recuadas podem mudar; o texto da linha e do time.
+    """
+    achados: list[str] = []
+    ids = [t.id for t in antes.tarefas]
+    ids += [t.id for t in depois.tarefas if t.id not in ids]
+    for id_atual in ids:
+        de, para = antes.tarefa(id_atual), depois.tarefa(id_atual)
+        if de is None:
+            achados.append(f"{id_atual}: tarefa acrescentada")
+        elif para is None:
+            achados.append(f"{id_atual}: tarefa removida")
+        elif _sem_marca(de.linha) != _sem_marca(para.linha):
+            achados.append(f"{id_atual}: o texto da linha mudou")
+        elif id_atual == id_tarefa:
+            continue
+        elif de.marcada != para.marcada:
+            acao = "marcado" if para.marcada else "desmarcado"
+            achados.append(f"{id_atual}: checkbox {acao}")
+        elif de.continuacao != para.continuacao:
+            achados.append(f"{id_atual}: as notas sob a tarefa mudaram")
+    return achados
+
+
+def desmarca(texto: str, id_tarefa: str) -> str:
+    """O texto com a linha da tarefa de volta para `[ ]`, e nada mais mudado."""
+    padrao = re.compile(
+        rf"^- \[[xX]\] (?={re.escape(id_tarefa)}(?:\s|$))", re.MULTILINE
+    )
+    return padrao.sub("- [ ] ", texto, count=1)
+
+
+def _sem_marca(linha: str) -> str:
+    return re.sub(r"^- \[[ xX]\] ", "- [ ] ", linha)
+
+
 def declaracao_de_escopo(tarefa: Tarefa) -> str:
     if not tarefa.caminhos:
         return (

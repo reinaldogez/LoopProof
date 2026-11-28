@@ -22,28 +22,22 @@ A cada iteração, ler nesta ordem:
    ferramenta parar de acusar: o que se corrige é o segredo estar no repositório, não o alarme.
    Se o arquivo disser que o binário está ausente, isso não é correção de código — é dependência
    de ambiente, e quem instala é o humano.
-4. O artefato de tarefas nomeado no contrato do repositório — a fila de trabalho e o estado
-   de cada tarefa.
-5. Sob demanda, quando a tarefa exigir: os artefatos de planejamento nomeados no contrato do
-   repositório.
+4. O `tasks.md` da feature e os artefatos de planejamento que o implement do Spec Kit manda
+   ler.
 
 Não reescrever de memória o que essas fontes já dizem. Consultá-las.
 
-## Seleção da tarefa
+## A tarefa da iteração
 
-Antes de escolher: se alguma tarefa com `Fila: loop` estiver com `Estado: em-andamento`,
-ela é a tarefa desta iteração. Retomá-la de onde está, sem escolher outra e sem refazer
-o que já está no disco. As regras de escolha abaixo valem apenas quando nenhuma tarefa
-está em-andamento.
+O laço escolhe a tarefa e a nomeia no pedido. Execute essa tarefa e só ela, pelo roteiro do
+implement do Spec Kit, e marque o `[X]` dela ao concluir, como o implement manda. Se a árvore
+já tiver trabalho dela, de uma sessão anterior, retome de onde está, sem refazer o que já está
+no disco.
 
-A cada iteração, executar exatamente uma tarefa, escolhida assim:
-
-1. Elegível é a tarefa com `Fila: loop`, `Estado: pendente`, e todas as tarefas
-   de `Depende de` com `Estado: concluída`.
-2. Entre as elegíveis, a primeira na ordem do arquivo.
-3. Marcar `Estado: em-andamento` antes de começar; `Estado: concluída` ao terminar.
-4. Tarefas com `Fila: manual` nunca são executadas nem alteradas. Se não houver
-   nenhuma elegível, encerrar sem editar nada.
+**Não edite o arquivo de estado do laço nem os checkboxes da fila.** A tarefa em andamento, as
+tentativas e o bloqueio são do laço, e o único checkbox que muda no turno é o `[X]` da tarefa
+pedida. O portão recusa o turno que marcar, desmarcar ou reescrever a linha de outra tarefa.
+Notas recuadas sob a linha da própria tarefa são permitidas.
 
 ## Invariantes de todo código versionado
 
@@ -68,18 +62,18 @@ Nenhuma das duas é detectável pelo compilador. São responsabilidade de quem e
 Os comandos do portão estão declarados no contrato do repositório. Eles são executados pelo
 gate ao fim de todo turno que tocou arquivo, e o turno é recusado enquanto algum estiver
 vermelho. As asserções específicas que a tarefa declara em `Pronto quando` **não** são
-executadas pelo gate: execute cada uma você mesmo antes de marcar a tarefa como concluída, e
+executadas pelo gate: execute cada uma você mesmo antes de marcar o `[X]` da tarefa, e
 reporte a saída. Não pedir aprovação humana antes de editar.
 
-O gate pode devolver uma tarefa de `concluída` para `em-andamento` quando recusa o commit —
-índice vazio, vazamento estrutural, segredo no índice, finding de revisão, ou falha do próprio
+O gate pode devolver a linha da tarefa de `[X]` para `[ ]` quando recusa o commit — índice
+vazio, vazamento estrutural, segredo no índice, finding de revisão, ou falha do próprio
 commit. Isso não é alguém desfazendo o trabalho: leia a mensagem no fluxo de erro, corrija a
-causa, conclua de novo.
+causa, marque o `[X]` de novo.
 
-Cada reprovação por veredito de código conta uma tentativa na tarefa. Na terceira, a tarefa é
-marcada `bloqueada`, ganha uma linha `Bloqueio:` com o resumo da causa, e o turno é liberado.
-Isto vale igual para build, estilo, teste, vazamento, segredo e revisão: um só teto, um só
-significado.
+Cada reprovação por veredito de código conta uma tentativa na tarefa. Na terceira, o laço
+grava a tarefa como bloqueada, com o resumo da causa, e o turno é liberado. Isto vale igual
+para build, estilo, teste, vazamento, segredo, revisão e checkbox de outra tarefa: um só teto,
+um só significado.
 
 A varredura de segredo é **fail-closed**: se a ferramenta que a executa não estiver na máquina,
 o turno é retido do mesmo jeito que se ela tivesse achado algo. Não há como fechar um turno com
@@ -101,15 +95,15 @@ asserção passam no portão e derrotam a razão de ele existir.
 
 ## Desbloqueio de tarefa — ato humano
 
-Tarefa `bloqueada` não volta sozinha. O laço para na primeira iteração que a encontra, e anuncia
-o identificador dela. O desbloqueio é do humano, e é exatamente isto:
+Tarefa bloqueada não volta sozinha. O laço para quando ela segura o que vem depois na fila, e
+anuncia o identificador e o motivo. O desbloqueio é do humano, e é exatamente isto:
 
-1. Ler a linha `Bloqueio:` do bloco da tarefa e resolver a causa fora do laço.
-2. Repor `Estado: pendente` e `Tentativas: 0` no bloco.
+1. Ler o motivo do bloqueio no arquivo de estado do laço,
+   `.claude/harness/estado/<feature>.json`, e resolver a causa fora do laço.
+2. Repor `"estado": "pendente"` e `"tentativas": 0` na entrada da tarefa, nesse arquivo.
 
-A linha `Bloqueio:` **não** precisa ser apagada à mão: ela é parte do estado e some sozinha
-quando `Estado` deixa de ser `bloqueada`. Apagar campo e esquecer a linha era o que fazia toda
-rodada seguinte morrer na primeira iteração.
+O motivo **não** precisa ser apagado à mão: ele some sozinho quando o estado deixa de ser
+bloqueada.
 
 ## Handoff
 

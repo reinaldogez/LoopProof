@@ -11,9 +11,14 @@ Comandos:
     bloco <id>                 a tarefa no contexto da fase, com o escopo declarado
     grava <id> <campo>=<valor> atualiza o estado do laco da tarefa
     tentativa <id> <resumo>    conta uma tentativa; sai com 10 quando ela bloqueou a tarefa
-    em-andamento               a tarefa em andamento; sai com 2 se houver mais de uma
     bloqueadas                 as tarefas bloqueadas, uma por linha
     seleciona                  executar <id> | concluida | parada, e as linhas que explicam
+    pendencias                 o que faria o implement parar para perguntar; sai com 1 se houver
+    implement                  o comando que chama o implement na forma instalada
+    abre <id>                  grava a tarefa em andamento e imprime o id da sessao que a executa
+    confere-marcas <id>        sai com 1, dizendo o que, se o tasks.md mudou fora da tarefa em
+                               relacao ao HEAD; com 2 se nao ha HEAD com que comparar
+    devolve <id>               a linha da tarefa volta para [ ] e ela fica em andamento
     vermelho-esperado <id> <saida-do-teste>
                                sai com 0 quando o vermelho e so dos testes novos da tarefa
 
@@ -25,17 +30,27 @@ from __future__ import annotations
 
 import argparse
 import io
+import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 import estado as estado_do_laco
 from elegibilidade import Desfecho, seleciona
-from feature import Feature, FeatureNaoApontada, aviso_de_versao, resolve
-from tarefas import Fila, ForaDoTemplate, le_fila
+from feature import (
+    Feature,
+    FeatureNaoApontada,
+    ImplementAusente,
+    aviso_de_versao,
+    forma_do_implement,
+    resolve,
+)
+from precondicoes import pendencias
+from tarefas import Fila, ForaDoTemplate, desmarca, le_fila, mudancas_fora_da_tarefa
 from vermelho import vermelho_esperado
 
 SAIDA_ERRO = 1
-SAIDA_AMBIGUA = 2
+SAIDA_SEM_BASE = 2
 SAIDA_BLOQUEOU = 10
 
 
@@ -55,6 +70,48 @@ class Contexto:
 
     def fila(self) -> Fila:
         return le_fila(self.feature.tasks.read_text(encoding="utf-8"))
+
+    def fila_do_head(self) -> Fila | None:
+        """A fila como esta no ultimo commit; `None` quando o tasks.md nao esta nele."""
+        try:
+            relativo = self.feature.tasks.resolve().relative_to(self.raiz.resolve())
+        except ValueError:
+            return None
+        resultado = subprocess.run(
+            ["git", "-C", str(self.raiz), "show", f"HEAD:{relativo.as_posix()}"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if resultado.returncode != 0:
+            return None
+        return le_fila(resultado.stdout)
+
+
+def _confere_marcas(contexto: Contexto, id_tarefa: str) -> int:
+    antes = contexto.fila_do_head()
+    if antes is None:
+        print(
+            f"o {contexto.feature.tasks.name} da feature nao esta no ultimo commit; "
+            "nao ha com que comparar o que o turno mudou",
+            file=sys.stderr,
+        )
+        return SAIDA_SEM_BASE
+    achados = mudancas_fora_da_tarefa(antes, contexto.fila(), id_tarefa)
+    for achado in achados:
+        print(achado)
+    return SAIDA_ERRO if achados else 0
+
+
+def _devolve(contexto: Contexto, id_tarefa: str) -> None:
+    arquivo = contexto.feature.tasks
+    with arquivo.open(encoding="utf-8", newline="") as entrada:
+        texto = entrada.read()
+    with arquivo.open("w", encoding="utf-8", newline="") as saida:
+        saida.write(desmarca(texto, id_tarefa))
+    contexto.estado.grava(id_tarefa, estado=estado_do_laco.EM_ANDAMENTO)
 
 
 def _campo(contexto: Contexto, id_tarefa: str, nome: str) -> str:
@@ -110,6 +167,10 @@ def _executa(argumentos: argparse.Namespace) -> int:
             print(aviso)
         return 0
 
+    if nome == "implement":
+        print(forma_do_implement(raiz))
+        return 0
+
     contexto = Contexto(raiz, argumentos.manual, argumentos.teto)
     if nome == "caminho":
         print(contexto.feature.tasks.as_posix())
@@ -125,18 +186,6 @@ def _executa(argumentos: argparse.Namespace) -> int:
     elif nome == "tentativa" and len(resto) == 2:
         if contexto.estado.registra_tentativa(resto[0], resto[1], contexto.teto):
             return SAIDA_BLOQUEOU
-    elif nome == "em-andamento":
-        abertas = {t.id for t in contexto.fila().abertas()}
-        ids = [
-            i
-            for i in contexto.estado.com_estado(estado_do_laco.EM_ANDAMENTO)
-            if i in abertas
-        ]
-        if len(ids) > 1:
-            print(f"mais de uma tarefa em andamento: {', '.join(ids)}", file=sys.stderr)
-            return SAIDA_AMBIGUA
-        if ids:
-            print(ids[0])
     elif nome == "bloqueadas":
         abertas = {t.id for t in contexto.fila().abertas()}
         for id_tarefa in contexto.estado.com_estado(estado_do_laco.BLOQUEADA):
@@ -144,6 +193,18 @@ def _executa(argumentos: argparse.Namespace) -> int:
                 print(id_tarefa)
     elif nome == "seleciona":
         print("\n".join(_seleciona(contexto)))
+    elif nome == "pendencias":
+        achados = pendencias(contexto.feature)
+        for achado in achados:
+            print(achado)
+        return SAIDA_ERRO if achados else 0
+    elif nome == "abre" and len(resto) == 1:
+        contexto.estado.grava(resto[0], estado=estado_do_laco.EM_ANDAMENTO)
+        print(uuid.uuid4())
+    elif nome == "confere-marcas" and len(resto) == 1:
+        return _confere_marcas(contexto, resto[0])
+    elif nome == "devolve" and len(resto) == 1:
+        _devolve(contexto, resto[0])
     elif nome == "vermelho-esperado" and len(resto) == 2:
         tarefa = contexto.fila().tarefa(resto[0])
         if tarefa is None or not tarefa.de_teste:
@@ -175,7 +236,7 @@ def main(argv: list[str]) -> int:
         return SAIDA_ERRO
     try:
         return _executa(argumentos)
-    except (FeatureNaoApontada, ForaDoTemplate, KeyError) as erro:
+    except (FeatureNaoApontada, ForaDoTemplate, ImplementAusente, KeyError) as erro:
         mensagem = erro.args[0] if erro.args else str(erro)
         print(mensagem, file=sys.stderr)
         return SAIDA_ERRO

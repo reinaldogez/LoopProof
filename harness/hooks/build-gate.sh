@@ -243,26 +243,18 @@ if [ -n "$queue" ] && [ -f "$turn_task_file" ] && ! fila_erro="$(tasks_valida 2>
   exit 2
 fi
 
-# Dois papeis distintos:
-#  active_task — em-andamento agora; alvo da contagem de tentativas quando o portao falha.
-#  turn_task   — em-andamento durante o turno, gravado em .turn-task pelo marcador que roda
-#                a cada edicao; alvo do fechamento e do commit, porque quando o agente
-#                conclui a tarefa ela deixa de estar em-andamento e so o registro sabe
-#                qual era. O gate apenas le esse registro; quem grava e o marcador.
-active_task=""
+# A tarefa do turno e a que o laco escolheu e gravou em .turn-task antes de abrir a sessao. Ela
+# e o alvo da contagem de tentativas, do fechamento e do commit. O gate so le esse registro;
+# quem grava e o laco. Sem registro, o turno nao e de tarefa — uma conversa aberta no
+# repositorio, por exemplo — e o gate age so como portao, mesmo que o estado do laco tenha uma
+# tarefa em andamento de uma rodada anterior: essa tarefa nao e desta sessao.
 turn_task=""
 if [ -n "$queue" ]; then
-  active_task="$(in_progress_task "$queue")" || {
-    echo "build-gate: fila com mais de uma tarefa em-andamento — corrija antes de encerrar." >&2
-    exit 2
-  }
   turn_task="$(turno_tarefa "$turn_task_file")"
 fi
 
 # A camada de fila so age sobre tarefa de laco. Tarefa manual ou ausencia de tarefa deixam
 # o gate inerte: sem tentativa, sem fechamento, sem commit — como se nao houvesse fila.
-active_loop=0
-[ -n "$active_task" ] && [ "$(task_queue "$queue" "$active_task")" = "loop" ] && active_loop=1
 turn_loop=0
 [ -n "$turn_task" ] && [ "$(task_queue "$queue" "$turn_task")" = "loop" ] && turn_loop=1
 
@@ -294,11 +286,7 @@ classify_failure() {
 # lugar sabe o que a enesima falha significa.
 reter_ou_bloquear() {
   local resumo="$1" alvo="" rc
-  if [ "$active_loop" -eq 1 ]; then
-    alvo="$active_task"
-  elif [ "$turn_loop" -eq 1 ]; then
-    alvo="$turn_task"
-  fi
+  [ "$turn_loop" -eq 1 ] && alvo="$turn_task"
   if [ -z "$alvo" ]; then
     exit 2
   fi
@@ -593,6 +581,27 @@ run_tests
 # So entra aqui com tarefa de laco registrada no inicio do turno. Sem fila, ou tarefa
 # manual, o gate cai direto no encerramento verde abaixo.
 if [ "$turn_loop" -eq 1 ]; then
+  # O implement foi restrito a tarefa do turno. Mudanca na fila fora dela — o checkbox de
+  # outra tarefa, uma linha reescrita — nao e o turno que o laco pediu, e entraria no commit
+  # sem ninguem conferir. Conta tentativa como qualquer reprovacao: o agente fez algo que nao
+  # devia, e o mesmo teto decide quando parar de insistir.
+  alheias="$(confere_marcas "$queue" "$turn_task" 2>&1)"
+  case $? in
+    0) ;;
+    1)
+      echo "build-gate: o tasks.md mudou fora da tarefa ${turn_task}:" >&2
+      printf '%s\n' "$alheias" | sed 's/^/  /' >&2
+      echo "build-gate: o turno so pode marcar o [X] de ${turn_task} e escrever notas sob ela;" >&2
+      echo "build-gate: desfaca o resto da mudanca no tasks.md antes de encerrar." >&2
+      reter_ou_bloquear "o turno mudou o tasks.md fora de ${turn_task}: $(printf '%s' "$alheias" | head -n1)"
+      ;;
+    *)
+      echo "build-gate: nao consegui conferir o tasks.md contra o ultimo commit — $alheias" >&2
+      echo "build-gate: turno retido; commite o planejamento da feature antes da rodada." >&2
+      exit 2
+      ;;
+  esac
+
   # Verificacao de fechamento: portao verde mas a linha da tarefa do turno continua sem o
   # `[X]` que o implement do Spec Kit escreve ao concluir. Nao conta tentativa: nao houve
   # reprovacao, houve trabalho por fechar.
@@ -627,8 +636,8 @@ if [ "$turn_loop" -eq 1 ]; then
     # A varredura de nao-vazamento NAO roda aqui. Ela e uma camada so, e essa camada e o
     # gancho nativo de pre-commit do controle de versao: e a unica que sobrevive sem o
     # harness, a unica que cobre commit feito a mao, e ela dispara tambem para o commit
-    # emitido logo abaixo. O caminho de commit recusado ja devolve a tarefa para
-    # em-andamento e conta a tentativa, com a saida do gancho no fluxo de erro.
+    # emitido logo abaixo. O caminho de commit recusado ja devolve a linha da tarefa para
+    # `[ ]` e conta a tentativa, com a saida do gancho no fluxo de erro.
 
     # Varredura deterministica de segredo, antes da revisao por modelo. A ordem e por custo
     # e por confiabilidade: regex e entropia decidem em milissegundos e nao erram a chave
@@ -637,7 +646,7 @@ if [ "$turn_loop" -eq 1 ]; then
     # processo. Ausencia do binario tambem retem: a politica desta camada e fail-closed,
     # porque quem segue e um laco que commita sozinho.
     if ! gitleaks_gate "$repo_root" "$here"; then
-      echo "build-gate: gitleaks reprovou — commit abortado, tarefa volta para em-andamento." >&2
+      echo "build-gate: gitleaks reprovou — commit abortado, a linha de ${turn_task} volta para [ ]." >&2
       echo "build-gate: veja .gitleaks-pending para os achados." >&2
       # Reter aqui pula a revisao, e com ela o `rm -f` que a revisao faz do proprio marcador
       # ao comecar. Um finding de um turno anterior sobreviveria a este, e o contrato manda o
@@ -645,25 +654,25 @@ if [ "$turn_loop" -eq 1 ]; then
       # finding que talvez ja nao exista, enquanto o segredo continua no indice. O marcador so
       # vale para o indice que o produziu, e este indice mudou.
       rm -f "$(review_pending_path "$here")"
-      set_field "$queue" "$turn_task" Estado "em-andamento"
+      devolve_tarefa "$queue" "$turn_task"
       reter_ou_bloquear "segredo no indice preparado (gitleaks)"
     fi
 
     # Segunda passada de revisao sobre o mesmo indice. Reprovacao segue a mesma mecanica:
-    # tarefa volta para em-andamento e conta tentativa. Indisponibilidade de infra do
+    # a linha da tarefa volta para `[ ]` e conta tentativa. Indisponibilidade de infra do
     # revisor nao reprova (a funcao devolve 0 nesse caso).
     if ! review_gate "$repo_root" "$here"; then
-      echo "build-gate: revisao reprovou — commit abortado, tarefa volta para em-andamento." >&2
+      echo "build-gate: revisao reprovou — commit abortado, a linha de ${turn_task} volta para [ ]." >&2
       echo "build-gate: veja .review-pending para os findings." >&2
-      set_field "$queue" "$turn_task" Estado "em-andamento"
+      devolve_tarefa "$queue" "$turn_task"
       reter_ou_bloquear "finding de revisao nao resolvido"
     fi
 
     msg="$(task_title "$queue" "$turn_task")"
     if ! commit_err="$(git -C "$repo_root" commit -m "$msg" 2>&1)"; then
-      echo "build-gate: commit de ${turn_task} falhou — tarefa volta para em-andamento." >&2
+      echo "build-gate: commit de ${turn_task} falhou — a linha da tarefa volta para [ ]." >&2
       printf '%s\n' "$commit_err" >&2
-      set_field "$queue" "$turn_task" Estado "em-andamento"
+      devolve_tarefa "$queue" "$turn_task"
       reter_ou_bloquear "commit recusado: $(printf '%s' "$commit_err" | head -n1)"
     fi
     echo "build-gate: commit de ${turn_task} — \"$msg\"." >&2
