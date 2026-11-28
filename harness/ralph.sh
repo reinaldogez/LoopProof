@@ -136,14 +136,44 @@ render() {
       else empty end'
 }
 
-# encerra_sessao <desfecho> <detalhe> [commit] — o fim da sessão vai para os dois registros: o
-# índice da rodada, uma linha por iteração, e a lista de sessões da tarefa no estado do laço,
-# que é o que aponta os logs dela. O estado é o registro que dura; uma falha ao gravá-lo não
-# muda o desfecho da iteração, que já aconteceu.
+# encerra_sessao <desfecho> <detalhe> [campo=valor ...] — o fim da sessão vai para os dois
+# registros: o índice da rodada, uma linha por iteração, e a lista de sessões da tarefa no
+# estado do laço, que é o que aponta os logs dela. O estado é o registro que dura; uma falha ao
+# gravá-lo não muda o desfecho da iteração, que já aconteceu.
 encerra_sessao() {
-  registra_sessao "$stamp-iter$i" "$sid" "${3:-$1}" "$2"
-  fila_fecha "$queue" "$tarefa" "$sid" "$1" ${3:+"$3"} 2>/dev/null || true
+  local desfecho="$1" detalhe="$2" rotulo="$1" campo
+  shift 2
+  for campo in "$@"; do
+    case "$campo" in commit=*) rotulo="${campo#commit=}" ;; esac
+  done
+  registra_sessao "$stamp-iter$i" "$sid" "$rotulo" "$detalhe"
+  fila_fecha "$queue" "$tarefa" "$sid" "$desfecho" "$@" 2>/dev/null || true
 }
+
+# guarda_trabalho <ref> <mensagem> — guarda o que a árvore tem de diferente do último commit
+# num commit fora da branch, apontado por <ref>, e só então devolve a árvore ao último commit.
+# Imprime o commit guardado, ou nada quando não havia o que guardar. Falhando antes de guardar,
+# sai com não-zero sem ter mexido na árvore.
+#
+# O índice usado é uma cópia: o de verdade pode ter o que o portão preparou para um commit que
+# não aconteceu, e montar o commit guardado nele mudaria o que o humano encontra. O que o
+# controle de versão ignora — saída de compilação, o diretório do harness — fica de fora sozinho,
+# e a limpeza também não o toca.
+guarda_trabalho() {
+  local ref="$1" mensagem="$2" indice="$rascunho/indice-guardado" arvore commit
+  cp "$(git -C "$repo_root" rev-parse --absolute-git-dir)/index" "$indice" || return 1
+  GIT_INDEX_FILE="$indice" git -C "$repo_root" add -A || return 1
+  arvore="$(GIT_INDEX_FILE="$indice" git -C "$repo_root" write-tree)" || return 1
+  rm -f "$indice"
+  [ "$arvore" = "$(git -C "$repo_root" rev-parse 'HEAD^{tree}')" ] && return 0
+  commit="$(git -C "$repo_root" commit-tree "$arvore" -p HEAD -m "$mensagem")" || return 1
+  git -C "$repo_root" update-ref "$ref" "$commit" || return 1
+  git -C "$repo_root" reset -q --hard HEAD || return 1
+  git -C "$repo_root" clean -fdq || return 1
+  printf '%s\n' "$commit"
+}
+
+bloqueou_na_anterior=0
 
 echo "ralph: perfil ${PERFIL_NOME:-<sem nome>} · logs por tarefa em .claude/harness/logs/"
 
@@ -220,7 +250,35 @@ for i in $(seq 1 "$max"); do
     for b in $bloqueadas; do
       printf '  %s: %s\n' "$b" "$(task_field "$queue" "$b" Bloqueio)"
     done
-    encerra_sessao bloqueada "-"
+
+    # O que a bloqueada deixou na árvore não pode seguir para a próxima tarefa: entraria no
+    # commit dela, sob o título dela, sem ter passado pelo portão como parte dela — e uma
+    # dependência que o tasks.md não declara passaria a compilar em cima de código reprovado.
+    # O trabalho é guardado com o nome da tarefa, para o humano recuperar ao desbloquear, e a
+    # árvore volta ao último commit. Sem conseguir guardar, a rodada para em vez de limpar.
+    ref="refs/harness/bloqueadas/$(basename "$(dirname "$queue")")/$tarefa/$sid"
+    if ! guardado="$(guarda_trabalho "$ref" "trabalho de $tarefa, bloqueada na sessao $sid" 2>"$rascunho/guarda.err")"; then
+      echo "ralph: não consegui guardar o trabalho de $tarefa — a rodada para, com a árvore como ficou." >&2
+      cat "$rascunho/guarda.err" >&2
+      encerra_sessao bloqueada "-"
+      exit 1
+    fi
+    if [ -n "$guardado" ]; then
+      echo "ralph: o trabalho de $tarefa ficou guardado em $ref, e a árvore voltou ao último commit."
+      echo "  · para recuperar ao desbloquear: git cherry-pick --no-commit $ref && git reset -q"
+      encerra_sessao bloqueada "-" "trabalho_guardado=$ref"
+    else
+      encerra_sessao bloqueada "-"
+    fi
+
+    # Duas bloqueadas seguidas na mesma rodada costumam ser uma só causa: a segunda dependia da
+    # primeira de um jeito que o tasks.md não declara. Seguir só gastaria mais sessões nela.
+    if [ "$bloqueou_na_anterior" -eq 1 ]; then
+      echo "ralph: duas tarefas bloquearam em sequência — a rodada para."
+      echo "ralph: é o sinal mais comum de uma dependência que o tasks.md não declara; confira as duas antes de rodar de novo."
+      exit 1
+    fi
+    bloqueou_na_anterior=1
     continue
   fi
 
@@ -271,7 +329,8 @@ for i in $(seq 1 "$max"); do
   echo "  ✓ $(git -C "$repo_root" log -1 --pretty=%s)"
   echo "  · sessão: $sid  (claude --resume $sid)"
   echo "  · log: ${log#"$repo_root"/}.jsonl"
-  encerra_sessao commit "$(git -C "$repo_root" log -1 --pretty=%s)" "$commit"
+  encerra_sessao commit "$(git -C "$repo_root" log -1 --pretty=%s)" "commit=$commit"
+  bloqueou_na_anterior=0
 done
 
 echo; echo "ralph: teto de $max iterações atingido."

@@ -142,3 +142,45 @@ def test_fila_toda_marcada_e_concluida(tmp_path: Path) -> None:
     selecao = escolhe("## Phase 1: Setup\n\n- [X] T001 feito\n", tmp_path)
 
     assert selecao.desfecho is Desfecho.CONCLUIDA and not selecao.impedidas
+
+
+def test_proxima_que_cita_arquivo_da_bloqueada_nao_passa(
+    referencia: str, tmp_path: Path
+) -> None:
+    texto = marca(referencia, "T001", "T002", "T003")
+    texto = texto.replace(
+        "em tests/Prova.Tests.Unit/QuadruplicarTests.cs,",
+        "em tests/Prova.Tests.Unit/QuadruplicarTests.cs e src/Prova.Nucleo/Calculadora.cs,",
+    )
+
+    selecao = escolhe(texto, tmp_path, bloqueadas=("T004",))
+
+    assert selecao.desfecho is Desfecho.PARADA
+    assert "src/Prova.Nucleo/Calculadora.cs" in selecao.motivo
+    assert "T004 tambem cita" in selecao.motivo
+
+
+def test_arquivo_em_comum_com_tarefa_manual_nao_segura(
+    referencia: str, tmp_path: Path
+) -> None:
+    texto = marca(referencia, *(f"T00{n}" for n in range(1, 7)))
+    manuais = frozenset({"T007", "T008", "T009", "T010"})
+
+    selecao = escolhe(texto, tmp_path, manuais=manuais)
+
+    assert selecao.desfecho is Desfecho.EXECUTAR and selecao.tarefa is not None
+    assert selecao.tarefa.id == "T011"
+
+
+def test_diretorio_citado_contem_o_arquivo_citado(tmp_path: Path) -> None:
+    texto = (
+        "## Phase 3: User Story 1 - A (Priority: P1)\n\n"
+        "- [ ] T001 [US1] Reorganizar src/Nucleo/\n\n"
+        "## Phase 4: User Story 2 - B (Priority: P2)\n\n"
+        "- [ ] T002 [P] [US2] Acrescentar Soma em src/Nucleo/Soma.cs\n"
+    )
+
+    selecao = escolhe(texto, tmp_path, bloqueadas=("T001",))
+
+    assert selecao.desfecho is Desfecho.PARADA
+    assert "src/Nucleo/Soma.cs" in selecao.motivo

@@ -333,17 +333,21 @@ for perfil in "${perfis[@]}"; do
 
   # laco — uma iteracao do laco com o duble do agente registrando a chamada. O duble guarda os
   # argumentos e copia, no instante em que e chamado, o marcador de turno e os arquivos de
-  # estado: e o que a sessao encontraria ao comecar.
+  # estado: e o que a sessao encontraria ao comecar. LACO_ITERACOES pede mais de uma iteracao,
+  # e PROVA_DUBLE_MODO com virgulas da um modo a cada sessao, na ordem.
   laco() {
     rm -rf "$registro_dir" "$tmp_laco"
     mkdir -p "$tmp_laco"
     PROVA_DUBLE_MODO="${PROVA_DUBLE_MODO:-laco-fim-limpo}" \
     PROVA_DUBLE_REGISTRO="$registro_dir" \
     PROVA_DUBLE_OBSERVAR="$hooks/.turn-task"$'\n'"$estado_arq"$'\n'"$estado_dir/$(basename "$outra_feature").json" \
+    PROVA_DUBLE_TURNO="$hooks/.turn-task" PROVA_DUBLE_ESTADO="$estado_arq" \
+    PROVA_DUBLE_ESTADO_PY="$here/estado.py" \
     TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
-      bash "$ralph" 1 > "$saida" 2>&1
+      bash "$ralph" "${LACO_ITERACOES:-1}" > "$saida" 2>&1
     echo $?
   }
+  sessoes_abertas() { cat "$registro_dir/.chamadas" 2>/dev/null || echo 0; }
   sessao_chamada() { [ -f "$registro_dir/argv" ]; }
   espera_chamada() { # <rotulo>
     if sessao_chamada; then ok "$1"; else nok "$1" "o laco nao abriu sessao do agente"; fi
@@ -981,7 +985,7 @@ EOF
   fi
   logs_ok=0
   logs_fora=""
-  while IFS=$'\t' read -r _ _ fluxo ganchos; do
+  while IFS=$'\t' read -r _ _ fluxo ganchos _; do
     for registrado in "$fluxo" "$ganchos"; do
       case "$registrado" in
         ".claude/harness/logs/$(basename "$feature")/$T_PRIMEIRA/"*) ;;
@@ -1046,6 +1050,69 @@ EOF
     espera_texto "$saida" "concluída" "o encerramento e anunciado como fila concluida"
     espera_texto "$saida" "T007" "as tarefas manuais que ficaram sao nomeadas"
     nega_chamada "tarefa manual nunca abre sessao"
+
+    # A proxima e paralela e de outra historia, mas cita um arquivo que a bloqueada tambem cita.
+    # O [P] promete arquivos diferentes; a contradicao e o sinal de dependencia nao declarada.
+    rearma nenhum
+    marca T001; marca T002; marca T003
+    sed -i 's|^\(- \[ \] T005 .*QuadruplicarTests\.cs\),|\1 e src/Prova.Nucleo/Calculadora.cs,|' "$fila"
+    fila_commita "T005 passa a citar o arquivo da T004"
+    estado_grava T004 estado=bloqueada tentativas=3 "bloqueio=implementacao bloqueada"
+    st="$(laco)"
+    espera_saida 1 "$st" "a proxima que cita um arquivo da bloqueada para o laco"
+    espera_texto "$saida" "Calculadora\.cs, que T004 tambem cita" "o arquivo em comum e nomeado"
+    nega_chamada "arquivo em comum com a bloqueada segura a tarefa"
+
+    # ---- 17f. o trabalho da bloqueada nao segue para a proxima tarefa ------------------
+    # A bloqueada deixa codigo na arvore. Se a rodada segue para a paralela, esse codigo nao
+    # pode entrar no commit dela: o laco o guarda numa referencia com o nome da tarefa, aponta
+    # a referencia no estado e devolve a arvore ao ultimo commit antes da proxima sessao.
+    rearma nenhum
+    marca T001; marca T002; marca T003; fila_commita "testes da US1 feitos"
+    head_antes="$(git -C "$destino" rev-parse HEAD)"
+    st="$(LACO_ITERACOES=2 PROVA_DUBLE_MODO=laco-bloqueia,laco-commita laco)"
+    espera_saida 0 "$st" "depois da bloqueada a rodada segue e a paralela commita"
+    espera_escolhida T005 "a sessao seguinte e a da paralela de outra historia"
+    vazou="$(git -C "$destino" diff --name-only "$head_antes" HEAD -- src/)"
+    if [ -z "$vazou" ] && [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
+      ok "o commit da paralela nao leva o codigo da bloqueada"
+    else
+      nok "o commit da paralela nao leva o codigo da bloqueada" "levou: $(printf '%s' "$vazou" | tr '\n' ' ')"
+    fi
+    guardada="$(git -C "$destino" for-each-ref --format='%(refname)' "refs/harness/bloqueadas/$(basename "$feature")/T004/")"
+    if [ -n "$guardada" ] \
+        && git -C "$destino" show --name-only --format= "$guardada" | grep -qxF src/Prova.Nucleo/BloqueadaT004.cs \
+        && git -C "$destino" show --name-only --format= "$guardada" | grep -qxF src/Prova.Nucleo/Calculadora.cs; then
+      ok "o trabalho da bloqueada fica guardado numa referencia com o nome dela"
+    else
+      nok "o trabalho da bloqueada fica guardado numa referencia com o nome dela" "referencia '${guardada:-<nenhuma>}'"
+    fi
+    apontada="$(estado_cmd sessoes "$estado_arq" T004 | tail -n1 | cut -f5)"
+    if [ -n "$guardada" ] && [ "$apontada" = "$guardada" ]; then
+      ok "o estado da bloqueada aponta a referencia do trabalho guardado"
+    else
+      nok "o estado da bloqueada aponta a referencia do trabalho guardado" "estado '$apontada', referencia '$guardada'"
+    fi
+    espera_texto "$saida" "git cherry-pick --no-commit" "o laco diz como recuperar o trabalho"
+
+    # Duas bloqueadas seguidas na mesma rodada param o laco: a segunda costuma depender da
+    # primeira de um jeito que o tasks.md nao declara.
+    rearma nenhum
+    marca T001; marca T002; marca T003; fila_commita "testes da US1 feitos"
+    st="$(LACO_ITERACOES=3 PROVA_DUBLE_MODO=laco-bloqueia,laco-bloqueia,laco-commita laco)"
+    espera_saida 1 "$st" "duas bloqueadas em sequencia param a rodada"
+    espera_texto "$saida" "bloquearam em sequência" "a parada nomeia o bloqueio em sequencia"
+    if [ "$(sessoes_abertas)" = "2" ]; then
+      ok "depois da segunda bloqueada nenhuma sessao abre"
+    else
+      nok "depois da segunda bloqueada nenhuma sessao abre" "o laco abriu $(sessoes_abertas) sessoes"
+    fi
+    if [ -z "$(git -C "$destino" status --porcelain)" ]; then
+      ok "a rodada para com a arvore limpa e o trabalho das duas guardado"
+    else
+      nok "a rodada para com a arvore limpa e o trabalho das duas guardado" \
+        "$(git -C "$destino" status --porcelain | head -n3 | tr '\n' ' ')"
+    fi
   else
     rearma nenhum
     estado_grava T003 estado=bloqueada tentativas=3 "bloqueio=resumo de prova da T003"

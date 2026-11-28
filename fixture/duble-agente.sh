@@ -44,6 +44,18 @@ fi
 
 modo="${PROVA_DUBLE_MODO:-}"
 
+# Uma rodada de várias iterações recebe um modo por chamada, separados por vírgula, na ordem. A
+# contagem fica no registro, que a travessia recria a cada rodada; ela é também quantas sessões
+# o laço abriu.
+if [ -n "${PROVA_DUBLE_REGISTRO:-}" ]; then
+  chamadas="$(cat "$PROVA_DUBLE_REGISTRO/.chamadas" 2>/dev/null || echo 0)"
+  chamadas=$((chamadas + 1))
+  printf '%s' "$chamadas" > "$PROVA_DUBLE_REGISTRO/.chamadas"
+  case "$modo" in
+    *,*) modo="$(printf '%s' "$modo" | cut -d, -f"$chamadas")" ;;
+  esac
+fi
+
 # O agente de verdade cria o arquivo de depuração que recebe, e é nele que os ganchos escrevem.
 # O dublê cria também, para que o log da sessão exista onde o laço o pediu.
 anterior=""
@@ -128,8 +140,27 @@ EOF
     # anda, e não a decisão do portão, que tem ramos próprios.
     echo '{"type":"system","subtype":"init","session_id":"prova-commita","model":"claude-opus-5-5"}'
     printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"feito"}]}}'
+    # Prepara tudo o que a árvore tem, como o portão: é o que faria o trabalho de uma tarefa
+    # bloqueada antes desta entrar no commit, se o laço o deixasse na árvore.
+    git add -A >/dev/null 2>&1
     git commit -q --allow-empty -m "commit do duble do agente" >/dev/null 2>&1
     printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":4,"total_cost_usd":0.03}'
+    exit 0
+    ;;
+
+  laco-bloqueia)
+    # Sessão em que o portão bloqueia a tarefa: o agente deixou código na árvore — um arquivo
+    # rastreado alterado e um novo — e a terceira reprovação gravou a tarefa como bloqueada no
+    # estado. É o que o laço encontra quando a sessão volta.
+    tarefa="$(sed -n '1p' "${PROVA_DUBLE_TURNO:-/dev/null}" 2>/dev/null | tr -d '\r')"
+    echo '{"type":"system","subtype":"init","session_id":"prova-bloqueia","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"tentei"}]}}'
+    printf '\n// trabalho de %s, reprovado pelo portao\n' "$tarefa" >> src/Prova.Nucleo/Calculadora.cs
+    printf 'namespace Prova.Nucleo;\n\npublic static class Bloqueada%s\n{\n}\n' "$tarefa" \
+      > "src/Prova.Nucleo/Bloqueada$tarefa.cs"
+    uv run --no-project --quiet "$PROVA_DUBLE_ESTADO_PY" grava "$PROVA_DUBLE_ESTADO" "$tarefa" \
+      estado=bloqueada tentativas=3 "bloqueio=reprovacao de prova de $tarefa"
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":9,"total_cost_usd":0.08}'
     exit 0
     ;;
 

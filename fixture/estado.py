@@ -17,8 +17,8 @@ Uso:
 
 `le` imprime vazio quando a tarefa ou o campo nao existem: ausencia de estado e um estado
 legitimo, o da tarefa que o laco nunca tocou. `sessoes` imprime uma linha por sessao que o laco
-abriu para a tarefa: desfecho, commit, log do fluxo e log dos ganchos, separados por tabulacao,
-com `-` no campo vazio — o `read` do bash junta tabulacoes seguidas.
+abriu para a tarefa: desfecho, commit, log do fluxo, log dos ganchos e trabalho guardado,
+separados por tabulacao, com `-` no campo vazio — o `read` do bash junta tabulacoes seguidas.
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ def inicia(arquivo: Path, tarefa: str) -> None:
 def sessoes(arquivo: Path, tarefa: str) -> list[str]:
     registro = Estado.carrega(arquivo).tarefas.get(tarefa, {})
     lista = registro.get("sessoes", [])
-    campos = ("desfecho", "commit", "log_fluxo", "log_ganchos")
+    campos = ("desfecho", "commit", "log_fluxo", "log_ganchos", "trabalho_guardado")
     return [
         "\t".join(str(s.get(campo, "")) or "-" for campo in campos)
         for s in (lista if isinstance(lista, list) else [])

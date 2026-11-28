@@ -97,9 +97,10 @@ fila_implement() { _fila implement; }
 # logs dela, sem extensao.
 fila_abre() { _fila abre "$2" "$3"; }
 
-# fila_fecha <arquivo> <id> <sessao> <desfecho> [commit] — completa o registro da sessao no
-# estado do laco com o fim, o desfecho e, havendo, o commit.
-fila_fecha() { _fila fecha "$2" "$3" "$4" ${5:+"$5"}; }
+# fila_fecha <arquivo> <id> <sessao> <desfecho> [campo=valor ...] — completa o registro da sessao
+# no estado do laco com o fim, o desfecho e os campos dados: `commit=<hash>` quando houve
+# commit, `trabalho_guardado=<ref>` quando o laco guardou o trabalho de uma tarefa bloqueada.
+fila_fecha() { shift; _fila fecha "$@"; }
 
 # confere_marcas <arquivo> <id> — o que o turno mudou no tasks.md fora do `[X]` e das notas da
 # propria tarefa, comparado ao HEAD, uma mudanca por linha. Retorna 0 sem mudanca alheia, 1 com

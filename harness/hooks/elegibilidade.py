@@ -7,10 +7,17 @@ so passa a frente pelo que o Spec Kit ja diz sobre independencia:
 - a proxima tarefa e paralela (`[P]`);
 - e de outra historia, e a impedida tem historia — fase sem historia, como Setup e
   Foundational, bloqueia tudo o que vem depois;
-- e nao cita a impedida em `(depends on ...)`.
+- e nao cita a impedida em `(depends on ...)`;
+- e, se a impedida esta bloqueada, nao cita nenhum caminho que ela cita.
 
 Impedida e a tarefa bloqueada pelo teto de tentativas ou declarada manual no perfil. Passar a
 frente de mais de uma exige que a proxima seja independente de todas as que ficaram para tras.
+
+O caminho em comum so segura atras de tarefa bloqueada. O `[P]` do Spec Kit promete arquivos
+diferentes, e duas tarefas que citam o mesmo arquivo contradizem a promessa: a mais provavel e
+uma dependencia que ninguem declarou. Atras da bloqueada isso pesa duas vezes — o codigo de que
+a proxima dependeria nao existe, e o trabalho guardado da bloqueada conflitaria com o dela ao
+ser recuperado. A tarefa manual nao deixou trabalho pela metade, e o time a faz por fora.
 
 O desfecho e um de tres: uma tarefa a executar; a fila concluida, quando nao ha nada aberto ou
 so ha manuais segurando o que sobrou; ou a fila parada, quando uma bloqueada segura o resto —
@@ -41,8 +48,26 @@ class Selecao:
     bloqueios: dict[str, str] = field(default_factory=dict)
 
 
+def caminhos_em_comum(uma: Tarefa, outra: Tarefa) -> list[str]:
+    """Os caminhos citados por uma que coincidem com os da outra, ou estao dentro deles."""
+
+    def contem(diretorio: str, caminho: str) -> bool:
+        return diretorio.endswith("/") and caminho.startswith(diretorio)
+
+    return [
+        caminho
+        for caminho in uma.caminhos
+        if any(
+            caminho == alheio or contem(alheio, caminho) or contem(caminho, alheio)
+            for alheio in outra.caminhos
+        )
+    ]
+
+
 def _motivo_para_nao_passar(
-    proxima: Tarefa | None, para_tras: list[Tarefa]
+    proxima: Tarefa | None,
+    para_tras: list[Tarefa],
+    bloqueadas: frozenset[str] = frozenset(),
 ) -> str | None:
     """Por que a proxima nao pode passar a frente das impedidas; `None` quando pode."""
     ultima = para_tras[-1]
@@ -59,6 +84,14 @@ def _motivo_para_nao_passar(
     citada = next((t for t in para_tras if t.id in proxima.dependencias), None)
     if citada is not None:
         return f"a proxima, {proxima.id}, depende de {citada.id}"
+    for tarefa in para_tras:
+        comuns = caminhos_em_comum(proxima, tarefa) if tarefa.id in bloqueadas else []
+        if comuns:
+            return (
+                f"a proxima, {proxima.id}, cita {', '.join(comuns)}, que {tarefa.id} tambem cita: "
+                f"o [P] de {proxima.id} promete arquivos diferentes, e o mais provavel e uma "
+                "dependencia que o tasks.md nao declara"
+            )
     return None
 
 
@@ -75,13 +108,15 @@ def seleciona(fila: Fila, estado: Estado, manuais: frozenset[str]) -> Selecao:
     if retomada is not None and retomada.id not in manuais:
         return Selecao(Desfecho.EXECUTAR, tarefa=retomada)
 
+    bloqueadas = frozenset(estado.com_estado(BLOQUEADA))
+
     def impedida(tarefa: Tarefa) -> bool:
-        return tarefa.id in manuais or estado.estado_de(tarefa.id) == BLOQUEADA
+        return tarefa.id in manuais or tarefa.id in bloqueadas
 
     para_tras: list[Tarefa] = []
     for posicao, tarefa in enumerate(abertas):
         if para_tras:
-            motivo = _motivo_para_nao_passar(tarefa, para_tras)
+            motivo = _motivo_para_nao_passar(tarefa, para_tras, bloqueadas)
             if motivo is not None:
                 return _encerra(para_tras, motivo, estado)
         if not impedida(tarefa):

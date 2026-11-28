@@ -17,8 +17,9 @@ Comandos:
     implement                  o comando que chama o implement na forma instalada
     abre <id> <carimbo>        grava a tarefa em andamento, registra a sessao que vai executa-la
                                e imprime o id dela e o caminho dos logs, sem extensao
-    fecha <id> <sessao> <desfecho> [commit]
-                               completa o registro da sessao com o fim e o desfecho
+    fecha <id> <sessao> <desfecho> [campo=valor ...]
+                               completa o registro da sessao com o fim, o desfecho e os
+                               campos dados, como commit= e trabalho_guardado=
     confere-marcas <id>        sai com 1, dizendo o que, se o tasks.md mudou fora da tarefa em
                                relacao ao HEAD; com 2 se nao ha HEAD com que comparar
     devolve <id>               a linha da tarefa volta para [ ] e ela fica em andamento
@@ -220,10 +221,9 @@ def _executa(argumentos: argparse.Namespace) -> int:
     elif nome == "abre" and len(resto) == 2:
         for linha in _abre(contexto, resto[0], resto[1]):
             print(linha)
-    elif nome == "fecha" and len(resto) in (3, 4):
+    elif nome == "fecha" and len(resto) >= 3:
         campos = {"fim": estado_do_laco.agora(), "desfecho": resto[2]}
-        if len(resto) == 4:
-            campos["commit"] = resto[3]
+        campos.update(atribuicao.split("=", 1) for atribuicao in resto[3:])
         contexto.estado.fecha_sessao(resto[0], resto[1], **campos)
     elif nome == "confere-marcas" and len(resto) == 1:
         return _confere_marcas(contexto, resto[0])

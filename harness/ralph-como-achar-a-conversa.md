@@ -27,6 +27,11 @@ sessões que o laço abriu para ela, em ordem:
 `api-cortada`. Uma sessão sem `fim` é a que o laço abriu e não viu voltar — o processo do laço
 morreu no meio, por exemplo.
 
+A sessão `bloqueada` que deixou trabalho na árvore tem também `trabalho_guardado`: a referência
+do git, `refs/harness/bloqueadas/<feature>/<Txxx>/<sessão>`, onde o laço guardou esse trabalho
+antes de limpar a árvore e seguir para a próxima tarefa. Para ver, `git show <referência>`;
+para recuperar, `git cherry-pick --no-commit <referência>` e `git reset -q`.
+
 Os dois logs ficam dentro do diretório do harness, que o controle de versão exclui e que
 ninguém limpa: o laço não apaga, e a limpeza de diretório temporário do sistema não alcança.
 

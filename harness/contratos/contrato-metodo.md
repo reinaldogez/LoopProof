@@ -100,7 +100,10 @@ anuncia o identificador e o motivo. O desbloqueio é do humano, e é exatamente 
 
 1. Ler o motivo do bloqueio no arquivo de estado do laço,
    `.claude/harness/estado/<feature>.json`, e resolver a causa fora do laço.
-2. Repor `"estado": "pendente"` e `"tentativas": 0` na entrada da tarefa, nesse arquivo.
+2. Se a última sessão da tarefa tiver `trabalho_guardado`, o que ela deixou na árvore está
+   nessa referência do git, fora da branch — o laço guardou e limpou a árvore antes de seguir.
+   Recuperar com `git cherry-pick --no-commit <referência>` e `git reset -q`, ou descartar.
+3. Repor `"estado": "pendente"` e `"tentativas": 0` na entrada da tarefa, nesse arquivo.
 
 O motivo **não** precisa ser apagado à mão: ele some sozinho quando o estado deixa de ser
 bloqueada.
