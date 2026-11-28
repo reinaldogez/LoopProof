@@ -656,7 +656,10 @@ for perfil in "${perfis[@]}"; do
   commit_contem "$head_antes" "$feature/tasks.md" "o [X] entra no mesmo commit do codigo"
   commit_contem "$head_antes" "src/Prova.Nucleo/Calculadora.cs" "o codigo da tarefa entra no commit"
   # Exatamente duas linhas de diff no tasks.md: a da tarefa saindo de `[ ]` e entrando `[X]`.
-  mudadas="$(git -C "$destino" show HEAD -- "$feature/tasks.md" | grep -E '^[-+][^-+]' | tr -d '\r')"
+  # O filtro tira so os cabecalhos `---`/`+++` do diff: a linha removida da tarefa comeca com
+  # `-- [ ]`, e um filtro por "segundo caractere nao e sinal" a descartaria junto.
+  mudadas="$(git -C "$destino" show --format= HEAD -- "$feature/tasks.md" \
+    | grep -E '^[-+]' | grep -vE '^(---|\+\+\+) ' | tr -d '\r')"
   if [ "$(printf '%s\n' "$mudadas" | grep -c .)" -eq 2 ] \
       && printf '%s\n' "$mudadas" | grep -qE "^-- \[ \] $T_CODIGO " \
       && printf '%s\n' "$mudadas" | grep -qE "^\+- \[X\] $T_CODIGO "; then
@@ -748,7 +751,7 @@ for perfil in "${perfis[@]}"; do
   rm -f "$prompt_revisao"
   st="$(PROVA_DUBLE_MODO=limpo PROVA_DUBLE_PROMPT="$prompt_revisao" \
     roda "$T_SEM_CAMINHO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-  espera_texto "$prompt_revisao" "sem escopo declarado|nenhum escopo declarado|escopo n[aã]o declarado" \
+  espera_texto "$prompt_revisao" "[Ss]em escopo declarado|[Nn]enhum escopo declarado|escopo n[aã]o declarado" \
     "tarefa sem caminho chega ao revisor como escopo nao declarado"
 
   # Indisponibilidade nao e veredito: sem ela, rede fora ou limite de taxa bloqueariam uma
