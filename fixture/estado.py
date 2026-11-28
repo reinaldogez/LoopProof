@@ -13,9 +13,12 @@ Uso:
     uv run --no-project fixture/estado.py le     <arquivo> <id> <campo>
     uv run --no-project fixture/estado.py grava  <arquivo> <id> <campo>=<valor> [...]
     uv run --no-project fixture/estado.py inicia <arquivo> <id>
+    uv run --no-project fixture/estado.py sessoes <arquivo> <id>
 
 `le` imprime vazio quando a tarefa ou o campo nao existem: ausencia de estado e um estado
-legitimo, o da tarefa que o laco nunca tocou.
+legitimo, o da tarefa que o laco nunca tocou. `sessoes` imprime uma linha por sessao que o laco
+abriu para a tarefa: desfecho, commit, log do fluxo e log dos ganchos, separados por tabulacao,
+com `-` no campo vazio — o `read` do bash junta tabulacoes seguidas.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ CAMPOS_INTEIROS = frozenset({"tentativas"})
 class Estado:
     """Estado do laco de uma feature, por id de tarefa."""
 
-    tarefas: dict[str, dict[str, str | int]] = field(default_factory=dict)
+    tarefas: dict[str, dict[str, object]] = field(default_factory=dict)
 
     @classmethod
     def carrega(cls, arquivo: Path) -> Estado:
@@ -85,6 +88,16 @@ def inicia(arquivo: Path, tarefa: str) -> None:
         estado.salva(arquivo)
 
 
+def sessoes(arquivo: Path, tarefa: str) -> list[str]:
+    registro = Estado.carrega(arquivo).tarefas.get(tarefa, {})
+    lista = registro.get("sessoes", [])
+    campos = ("desfecho", "commit", "log_fluxo", "log_ganchos")
+    return [
+        "\t".join(str(s.get(campo, "")) or "-" for campo in campos)
+        for s in (lista if isinstance(lista, list) else [])
+    ]
+
+
 def main(argumentos: list[str]) -> int:
     if len(argumentos) < 3:
         print(__doc__, file=sys.stderr)
@@ -95,6 +108,9 @@ def main(argumentos: list[str]) -> int:
         print(le(caminho, tarefa, resto[0]))
     elif comando == "grava" and resto:
         grava(caminho, tarefa, resto)
+    elif comando == "sessoes" and not resto:
+        for linha in sessoes(caminho, tarefa):
+            print(linha)
     elif comando == "inicia" and not resto:
         inicia(caminho, tarefa)
     else:

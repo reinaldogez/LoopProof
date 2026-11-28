@@ -101,6 +101,9 @@ junto, no mesmo commit.
 - **A seleção é do laço.** Ele grava em andamento no estado, gera o `--session-id`, grava o
   marcador de turno com ela, passa os ganchos por `--settings` e o contrato por
   `--append-system-prompt-file`, e chama o implement na forma instalada com o id da tarefa.
+- **Sessões e logs por tarefa.** Cada sessão que o laço abre entra na lista `sessoes` da
+  tarefa no estado, com início, fim, desfecho, commit e o caminho dos dois logs, que ficam em
+  `.claude/harness/logs/<feature>/<Txxx>/<carimbo>-<sessão>.{jsonl,log}`.
 - **Pré-condições sem humano.** Checklist com item aberto, `NEEDS CLARIFICATION` em `spec.md`
   ou `plan.md`, `tasks.md` fora do template ou feature não apontada impedem a rodada antes de
   abrir sessão. Versão do Spec Kit fora das testadas avisa e segue.

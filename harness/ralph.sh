@@ -25,7 +25,7 @@ perfil_exige "$here"
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 max="${1:-8}"
 stamp="$(date +%Y%m%d-%H%M%S)"
-logdir="${TMPDIR:-/tmp}/ralph-$stamp"; mkdir -p "$logdir"
+rascunho="${TMPDIR:-/tmp}/ralph-$stamp"; mkdir -p "$rascunho"
 sessions="${TMPDIR:-/tmp}/ralph-sessoes.log"
 
 # A fila é o tasks.md da feature que o Spec Kit aponta, lido pelo `uv`. Sem ele o laço não tem
@@ -36,13 +36,13 @@ if ! fila_disponivel; then
   echo "ralph: de https://docs.astral.sh/uv/, e rode de novo." >&2
   exit 1
 fi
-if ! queue="$(tasks_file 2>"$logdir/fila.err")"; then
-  echo "ralph: $(cat "$logdir/fila.err")" >&2
+if ! queue="$(tasks_file 2>"$rascunho/fila.err")"; then
+  echo "ralph: $(cat "$rascunho/fila.err")" >&2
   exit 1
 fi
 # O laço commita sozinho: uma fila que ele não sabe ler não é adivinhada.
-if ! tasks_valida 2>"$logdir/fila.err"; then
-  echo "ralph: o tasks.md da feature não segue o template do Spec Kit — $(cat "$logdir/fila.err")" >&2
+if ! tasks_valida 2>"$rascunho/fila.err"; then
+  echo "ralph: o tasks.md da feature não segue o template do Spec Kit — $(cat "$rascunho/fila.err")" >&2
   echo "ralph: $queue" >&2
   exit 1
 fi
@@ -51,17 +51,17 @@ aviso_versao="$(fila_aviso_de_versao 2>/dev/null || true)"
 
 # O laço escolhe a tarefa e o implement do Spec Kit a executa, na forma que o repositório
 # instalou. Sem nenhuma das formas não há o que chamar.
-if ! implement="$(fila_implement 2>"$logdir/fila.err")"; then
-  echo "ralph: $(cat "$logdir/fila.err")" >&2
+if ! implement="$(fila_implement 2>"$rascunho/fila.err")"; then
+  echo "ralph: $(cat "$rascunho/fila.err")" >&2
   exit 1
 fi
 
 # Pré-condição de rodada sem humano. O implement para e pergunta quando uma checklist da
 # feature tem item aberto, e uma dúvida marcada no planejamento é uma pergunta que ninguém
 # respondeu. Numa sessão sem terminal não há quem responda; a rodada não começa.
-if ! pendencias="$(fila_pendencias 2>"$logdir/fila.err")"; then
+if ! pendencias="$(fila_pendencias 2>"$rascunho/fila.err")"; then
   if [ -z "$pendencias" ]; then
-    echo "ralph: $(cat "$logdir/fila.err")" >&2
+    echo "ralph: $(cat "$rascunho/fila.err")" >&2
     exit 1
   fi
   echo "ralph: a rodada não começa — o implement do Spec Kit pararia para perguntar, e não há quem responda:" >&2
@@ -136,7 +136,16 @@ render() {
       else empty end'
 }
 
-echo "ralph: perfil ${PERFIL_NOME:-<sem nome>} · log em $logdir"
+# encerra_sessao <desfecho> <detalhe> [commit] — o fim da sessão vai para os dois registros: o
+# índice da rodada, uma linha por iteração, e a lista de sessões da tarefa no estado do laço,
+# que é o que aponta os logs dela. O estado é o registro que dura; uma falha ao gravá-lo não
+# muda o desfecho da iteração, que já aconteceu.
+encerra_sessao() {
+  registra_sessao "$stamp-iter$i" "$sid" "${3:-$1}" "$2"
+  fila_fecha "$queue" "$tarefa" "$sid" "$1" ${3:+"$3"} 2>/dev/null || true
+}
+
+echo "ralph: perfil ${PERFIL_NOME:-<sem nome>} · logs por tarefa em .claude/harness/logs/"
 
 for i in $(seq 1 "$max"); do
   # O que a fila permite agora, pelas regras de ordem do Spec Kit. Tarefa bloqueada ou
@@ -170,10 +179,17 @@ for i in $(seq 1 "$max"); do
   # A tarefa é do laço desde antes de a sessão abrir: em andamento no estado, e o marcador de
   # turno gravado com o id da sessão que o laço gera e passa ao agente. O portão só reconhece o
   # turno da sessão que o marcador nomeia, então o vínculo nasce aqui, e não da primeira edição.
-  if ! sid="$(fila_abre "$queue" "$tarefa" 2>"$logdir/fila.err")" || [ -z "$sid" ]; then
-    echo "ralph: não consegui gravar $tarefa em andamento no estado do laço — $(cat "$logdir/fila.err")" >&2
+  #
+  # O mesmo registro devolve onde ficam os logs da sessão: por feature e por tarefa, dentro do
+  # diretório do harness, onde nem o sistema nem o laço os apagam.
+  aberta="$(fila_abre "$queue" "$tarefa" "$stamp" 2>"$rascunho/fila.err")"
+  sid="$(printf '%s\n' "$aberta" | sed -n '1p')"
+  log="$(printf '%s\n' "$aberta" | sed -n '2p')"
+  if [ -z "$sid" ] || [ -z "$log" ]; then
+    echo "ralph: não consegui gravar $tarefa em andamento no estado do laço — $(cat "$rascunho/fila.err")" >&2
     exit 1
   fi
+  mkdir -p "$(dirname "$log")"
   turno_grava "$here/hooks/.turn-task" "$tarefa" "$sid"
 
   head_before="$(git -C "$repo_root" rev-parse HEAD)"
@@ -187,13 +203,13 @@ for i in $(seq 1 "$max"); do
       --permission-mode bypassPermissions \
       --model claude-opus-5-5 \
       --output-format stream-json --verbose --include-partial-messages \
-      --debug-file "$logdir/iter-$i.log" \
-    | tee "$logdir/iter-$i.jsonl" \
+      --debug-file "$log.log" \
+    | tee "$log.jsonl" \
     | render
   st="${PIPESTATUS[0]}"
 
   echo; echo "  ── gate ──"
-  grep -h 'build-gate:\|^leak:\|^pre-commit:\|^review:' "$logdir/iter-$i.log" 2>/dev/null | tail -12 || true
+  grep -h 'build-gate:\|^leak:\|^pre-commit:\|^review:' "$log.log" 2>/dev/null | tail -12 || true
 
   # Tarefa bloqueada nesta iteração não é iteração sem commit: o portão chegou ao teto e
   # liberou o turno de propósito. Ela é anunciada com o motivo, e a próxima volta decide pela
@@ -204,6 +220,7 @@ for i in $(seq 1 "$max"); do
     for b in $bloqueadas; do
       printf '  %s: %s\n' "$b" "$(task_field "$queue" "$b" Bloqueio)"
     done
+    encerra_sessao bloqueada "-"
     continue
   fi
 
@@ -211,9 +228,9 @@ for i in $(seq 1 "$max"); do
     # HEAD parado tem duas causas muito diferentes, e tratá-las igual esconde a única que
     # não é problema de código: o portão liberar o turno por infraestrutura ausente. Quem
     # sabe distinguir é o próprio portão, que anuncia o veredito antes de soltar.
-    if grep -qs 'build-gate:.*INFRAESTRUTURA' "$logdir/iter-$i.log"; then
+    if grep -qs 'build-gate:.*INFRAESTRUTURA' "$log.log"; then
       echo "ralph: iteração $i liberada por infraestrutura, sem commit — ambiente, não código."
-      registra_sessao "$stamp-iter$i" "$sid" "infra-portao" "-"
+      encerra_sessao infra-portao "-"
       exit 2
     fi
 
@@ -221,8 +238,8 @@ for i in $(seq 1 "$max"); do
     # infraestrutura acima, e por isso o mesmo código de saída. O que muda é a mensagem:
     # nos dois casos o trabalho pode estar íntegro na árvore, e anunciar isso como tarefa
     # que falhou é o que leva alguém a refazer o que já está no disco.
-    detalhe="$(detalhe_do_erro "$logdir/iter-$i.jsonl")"
-    if ! sessao_produziu_trabalho "$logdir/iter-$i.jsonl"; then
+    detalhe="$(detalhe_do_erro "$log.jsonl")"
+    if ! sessao_produziu_trabalho "$log.jsonl"; then
       echo "ralph: iteração $i — a sessão não chegou a começar (API), nada foi executado."
       # Sessão que morreu antes de começar não chega a emitir evento de fim, então não há
       # detalhe a mostrar; a contagem de novas tentativas fica no log da iteração.
@@ -230,16 +247,16 @@ for i in $(seq 1 "$max"); do
         *[!$'\t'-]*) printf '  · motivo registrado: %s\n' "$(printf '%s' "$detalhe" | tr '\t' ' ')" ;;
       esac
       echo "  · a fila está intacta; repita a rodada."
-      registra_sessao "$stamp-iter$i" "$sid" "api-sem-inicio" "$detalhe"
+      encerra_sessao api-sem-inicio "$detalhe"
       exit 2
     fi
-    if fim_foi_erro "$logdir/iter-$i.jsonl"; then
+    if fim_foi_erro "$log.jsonl"; then
       echo "ralph: iteração $i — a sessão foi cortada no meio (API), sem chegar ao portão."
       printf '  · motivo registrado: %s\n' "$(printf '%s' "$detalhe" | tr '\t' ' ')"
       echo "  · o trabalho pode estar íntegro na árvore — confira antes de refazer."
       [ -n "$sid" ] && echo "  · sessão: $sid  (claude --resume $sid)"
       echo "  · marcadores de turno podem ter ficado; a próxima rodada exige árvore limpa."
-      registra_sessao "$stamp-iter$i" "$sid" "api-cortada" "$detalhe"
+      encerra_sessao api-cortada "$detalhe"
       exit 2
     fi
 
@@ -247,14 +264,14 @@ for i in $(seq 1 "$max"); do
     # mensagem indistinta de antes, de propósito — atribuir à tarefa o que não foi diagnosticado
     # é o defeito que os dois ramos acima consertam, e ele voltaria aqui por um chute.
     echo "ralph: iteração $i não produziu commit (saída do claude: $st) — parando."
-    registra_sessao "$stamp-iter$i" "$sid" "sem-commit" "-"
+    encerra_sessao sem-commit "-"
     exit 1
   fi
   commit="$(git -C "$repo_root" log -1 --pretty=%h)"
   echo "  ✓ $(git -C "$repo_root" log -1 --pretty=%s)"
   echo "  · sessão: $sid  (claude --resume $sid)"
-  registra_sessao "$stamp-iter$i" "$sid" "$commit" \
-    "$(git -C "$repo_root" log -1 --pretty=%s)"
+  echo "  · log: ${log#"$repo_root"/}.jsonl"
+  encerra_sessao commit "$(git -C "$repo_root" log -1 --pretty=%s)" "$commit"
 done
 
 echo; echo "ralph: teto de $max iterações atingido."

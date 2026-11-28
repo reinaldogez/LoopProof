@@ -15,7 +15,10 @@ Comandos:
     seleciona                  executar <id> | concluida | parada, e as linhas que explicam
     pendencias                 o que faria o implement parar para perguntar; sai com 1 se houver
     implement                  o comando que chama o implement na forma instalada
-    abre <id>                  grava a tarefa em andamento e imprime o id da sessao que a executa
+    abre <id> <carimbo>        grava a tarefa em andamento, registra a sessao que vai executa-la
+                               e imprime o id dela e o caminho dos logs, sem extensao
+    fecha <id> <sessao> <desfecho> [commit]
+                               completa o registro da sessao com o fim e o desfecho
     confere-marcas <id>        sai com 1, dizendo o que, se o tasks.md mudou fora da tarefa em
                                relacao ao HEAD; com 2 se nao ha HEAD com que comparar
     devolve <id>               a linha da tarefa volta para [ ] e ela fica em andamento
@@ -103,6 +106,22 @@ def _confere_marcas(contexto: Contexto, id_tarefa: str) -> int:
     for achado in achados:
         print(achado)
     return SAIDA_ERRO if achados else 0
+
+
+def _abre(contexto: Contexto, id_tarefa: str, carimbo: str) -> list[str]:
+    """Registra a sessao que o laco vai abrir e devolve o id dela e o caminho dos seus logs."""
+    sessao = str(uuid.uuid4())
+    base = estado_do_laco.base_do_log(contexto.feature.nome, id_tarefa, carimbo, sessao)
+    contexto.estado.abre_sessao(
+        id_tarefa,
+        {
+            "sessao": sessao,
+            "inicio": estado_do_laco.agora(),
+            "log_fluxo": f"{base.as_posix()}.jsonl",
+            "log_ganchos": f"{base.as_posix()}.log",
+        },
+    )
+    return [sessao, (contexto.raiz / base).as_posix()]
 
 
 def _devolve(contexto: Contexto, id_tarefa: str) -> None:
@@ -198,9 +217,14 @@ def _executa(argumentos: argparse.Namespace) -> int:
         for achado in achados:
             print(achado)
         return SAIDA_ERRO if achados else 0
-    elif nome == "abre" and len(resto) == 1:
-        contexto.estado.grava(resto[0], estado=estado_do_laco.EM_ANDAMENTO)
-        print(uuid.uuid4())
+    elif nome == "abre" and len(resto) == 2:
+        for linha in _abre(contexto, resto[0], resto[1]):
+            print(linha)
+    elif nome == "fecha" and len(resto) in (3, 4):
+        campos = {"fim": estado_do_laco.agora(), "desfecho": resto[2]}
+        if len(resto) == 4:
+            campos["commit"] = resto[3]
+        contexto.estado.fecha_sessao(resto[0], resto[1], **campos)
     elif nome == "confere-marcas" and len(resto) == 1:
         return _confere_marcas(contexto, resto[0])
     elif nome == "devolve" and len(resto) == 1:

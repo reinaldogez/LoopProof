@@ -1,63 +1,63 @@
 # Achar a conversa de uma iteração do laço
 
-Cada iteração do `ralph.sh` roda o agente em modo headless num processo novo, o que cria uma
-sessão própria. O `.jsonl` de cada sessão fica no diretório de projetos do agente, num
-subdiretório derivado do caminho do repositório — por exemplo, um repositório em
-`C:\Users\<voce>\Documents\<repo>` vira
+Cada iteração do `ralph.sh` roda o agente em modo headless num processo novo, com uma sessão
+própria. O id da sessão é gerado pelo laço antes de abri-la e passado ao agente por
+`--session-id`; o mesmo id vai para o marcador de turno, para o estado da tarefa e para o nome
+dos logs.
+
+## Onde está o que aconteceu com uma tarefa
+
+No estado do laço, `.claude/harness/estado/<feature>.json`. Cada tarefa tem a lista das
+sessões que o laço abriu para ela, em ordem:
+
+```json
+"T003": {
+  "estado": "em-andamento",
+  "tentativas": 1,
+  "sessoes": [
+    {"sessao": "<id>", "inicio": "...", "fim": "...", "desfecho": "sem-commit",
+     "log_fluxo": ".claude/harness/logs/<feature>/T003/<carimbo>-<id>.jsonl",
+     "log_ganchos": ".claude/harness/logs/<feature>/T003/<carimbo>-<id>.log"},
+    {"sessao": "<id>", "...": "...", "desfecho": "commit", "commit": "1a2b3c4"}
+  ]
+}
+```
+
+`desfecho` é um de `commit`, `sem-commit`, `bloqueada`, `infra-portao`, `api-sem-inicio` e
+`api-cortada`. Uma sessão sem `fim` é a que o laço abriu e não viu voltar — o processo do laço
+morreu no meio, por exemplo.
+
+Os dois logs ficam dentro do diretório do harness, que o controle de versão exclui e que
+ninguém limpa: o laço não apaga, e a limpeza de diretório temporário do sistema não alcança.
+
+- `.jsonl` — o fluxo de eventos da sessão, como o agente o emitiu.
+- `.log` — o arquivo de depuração do agente, onde está a saída dos ganchos: o que o portão
+  rodou, reprovou e commitou.
+
+A rodada também grava uma linha por iteração em `$TMPDIR/ralph-sessoes.log`, com o id da
+sessão e o desfecho. É o resumo da rodada no terminal de quem a soltou; o registro que dura é
+o estado.
+
+## Retomar a conversa
+
+A transcrição da sessão fica no diretório de projetos do agente, num subdiretório derivado do
+caminho do repositório — por exemplo, um repositório em `C:\Users\<voce>\Documents\<repo>` vira
 
 ```
 C:\Users\<voce>\.claude\projects\c--Users-<voce>-Documents-<repo>\<session-id>.jsonl
 ```
 
-Sessões headless não aparecem na lista de retomada da extensão nem do CLI interativo — só o
-arquivo em disco existe. Retomar pelo id funciona mesmo sem ela estar listada:
+Sessões headless não aparecem na lista de retomada da extensão nem do CLI interativo, e o
+agente apaga a transcrição depois do período de limpeza dele (`cleanupPeriodDays`, 30 dias por
+padrão). Enquanto ela existir, retomar pelo id funciona mesmo sem ela estar listada:
 
 ```bash
 claude --resume <session-id>
 ```
 
+Depois disso, o `.jsonl` do diretório de logs do harness continua com o fluxo inteiro.
+
 Os comandos abaixo são de Git Bash, que é onde `grep` e `ls -t` existem.
-
-## Onde pegar o id de uma iteração normal
-
-Toda iteração imprime a linha e também grava um índice cumulativo em
-`$TMPDIR/ralph-sessoes.log` (no Windows, o mesmo arquivo que o Explorer alcança por `%TEMP%`).
-Uma linha por iteração:
-
-```
-<carimbo-da-corrida>-iter<N>  <session-id>  <commit-curto>  <mensagem-do-commit>
-```
-
-Para achar a sessão de uma tarefa específica, busque pelo título dela — que é a mensagem do
-commit:
-
-```bash
-grep "<trecho do título da tarefa>" "$TMPDIR/ralph-sessoes.log"
-claude --resume <session-id-da-linha>
-```
-
-### Como o id é extraído
-
-O evento de inicialização, primeira linha do fluxo de cada sessão, carrega o identificador
-da sessão. O script lê o `.jsonl` da iteração depois que o processo termina, filtra esse
-evento e grava o campo — não é uma chamada extra à API, só leitura do log que já existia.
-Sem `jq` instalado, a extração cai numa leitura textual do mesmo campo, e a renderização
-legível do fluxo no terminal fica desligada: o transcript continua inteiro no arquivo de log.
-
-### Limitação conhecida
-
-O índice só é gravado **se a iteração terminar em commit**. Uma iteração que morre antes do
-commit — por exemplo o portão estourando o teto de tempo do gancho — não deixa linha ali,
-mesmo tendo rodado e gasto tempo e custo de verdade.
-
-Para essas, liste por data no diretório de projetos e depois confirme o conteúdo, em vez de
-confiar só no horário: duas sessões próximas no tempo podem pertencer a tarefas diferentes, e
-uma delas pode ser a sub-sessão do revisor. O jeito confiável é procurar, dentro do `.jsonl`,
-por um arquivo que só aquela tarefa cria:
-
-```bash
-grep -l '"file_path".*<arquivo que só aquela tarefa materializa>' <dir-de-projetos>/*.jsonl
-```
 
 ## Achar a sub-sessão do revisor
 

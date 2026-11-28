@@ -5,10 +5,18 @@ do laco — a tarefa em andamento, as tentativas, o motivo de um bloqueio — vi
 feature, dentro do diretorio do harness, que o controle de versao exclui:
 
     .claude/harness/estado/<feature>.json
-    {"tarefas": {"T002": {"estado": "bloqueada", "tentativas": 3, "bloqueio": "..."}}}
+    {"tarefas": {"T002": {"estado": "bloqueada", "tentativas": 3, "bloqueio": "...",
+                          "sessoes": [{"sessao": "...", "inicio": "...", "fim": "...",
+                                       "desfecho": "commit", "commit": "1a2b3c4",
+                                       "log_fluxo": "...", "log_ganchos": "..."}]}}}
 
 O resumo de bloqueio e saida de build: carrega caminho com barra invertida, espaco, `=` e
 dois-pontos. Um formato de linha nao aguenta isso; JSON aguenta.
+
+`tentativas` conta reprovacoes do portao, e `sessoes` lista cada sessao que o laco abriu para
+a tarefa: uma sessao pode passar por varias reprovacoes, e uma reprovacao nao abre sessao. A
+lista e o indice dos logs — quem quer o log de uma tarefa le a lista dela, e nao procura
+arquivo por data.
 
 A escrita e por arquivo temporario no mesmo diretorio e troca, para que um processo morto no
 meio nunca deixe um JSON pela metade.
@@ -20,19 +28,38 @@ import json
 import os
 import tempfile
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 DIRETORIO = Path(".claude") / "harness" / "estado"
+DIRETORIO_DE_LOGS = Path(".claude") / "harness" / "logs"
 EM_ANDAMENTO = "em-andamento"
 BLOQUEADA = "bloqueada"
 CONCLUIDA = "concluída"
 CAMPOS_INTEIROS = frozenset({"tentativas"})
 
-Registro = dict[str, str | int]
+Sessao = dict[str, str]
+Registro = dict[str, str | int | list[Sessao]]
 
 
 def caminho(raiz: Path, nome_da_feature: str) -> Path:
     return raiz / DIRETORIO / f"{nome_da_feature}.json"
+
+
+def base_do_log(
+    nome_da_feature: str, id_tarefa: str, carimbo: str, sessao: str
+) -> Path:
+    """O caminho dos logs de uma sessao, relativo a raiz e sem extensao.
+
+    Por feature e por tarefa, e nao por rodada: o que se procura depois e o que aconteceu com
+    uma tarefa. Fica no diretorio do harness, que o controle de versao exclui e que nem o
+    sistema nem o laco limpam.
+    """
+    return DIRETORIO_DE_LOGS / nome_da_feature / id_tarefa / f"{carimbo}-{sessao}"
+
+
+def agora() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 @dataclass
@@ -88,6 +115,28 @@ class Estado:
             registro[nome] = int(valor) if nome in CAMPOS_INTEIROS else valor
         if registro.get("estado") != BLOQUEADA:
             registro.pop("bloqueio", None)
+        self.salva()
+
+    def sessoes_de(self, id_tarefa: str) -> list[Sessao]:
+        sessoes = self.registro(id_tarefa).get("sessoes", [])
+        return list(sessoes) if isinstance(sessoes, list) else []
+
+    def abre_sessao(self, id_tarefa: str, sessao: Sessao) -> None:
+        """Poe a tarefa em andamento e acrescenta a sessao que o laco vai abrir para ela."""
+        registro = self.tarefas.setdefault(id_tarefa, {})
+        registro["sessoes"] = [*self.sessoes_de(id_tarefa), dict(sessao)]
+        self.grava(id_tarefa, estado=EM_ANDAMENTO)
+
+    def fecha_sessao(self, id_tarefa: str, sessao: str, **campos: str) -> None:
+        """Completa o registro da sessao com o fim e o desfecho, quando ela volta ao laco."""
+        sessoes = self.sessoes_de(id_tarefa)
+        for registro in reversed(sessoes):
+            if registro.get("sessao") == sessao:
+                registro.update(campos)
+                break
+        else:
+            sessoes.append({"sessao": sessao, **campos})
+        self.tarefas.setdefault(id_tarefa, {})["sessoes"] = sessoes
         self.salva()
 
     def registra_tentativa(self, id_tarefa: str, resumo: str, teto: int) -> bool:

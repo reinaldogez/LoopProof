@@ -52,14 +52,14 @@ fi
 registro="${destino%/}.integridade"
 sums="$registro/instalacao.sums"
 
-# Marcadores de tempo de execucao, o estado do laco e artefatos do proprio script de
+# Marcadores de tempo de execucao, o estado e os logs do laco e artefatos do proprio script de
 # verificacao. Eles nascem e mudam durante um turno; inclui-los faria toda conferencia acusar
 # e a acusacao perderia o significado.
 efemero() {
   case "$1" in
     hooks/.build-pending|hooks/.turn-task|hooks/.stop-reentradas) return 0 ;;
     hooks/.review-pending|hooks/.gitleaks-pending) return 0 ;;
-    estado/*|harness/estado/*) return 0 ;;
+    estado/*|harness/estado/*|logs/*|harness/logs/*) return 0 ;;
     .saida|perfil.base.sh) return 0 ;;
   esac
   return 1

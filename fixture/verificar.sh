@@ -957,6 +957,50 @@ EOF
   fi
   nega_texto "$saida" "testad" "versao conhecida do Spec Kit nao gera aviso"
 
+  # ---- 17a. cada sessao fica registrada na tarefa, com o log num lugar que dura ----------
+  # Duas rodadas sobre a mesma tarefa: a primeira termina sem commit, a segunda com. O estado
+  # da tarefa lista as duas, com o desfecho de cada uma e o caminho dos dois logs, dentro do
+  # diretorio do harness e por feature e tarefa — e nao numa pasta temporaria por iteracao.
+  rearma nenhum
+  st="$(PROVA_DUBLE_MODO=laco-fim-limpo laco)"
+  espera_saida 1 "$st" "a primeira sessao termina sem commit"
+  st="$(PROVA_DUBLE_MODO=laco-commita laco)"
+  espera_saida 0 "$st" "a segunda sessao da mesma tarefa termina com commit"
+  sessoes="$(estado_cmd sessoes "$estado_arq" "$T_PRIMEIRA")"
+  desfechos="$(printf '%s\n' "$sessoes" | cut -f1 | tr '\n' ' ')"
+  if [ "$desfechos" = "sem-commit commit " ]; then
+    ok "o estado lista as duas sessoes da tarefa, com o desfecho de cada uma"
+  else
+    nok "o estado lista as duas sessoes da tarefa, com o desfecho de cada uma" "veio '$desfechos'"
+  fi
+  commit_registrado="$(printf '%s\n' "$sessoes" | sed -n '2p' | cut -f2)"
+  if [ -n "$commit_registrado" ] && [ "$commit_registrado" = "$(git -C "$destino" log -1 --pretty=%h)" ]; then
+    ok "a sessao com commit guarda o hash dele"
+  else
+    nok "a sessao com commit guarda o hash dele" "veio '$commit_registrado'"
+  fi
+  logs_ok=0
+  logs_fora=""
+  while IFS=$'\t' read -r _ _ fluxo ganchos; do
+    for registrado in "$fluxo" "$ganchos"; do
+      case "$registrado" in
+        ".claude/harness/logs/$(basename "$feature")/$T_PRIMEIRA/"*) ;;
+        *) logs_fora="$logs_fora $registrado" ;;
+      esac
+      [ -f "$destino/$registrado" ] && logs_ok=$((logs_ok + 1))
+    done
+  done <<< "$sessoes"
+  if [ "$logs_ok" -eq 4 ]; then
+    ok "os quatro arquivos de log existem onde o estado aponta"
+  else
+    nok "os quatro arquivos de log existem onde o estado aponta" "achei $logs_ok de 4"
+  fi
+  if [ -z "$logs_fora" ]; then
+    ok "os logs ficam por feature e por tarefa no diretorio do harness"
+  else
+    nok "os logs ficam por feature e por tarefa no diretorio do harness" "fora:$logs_fora"
+  fi
+
   # ---- 17b. elegibilidade pela ordem do arquivo e pelas regras do Spec Kit --------------
   # Bloqueada ou manual, a primeira tarefa aberta so deixa o laco seguir para a proxima quando
   # a proxima e paralela, de outra historia, e nao depende dela. Fase fundamental bloqueia

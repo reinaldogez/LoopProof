@@ -44,6 +44,17 @@ fi
 
 modo="${PROVA_DUBLE_MODO:-}"
 
+# O agente de verdade cria o arquivo de depuração que recebe, e é nele que os ganchos escrevem.
+# O dublê cria também, para que o log da sessão exista onde o laço o pediu.
+anterior=""
+for argumento in "$@"; do
+  if [ "$anterior" = "--debug-file" ]; then
+    mkdir -p "$(dirname "$argumento")"
+    printf 'duble-agente: sessao de prova no modo %s\n' "${modo:-<nenhum>}" >> "$argumento"
+  fi
+  anterior="$argumento"
+done
+
 if [ -z "$modo" ]; then
   echo "duble-agente: PROVA_DUBLE_MODO nao declarada — recusando responder." >&2
   echo "duble-agente: a selecao do duble e explicita; invocacao por acidente nao vira veredito." >&2
@@ -108,6 +119,17 @@ EOF
     echo '{"type":"system","subtype":"init","session_id":"prova-limpo","model":"claude-opus-5-5"}'
     printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"nada a fazer"}]}}'
     printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"total_cost_usd":0.02}'
+    exit 0
+    ;;
+
+  laco-commita)
+    # Sessão que termina com commit. O portão é quem commita numa sessão de verdade; aqui o
+    # dublê faz o commit sozinho, porque o que se mede é o que o laço registra quando o HEAD
+    # anda, e não a decisão do portão, que tem ramos próprios.
+    echo '{"type":"system","subtype":"init","session_id":"prova-commita","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"feito"}]}}'
+    git commit -q --allow-empty -m "commit do duble do agente" >/dev/null 2>&1
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":4,"total_cost_usd":0.03}'
     exit 0
     ;;
 

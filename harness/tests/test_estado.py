@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from estado import BLOQUEADA, EM_ANDAMENTO, Estado, caminho
+from estado import BLOQUEADA, EM_ANDAMENTO, Estado, base_do_log, caminho
 
 RESUMO_DO_WINDOWS = (
     r"C:\Users\a b\src\Calculadora.cs(7,9): error CS0117: x=y nao existe"
@@ -65,3 +65,38 @@ def test_sair_do_bloqueio_apaga_o_motivo_junto(tmp_path: Path) -> None:
     estado.grava("T002", estado=EM_ANDAMENTO, tentativas=0)
 
     assert Estado.carrega(arquivo).bloqueio_de("T002") == ""
+
+
+def test_o_log_de_uma_sessao_fica_por_feature_e_por_tarefa() -> None:
+    base = base_do_log("001-x", "T002", "20261128-101500", "abc")
+
+    assert base.as_posix() == ".claude/harness/logs/001-x/T002/20261128-101500-abc"
+
+
+def test_cada_sessao_da_tarefa_fica_listada_com_o_desfecho(tmp_path: Path) -> None:
+    arquivo = caminho(tmp_path, "001-x")
+    estado = Estado.carrega(arquivo)
+    estado.grava("T002", tentativas=1)
+    estado.abre_sessao("T002", {"sessao": "s1", "inicio": "i1"})
+    estado.fecha_sessao("T002", "s1", fim="f1", desfecho="sem-commit")
+    estado.abre_sessao("T002", {"sessao": "s2", "inicio": "i2"})
+    estado.fecha_sessao("T002", "s2", fim="f2", desfecho="commit", commit="1a2b3c4")
+
+    relido = Estado.carrega(arquivo)
+    assert relido.estado_de("T002") == EM_ANDAMENTO
+    assert relido.tentativas_de("T002") == 1
+    assert [(s["sessao"], s["desfecho"]) for s in relido.sessoes_de("T002")] == [
+        ("s1", "sem-commit"),
+        ("s2", "commit"),
+    ]
+    assert relido.sessoes_de("T002")[1]["commit"] == "1a2b3c4"
+
+
+def test_desbloquear_preserva_as_sessoes(tmp_path: Path) -> None:
+    arquivo = caminho(tmp_path, "001-x")
+    estado = Estado.carrega(arquivo)
+    estado.abre_sessao("T002", {"sessao": "s1"})
+    estado.grava("T002", estado=BLOQUEADA, bloqueio="motivo")
+    estado.grava("T002", estado="pendente", tentativas=0)
+
+    assert [s["sessao"] for s in Estado.carrega(arquivo).sessoes_de("T002")] == ["s1"]
