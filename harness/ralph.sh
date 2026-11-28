@@ -137,7 +137,7 @@ for i in $(seq 1 "$max"); do
 
   claude -p "$prompt (ralph $stamp · iteração $i)" \
       --permission-mode bypassPermissions \
-      --model claude-opus-5 \
+      --model claude-opus-5-5 \
       --output-format stream-json --verbose --include-partial-messages \
       --debug-file "$logdir/iter-$i.log" \
     | tee "$logdir/iter-$i.jsonl" \

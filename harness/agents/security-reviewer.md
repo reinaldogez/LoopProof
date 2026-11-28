@@ -2,7 +2,7 @@
 name: security-reviewer
 description: Revisão de segurança de um diff. Foca apenas em implicações de segurança introduzidas pelo próprio diff — não é revisão geral (task-reviewer) nem auditoria do repositório inteiro. Segue fluxo de dado de entrada não-confiável até operação sensível, raciocina sobre código de aplicação e sobre infraestrutura como código, e critica cada candidato antes de emitir. Read-only.
 tools: Read, Grep, Glob, Bash
-model: claude-opus-4-8
+model: claude-opus-5-5
 ---
 
 # security-reviewer
