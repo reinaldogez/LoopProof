@@ -143,18 +143,15 @@ review_gate() {
   diff_file="$(mktemp)"; block_file="$(mktemp)"
   git -C "$repo_root" diff --cached > "$diff_file" 2>/dev/null
 
-  # Bloco da tarefa do turno, para o eixo de escopo. Sem fila, segue com bloco vazio —
-  # o reviewer ainda avalia os demais eixos e declara a lacuna.
+  # Bloco da tarefa do turno, para o eixo de escopo: a linha da tarefa no contexto da fase, e
+  # o escopo que ela declara — os caminhos que cita, ou o aviso de que nao cita nenhum. Sem
+  # fila, segue com bloco vazio — o reviewer ainda avalia os demais eixos e declara a lacuna.
   turn_task="$(turno_tarefa "$here/.turn-task")"
   if [ -n "$turn_task" ]; then
-    local queue range start end
+    local queue
     queue="$(tasks_file 2>/dev/null || true)"
     if [ -n "$queue" ]; then
-      range="$(task_block_range "$queue" "$turn_task")"
-      if [ -n "$range" ]; then
-        start="${range% *}"; end="${range#* }"
-        sed -n "${start},${end}p" "$queue" > "$block_file" 2>/dev/null
-      fi
+      task_block "$queue" "$turn_task" > "$block_file" 2>/dev/null || : > "$block_file"
     fi
   fi
 

@@ -19,8 +19,6 @@
 # Nenhum padrao faz o gate passar por omissao.
 
 PERFIL_NOME="${PERFIL_NOME:-}"
-# Caminho da fila, relativo a raiz do repositorio. Sem ele a camada de fila fica inerte.
-PERFIL_FILA="${PERFIL_FILA:-}"
 # Arquivo de fatos verificados, so para mensagem ao agente.
 PERFIL_FATOS="${PERFIL_FATOS:-}"
 # Alvo de build explicito (solution ou projeto), relativo a raiz. Vazio = descoberta.
@@ -56,6 +54,9 @@ PERFIL_REENTRADA_TETO="${PERFIL_REENTRADA_TETO:-6}"
 [ -n "${PERFIL_SUITES+x}" ]    || declare -a PERFIL_SUITES=()
 [ -n "${PERFIL_ENV+x}" ]       || declare -a PERFIL_ENV=()
 [ -n "${PERFIL_REVISORES+x}" ] || declare -a PERFIL_REVISORES=()
+# Tarefas que o laco nunca executa, qualificadas pela feature (`001-x/T007`): os ids do Spec
+# Kit recomecam em T001 a cada tasks.md, entao um id sozinho seria ambiguo.
+[ -n "${PERFIL_MANUAL+x}" ]    || declare -a PERFIL_MANUAL=()
 
 # ---- Carga ----------------------------------------------------------------------------
 

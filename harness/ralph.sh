@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Laço de execução da fila. Uma tarefa por iteração, processo novo a cada volta.
 #
-# Dependências: `git` e `claude`. `jq` é opcional — sem ele o laço roda igual, mas a
+# Dependências: `git`, `claude` e `uv`. O `uv` roda o leitor da fila do Spec Kit e o estado
+# do laço; sem ele o laço não começa, porque não teria como escolher tarefa nem contar
+# tentativa. `jq` é opcional — sem ele o laço roda igual, mas a
 # renderização legível do fluxo de eventos é substituída por um aviso, e o transcript fica
 # só no arquivo de log da iteração. A classificação do fim da iteração também degrada, por
 # extração textual: ela decide se a rodada morreu por ambiente ou por tarefa, e ficar
@@ -20,15 +22,30 @@ perfil_exige "$here"
 
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 max="${1:-8}"
-queue="$repo_root/${PERFIL_FILA:-}"
 stamp="$(date +%Y%m%d-%H%M%S)"
 logdir="${TMPDIR:-/tmp}/ralph-$stamp"; mkdir -p "$logdir"
 sessions="${TMPDIR:-/tmp}/ralph-sessoes.log"
 
-if [ -z "${PERFIL_FILA:-}" ] || [ ! -f "$queue" ]; then
-  echo "ralph: fila não encontrada (PERFIL_FILA=${PERFIL_FILA:-<vazio>})." >&2
+# A fila é o tasks.md da feature que o Spec Kit aponta, lido pelo `uv`. Sem ele o laço não tem
+# como escolher tarefa nem contar tentativa, e não começa.
+if ! fila_disponivel; then
+  echo "ralph: uv não está no caminho de busca — a fila do Spec Kit não pode ser lida." >&2
+  echo "ralph: instale com 'winget install astral-sh.uv', 'brew install uv' ou o instalador" >&2
+  echo "ralph: de https://docs.astral.sh/uv/, e rode de novo." >&2
   exit 1
 fi
+if ! queue="$(tasks_file 2>"$logdir/fila.err")"; then
+  echo "ralph: $(cat "$logdir/fila.err")" >&2
+  exit 1
+fi
+# O laço commita sozinho: uma fila que ele não sabe ler não é adivinhada.
+if ! tasks_valida 2>"$logdir/fila.err"; then
+  echo "ralph: o tasks.md da feature não segue o template do Spec Kit — $(cat "$logdir/fila.err")" >&2
+  echo "ralph: $queue" >&2
+  exit 1
+fi
+aviso_versao="$(fila_aviso_de_versao 2>/dev/null || true)"
+[ -n "$aviso_versao" ] && echo "ralph: aviso — $aviso_versao" >&2
 
 prompt='Siga o contrato de leitura e a regra de seleção do contrato do repositório.
 Execute exatamente uma tarefa: a próxima elegível. Não execute uma segunda.'
@@ -63,14 +80,6 @@ if [ -z "${RALPH_PERMITIR_SUJO:-}" ]; then
   fi
 fi
 
-# Tarefa já bloqueada antes de começar: desbloqueio é humano, e a rodada não deve gastar
-# iteração descobrindo isso.
-bloqueadas="$(blocked_tasks "$queue")"
-if [ -n "$bloqueadas" ]; then
-  echo "ralph: há tarefa bloqueada na fila — desbloqueio é humano:" >&2
-  printf '  %s\n' $bloqueadas >&2
-  exit 1
-fi
 
 tem_jq() { command -v jq >/dev/null 2>&1; }
 
@@ -122,15 +131,32 @@ sessao_de() {
 echo "ralph: perfil ${PERFIL_NOME:-<sem nome>} · log em $logdir"
 
 for i in $(seq 1 "$max"); do
-  if ! ha_trabalho_pendente "$queue"; then
-    echo; echo "ralph: fila de laço concluída na iteração $i."
-    travadas="$(tarefas_inelegiveis "$queue")"
-    if [ -n "$travadas" ]; then
-      echo "ralph: tarefas de laço que permanecem inelegíveis por dependência:"
-      printf '  %s\n' "$travadas"
-    fi
-    exit 0
-  fi
+  # O que a fila permite agora, pelas regras de ordem do Spec Kit. Tarefa bloqueada ou
+  # manual só deixa passar a seguinte quando a seguinte é paralela, de outra história e não
+  # depende dela; quando não deixa, a rodada termina aqui, dizendo por quê.
+  selecao="$(fila_seleciona 2>&1)" || {
+    echo "ralph: não consegui decidir a próxima tarefa — $selecao" >&2
+    exit 1
+  }
+  desfecho="$(printf '%s\n' "$selecao" | sed -n '1p')"
+  explicacao="$(printf '%s\n' "$selecao" | sed '1d')"
+  case "$desfecho" in
+    concluida)
+      echo; echo "ralph: fila de laço concluída na iteração $i."
+      if [ -n "$explicacao" ]; then
+        echo "ralph: o que ficou aberto não é do laço:"
+        printf '%s\n' "$explicacao" | sed 's/^/  /'
+      fi
+      exit 0
+      ;;
+    parada)
+      echo; echo "ralph: a fila parou na iteração $i — desbloqueio é humano:"
+      printf '%s\n' "$explicacao" | sed 's/^/  /'
+      exit 1
+      ;;
+  esac
+  [ -n "$explicacao" ] && printf 'ralph: %s\n' "$explicacao"
+  bloqueadas_antes="$(blocked_tasks "$queue" 2>/dev/null || true)"
 
   head_before="$(git -C "$repo_root" rev-parse HEAD)"
   echo; echo "═══ iteração $i ═══"
@@ -149,17 +175,16 @@ for i in $(seq 1 "$max"); do
   echo; echo "  ── gate ──"
   grep -h 'build-gate:\|^leak:\|^pre-commit:\|^review:' "$logdir/iter-$i.log" 2>/dev/null | tail -12 || true
 
-  # A pergunta é sobre o campo Estado de cada tarefa, nunca sobre a presença de uma linha
-  # em qualquer ponto do arquivo: varrer o arquivo inteiro atrás da linha de bloqueio fazia
-  # toda rodada posterior a um bloqueio morrer na primeira iteração, sem dizer qual tarefa.
-  bloqueadas="$(blocked_tasks "$queue")"
-  if [ -n "$bloqueadas" ]; then
+  # Tarefa bloqueada nesta iteração não é iteração sem commit: o portão chegou ao teto e
+  # liberou o turno de propósito. Ela é anunciada com o motivo, e a próxima volta decide pela
+  # seleção se a fila ainda anda — o bloqueio só para a rodada quando segura o que vem depois.
+  bloqueadas="$(blocked_tasks "$queue" 2>/dev/null || true)"
+  if [ "$bloqueadas" != "$bloqueadas_antes" ] && [ -n "$bloqueadas" ]; then
     echo "ralph: tarefa bloqueada — desbloqueio é humano:"
-    printf '  %s\n' $bloqueadas
     for b in $bloqueadas; do
-      printf '    %s\n' "$(task_field "$queue" "$b" Bloqueio)"
+      printf '  %s: %s\n' "$b" "$(task_field "$queue" "$b" Bloqueio)"
     done
-    exit 1
+    continue
   fi
 
   if [ "$(git -C "$repo_root" rev-parse HEAD)" = "$head_before" ]; then

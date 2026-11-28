@@ -219,9 +219,29 @@ fi
 # ---- Camada de fila (degrada com graca quando a fila nao existe) ------------------------
 # Com a fila presente, o gate conta tentativas, exige fechamento de tarefa e commita por
 # tarefa. Sem fila, tudo abaixo fica inerte e o gate age so como portao.
+#
+# A fila e o tasks.md da feature que o Spec Kit aponta, lido pelo `fila.py` atraves do `uv`.
+# Sem o `uv` com um turno de tarefa registrado, o portao retem em vez de cair para portao
+# simples: seguir sem a camada de fila e fechar o turno sem contar tentativa nem conferir a
+# tarefa, e o que segue e um laco que commita sozinho.
+if [ -f "$turn_task_file" ] && ! fila_disponivel; then
+  echo "build-gate: uv nao esta no caminho de busca — a fila do Spec Kit nao pode ser lida." >&2
+  echo "build-gate: turno retido; isto e dependencia de ambiente, nao correcao de codigo." >&2
+  echo "build-gate: instale com 'winget install astral-sh.uv', 'brew install uv' ou o" >&2
+  echo "build-gate: instalador de https://docs.astral.sh/uv/." >&2
+  exit 2
+fi
 
 queue=""
 queue="$(tasks_file 2>/dev/null || true)"
+
+# Fila fora do template com turno de tarefa registrado: o portao nao adivinha qual linha e a
+# tarefa do turno. Fechar ou commitar a partir de uma leitura chutada e pior que parar.
+if [ -n "$queue" ] && [ -f "$turn_task_file" ] && ! fila_erro="$(tasks_valida 2>&1)"; then
+  echo "build-gate: o tasks.md da feature nao pode ser lido — $fila_erro" >&2
+  echo "build-gate: turno retido; corrija o tasks.md para o formato do Spec Kit." >&2
+  exit 2
+fi
 
 # Dois papeis distintos:
 #  active_task — em-andamento agora; alvo da contagem de tentativas quando o portao falha.
@@ -538,10 +558,33 @@ run_tests() {
     out="$(dotnet test "$t" 2>&1)"
     st=$?
     if [ "$st" -ne 0 ]; then
+      vermelho_da_tarefa_de_teste "$t" "$out" && continue
       report_failure "dotnet test ($t)" "$out"
     fi
   done
   return 0
+}
+
+# vermelho_da_tarefa_de_teste <suite> <saida> — 0 quando o vermelho e o que a tarefa de teste
+# do Spec Kit deve deixar: a tarefa do turno fica sob `### Tests for User Story N` e todo teste
+# que falhou foi acrescentado por este turno. O Spec Kit manda escrever esses testes primeiro e
+# ve-los falhar; reprova-los bloquearia a tarefa de teste em tres voltas.
+#
+# Qualquer outro vermelho segue o caminho normal: teste que ja existia, teste que nao compila,
+# e o mesmo teste na tarefa de implementacao, onde ele tem de passar.
+vermelho_da_tarefa_de_teste() {
+  local suite="$1" saida="$2" arquivo falhos
+  [ "$turn_loop" -eq 1 ] && [ -n "$turn_task" ] || return 1
+  arquivo="$(mktemp)"
+  printf '%s' "$saida" > "$arquivo"
+  if falhos="$(vermelho_esperado "$turn_task" "$arquivo" 2>/dev/null)"; then
+    rm -f "$arquivo"
+    echo "build-gate: vermelho esperado em $suite — ${turn_task} e tarefa de teste, e so" >&2
+    echo "build-gate: falharam testes que este turno acrescentou: ${falhos}." >&2
+    return 0
+  fi
+  rm -f "$arquivo"
+  return 1
 }
 
 run_tests
@@ -550,16 +593,17 @@ run_tests
 # So entra aqui com tarefa de laco registrada no inicio do turno. Sem fila, ou tarefa
 # manual, o gate cai direto no encerramento verde abaixo.
 if [ "$turn_loop" -eq 1 ]; then
-  # Verificacao de fechamento: portao verde mas a tarefa do turno segue em-andamento.
-  # Nao conta tentativa; apenas instrui o agente a atualizar a fila.
+  # Verificacao de fechamento: portao verde mas a linha da tarefa do turno continua sem o
+  # `[X]` que o implement do Spec Kit escreve ao concluir. Nao conta tentativa: nao houve
+  # reprovacao, houve trabalho por fechar.
   turn_state="$(task_field "$queue" "$turn_task" Estado)"
-  if [ "$turn_state" = "em-andamento" ]; then
-    echo "build-gate: ${turn_task} continua em-andamento com o portao verde." >&2
-    echo "build-gate: atualize a fila — mova a tarefa para concluída antes de encerrar o turno." >&2
+  if [ "$turn_state" != "concluída" ]; then
+    echo "build-gate: ${turn_task} continua sem o [X] no tasks.md com o portao verde." >&2
+    echo "build-gate: marque a linha da tarefa com [X] antes de encerrar o turno." >&2
     exit 2
   fi
 
-  # Commit por tarefa: a tarefa do turno acabou de ir para concluída.
+  # Commit por tarefa: a linha da tarefa do turno ganhou o `[X]`.
   if [ "$turn_state" = "concluída" ]; then
     # Staging explicito: rastreados modificados ou removidos, mais nao-rastreados que o
     # controle de versao nao ignora. Nunca o atalho que prepara tudo indiscriminadamente.
@@ -623,6 +667,9 @@ if [ "$turn_loop" -eq 1 ]; then
       reter_ou_bloquear "commit recusado: $(printf '%s' "$commit_err" | head -n1)"
     fi
     echo "build-gate: commit de ${turn_task} — \"$msg\"." >&2
+    # A tarefa sai de em andamento no estado do laco. A conclusao em si e o `[X]` que acabou
+    # de entrar no commit; o estado so deixa de apontar a tarefa como a da vez.
+    set_field "$queue" "$turn_task" Estado "concluída"
   fi
 fi
 

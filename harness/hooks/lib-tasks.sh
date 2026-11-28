@@ -1,271 +1,107 @@
 #!/usr/bin/env bash
-# Biblioteca da fila de trabalho, para ser carregada com source pelo gate de build.
+# Biblioteca da fila de trabalho, para ser carregada com source pelo portao e pelo laco.
 #
-# Nada aqui roda ao ser carregado: sao apenas definicoes de funcao. Toda escrita na fila
-# e por substituicao de linha dentro do bloco de uma tarefa; o arquivo nunca e regravado
-# por inteiro, para que o texto livre de cada tarefa sobreviva intacto.
+# Nada aqui roda ao ser carregado: sao apenas definicoes de funcao.
 #
-# Contrato do bloco:
-#   ## <id> — <titulo>
-#   Fila: loop | manual
-#   Estado: pendente | em-andamento | concluída | bloqueada
-#   Tentativas: <n>
-#   Depende de: ...
-#   (texto livre)
-# O bloco vai do cabecalho ate a linha antes do proximo cabecalho de nivel dois, ou o fim.
+# A fila e o `tasks.md` do Spec Kit, na feature que o proprio Spec Kit aponta. Ler a fila,
+# guardar o estado do laco e decidir qual tarefa anda sao trabalho de dado estruturado, e por
+# isso vivem em Python, em `fila.py`, ao lado deste arquivo; as funcoes abaixo sao a casca que
+# os ganchos e o laco chamam. O estado do laco — em andamento, tentativas, bloqueio — fica fora
+# da fila, num JSON por feature: a fila so ganha o `[X]` que o implement do Spec Kit escreve.
 #
-# A linha `Bloqueio:` e parte do estado, nao anotacao livre: ela e escrita quando a tarefa
-# atinge o teto de tentativas e removida assim que o estado deixa de ser bloqueada.
-
-# tasks_file — imprime o caminho da fila e retorna zero se ela existir; nao-zero se ausente
-# ou nao declarada no perfil. O nome do arquivo vem do perfil do repositorio: nenhum `.sh`
-# do harness cita o nome de um repositorio.
-tasks_file() {
-  local root f
-  [ -n "${PERFIL_FILA:-}" ] || return 1
-  root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-  f="$root/$PERFIL_FILA"
-  [ -f "$f" ] || return 1
-  printf '%s\n' "$f"
-}
-
-# task_block_range <arquivo> <id> — imprime "linha_inicial linha_final" (base 1, inclusivo)
-# do bloco da tarefa. Retorna nao-zero se o bloco nao existir.
-task_block_range() {
-  local file="$1" id="$2"
-  awk -v id="$id" '
-    $0 ~ "^## " id " " || $0 == "## " id {
-      start = NR; next
-    }
-    start && /^## / && !found {
-      print start, NR - 1; found = 1; exit
-    }
-    { last = NR }
-    END {
-      if (start && !found) print start, last
-    }
-  ' "$file"
-}
-
-# task_field <arquivo> <id> <campo> — imprime o valor do campo dentro do bloco.
-task_field() {
-  local file="$1" id="$2" field="$3" range start end
-  range="$(task_block_range "$file" "$id")" || return 1
-  [ -n "$range" ] || return 1
-  start="${range% *}"; end="${range#* }"
-  awk -v s="$start" -v e="$end" -v f="$field" '
-    NR >= s && NR <= e && $0 ~ "^" f ":" {
-      sub("^" f ": *", ""); print; exit
-    }
-  ' "$file"
-}
-
-# task_title <arquivo> <id> — imprime o titulo (tudo apos "— " no cabecalho do bloco).
-task_title() {
-  local file="$1" id="$2" range start
-  range="$(task_block_range "$file" "$id")" || return 1
-  start="${range% *}"
-  # separador em travessao; recorta apos a primeira ocorrencia.
-  sed -n "${start}p" "$file" | sed 's/^## [^—]*— //'
-}
-
-# task_queue <arquivo> <id> — imprime a fila (loop | manual | vazio).
-task_queue() {
-  task_field "$1" "$2" "Fila"
-}
-
-# _rewrite_line <arquivo> <n> <conteudo> — troca a linha n do arquivo, preservando o resto.
-# Copia linha a linha para um temporario e move por cima; nunca edicao no lugar.
+# O primeiro argumento das funcoes que recebem `<arquivo>` e o caminho que `tasks_file`
+# devolveu. Ele continua na assinatura para que quem chama mude so onde o comportamento muda;
+# a feature e resolvida de novo a cada chamada, pela mesma regra.
 #
-# O conteudo entra pelo ambiente, e nao por `-v`: `awk` interpreta sequencias de escape no
-# valor de uma atribuicao de linha de comando, entao um texto com barra invertida chega
-# adulterado — um caminho do Windows perde cada `\U`, `\A`, `\T`, sobra a letra sozinha, e
-# ainda sai um aviso por escape no fluxo de erro. `ENVIRON` nao passa por essa expansao.
-_rewrite_line() {
-  local file="$1" n="$2" content="$3" tmp
-  tmp="$(mktemp)"
-  TAREFAS_AWK_CONTEUDO="$content" \
-    awk -v n="$n" 'NR == n { print ENVIRON["TAREFAS_AWK_CONTEUDO"]; next } { print }' \
-    "$file" > "$tmp"
-  mv "$tmp" "$file"
+# Dependencia: `uv`, que resolve o interpretador. Sem ele nenhuma funcao responde, e quem
+# chama decide a degradacao — o portao retem, porque o que segue e um laco que commita
+# sozinho.
+
+_lib_tasks_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# fila_disponivel — 0 quando o `uv` esta no caminho de busca.
+fila_disponivel() { command -v uv >/dev/null 2>&1; }
+
+# _fila <comando> [argumentos] — chama `fila.py` com a raiz do repositorio, as tarefas manuais
+# e o teto de tentativas do perfil.
+_fila() {
+  local raiz m extras=()
+  if ! fila_disponivel; then
+    echo "lib-tasks: uv nao esta no caminho de busca — a fila do Spec Kit nao pode ser lida." >&2
+    return 127
+  fi
+  raiz="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+  for m in "${PERFIL_MANUAL[@]:-}"; do
+    [ -n "$m" ] && extras+=(--manual "$m")
+  done
+  # Sem bytecode gravado: ao lado dos ganchos ele seria arquivo novo na instalacao, que a
+  # conferencia de integridade acusaria a cada rodada.
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$_lib_tasks_dir/fila.py" --raiz "$raiz" \
+    ${extras[@]+"${extras[@]}"} --teto "${PERFIL_TENTATIVAS_TETO:-3}" "$@"
 }
 
-# remove_line_from_block <arquivo> <id> <prefixo> — apaga do bloco a linha que comeca com o
-# prefixo, se houver. Silencioso quando nao ha.
-remove_line_from_block() {
-  local file="$1" id="$2" prefix="$3" range start end tmp
-  range="$(task_block_range "$file" "$id")" || return 0
-  [ -n "$range" ] || return 0
-  start="${range% *}"; end="${range#* }"
-  tmp="$(mktemp)"
-  awk -v s="$start" -v e="$end" -v p="$prefix" '
-    NR >= s && NR <= e && index($0, p) == 1 { next }
-    { print }
-  ' "$file" > "$tmp"
-  mv "$tmp" "$file"
-}
+# tasks_file — imprime o caminho do tasks.md da feature apontada; nao-zero se nenhuma estiver
+# apontada ou se ela nao tiver tasks.md.
+tasks_file() { _fila caminho; }
 
-# set_field <arquivo> <id> <campo> <valor> — substitui a linha "Campo:" dentro do bloco.
-# Retorna nao-zero se o bloco nao existir ou o campo nao estiver presente nele.
-#
-# Efeito colateral deliberado: mover Estado para qualquer valor que nao seja bloqueada apaga
-# a linha Bloqueio do bloco. Ela descreve por que a tarefa parou, e uma tarefa que voltou a
-# andar nao tem por que parou. Deixada para tras, ela fazia toda rodada seguinte morrer na
-# primeira iteracao, porque a verificacao do laco varria o arquivo inteiro atras dessa linha.
+# tasks_valida — 0 quando o tasks.md segue o template do Spec Kit; senao diz por que, no
+# fluxo de erro.
+tasks_valida() { _fila valida; }
+
+# fila_aviso_de_versao — imprime o aviso quando a versao do Spec Kit do repositorio nao e uma
+# das testadas; nada quando e.
+fila_aviso_de_versao() { _fila versao; }
+
+# task_field <arquivo> <id> <campo> — Estado, Tentativas, Bloqueio, Fila ou Titulo. O Estado
+# e `concluída` quando a linha tem `[X]`, e senao o que o laco guardou, ou `pendente`.
+task_field() { _fila campo "$2" "$3"; }
+
+# task_title <arquivo> <id> — a descricao da tarefa, sem id nem marcadores.
+task_title() { _fila campo "$2" Titulo; }
+
+# task_queue <arquivo> <id> — `loop` ou `manual`, pela lista manual do perfil.
+task_queue() { _fila campo "$2" Fila; }
+
+# task_block <arquivo> <id> — a tarefa no contexto da fase, com o escopo que ela declara.
+task_block() { _fila bloco "$2"; }
+
+# set_field <arquivo> <id> <campo> <valor> — grava no estado do laco, nunca na fila. Campos:
+# Estado e Tentativas.
 set_field() {
-  local file="$1" id="$2" field="$3" value="$4" range start end target
-  range="$(task_block_range "$file" "$id")" || return 1
-  [ -n "$range" ] || return 1
-  start="${range% *}"; end="${range#* }"
-  target="$(awk -v s="$start" -v e="$end" -v f="$field" '
-    NR >= s && NR <= e && $0 ~ "^" f ":" { print NR; exit }
-  ' "$file")"
-  [ -n "$target" ] || return 1
-  _rewrite_line "$file" "$target" "$field: $value"
-  if [ "$field" = "Estado" ] && [ "$value" != "bloqueada" ]; then
-    remove_line_from_block "$file" "$id" "Bloqueio:"
-  fi
+  local campo
+  case "$3" in
+    Estado) campo=estado ;;
+    Tentativas) campo=tentativas ;;
+    *) echo "lib-tasks: campo que o laco nao guarda: $3" >&2; return 1 ;;
+  esac
+  _fila grava "$2" "$campo=$4"
 }
 
-# append_line_to_block <arquivo> <id> <linha> — insere uma linha logo apos o ultimo campo
-# do bloco (a ultima linha nao vazia entre o cabecalho e a primeira linha em branco),
-# antes do texto livre, sem tocar no que ja existe.
-append_line_to_block() {
-  local file="$1" id="$2" line="$3" range start end insert tmp
-  range="$(task_block_range "$file" "$id")" || return 1
-  start="${range% *}"; end="${range#* }"
-  # ponto de insercao: primeira linha em branco a partir do cabecalho; se nao houver
-  # dentro do bloco, ao fim do bloco.
-  insert="$(awk -v s="$start" -v e="$end" '
-    NR > s && NR <= e && $0 == "" { print NR - 1; exit }
-    NR == e { print e }
-  ' "$file")"
-  tmp="$(mktemp)"
-  # Pelo ambiente, e nao por `-v`, pelo mesmo motivo de `_rewrite_line`: a linha inserida aqui
-  # e o resumo da falha, que carrega caminho absoluto.
-  TAREFAS_AWK_LINHA="$line" \
-    awk -v n="$insert" 'NR == n { print; print ENVIRON["TAREFAS_AWK_LINHA"]; next } { print }' \
-    "$file" > "$tmp"
-  mv "$tmp" "$file"
-}
+# in_progress_task <arquivo> — o id da tarefa em andamento. Nenhuma → nada, retorna zero.
+# Duas ou mais → erro no fluxo de erro, retorna 2.
+in_progress_task() { _fila em-andamento; }
 
-# in_progress_task <arquivo> — imprime o id da unica tarefa em-andamento.
-# Nenhuma → imprime nada, retorna zero. Duas ou mais → erro no stderr, retorna 2.
-in_progress_task() {
-  local file="$1" ids
-  ids="$(awk '
-    /^## / { id = $2 }
-    /^Estado: *em-andamento/ && id { print id }
-  ' "$file")"
-  local count
-  count="$(printf '%s' "$ids" | grep -c . || true)"
-  if [ "$count" -gt 1 ]; then
-    echo "lib-tasks: mais de uma tarefa em-andamento; a fila deve ter no maximo uma:" >&2
-    printf '%s\n' "$ids" >&2
-    return 2
-  fi
-  printf '%s' "$ids"
-}
+# blocked_tasks <arquivo> — um id por linha, de cada tarefa aberta bloqueada.
+blocked_tasks() { _fila bloqueadas; }
 
-# blocked_tasks <arquivo> — imprime, um por linha, o id de cada tarefa bloqueada.
-# O laco usa isto para nomear a tarefa ao parar. A pergunta e sobre o campo Estado da
-# tarefa, nunca sobre a presenca da linha Bloqueio em qualquer ponto do arquivo.
-blocked_tasks() {
-  awk '
-    /^## / { id = $2 }
-    /^Estado: *bloqueada/ && id { print id }
-  ' "$1"
-}
+# fila_seleciona — o que o laco faz agora. Primeira linha: `executar <id>`, `concluida` ou
+# `parada`; as seguintes explicam.
+fila_seleciona() { _fila seleciona; }
 
-# ha_trabalho_pendente <arquivo> — 0 quando existe tarefa de laco que o agente pode pegar
-# nesta iteracao, 1 quando nao existe.
+# registrar_tentativa <arquivo> <id> <resumo> — conta uma tentativa e decide se a tarefa
+# ainda tem folga ou se bateu o teto.
 #
-# A pergunta NAO e "existe tarefa de laco pendente": e "existe tarefa de laco que a regra de
-# selecao escolheria". As duas divergem quando uma tarefa de laco depende de tarefa que nunca
-# conclui — dependencia manual, por exemplo. Sem avaliar a dependencia, o laco acredita que
-# ha trabalho, gasta uma iteracao inteira para o agente descobrir que nao ha, e encerra pelo
-# caminho de erro anunciando que a iteracao nao produziu commit. O desfecho correto e a fila
-# ter acabado.
-ha_trabalho_pendente() {
-  awk '
-    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-    /^## /          { id = $2; ordem[++n] = id; next }
-    /^Fila: /       { if (id) fila[id]   = trim(substr($0, 7));  next }
-    /^Estado: /     { if (id) estado[id] = trim(substr($0, 9));  next }
-    /^Depende de: / { if (id) dep[id]    = trim(substr($0, 13)); next }
-    END {
-      for (i = 1; i <= n; i++) {
-        t = ordem[i]
-        if (fila[t] != "loop") continue
-        if (estado[t] == "em-andamento") exit 0
-        if (estado[t] != "pendente") continue
-        elegivel = 1
-        m = split(dep[t], ds, ",")
-        for (j = 1; j <= m; j++) {
-          d = trim(ds[j])
-          if (d == "" || d == "—" || d == "-") continue
-          if (estado[d] != "concluída") { elegivel = 0; break }
-        }
-        if (elegivel) exit 0
-      }
-      exit 1
-    }
-  ' "$1"
-}
-
-# tarefas_inelegiveis <arquivo> — tarefas de laco pendentes que a regra de selecao nunca
-# escolheria, com a dependencia que as trava. Serve para o laco explicar por que parou.
-tarefas_inelegiveis() {
-  awk '
-    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-    /^## /          { id = $2; ordem[++n] = id; next }
-    /^Fila: /       { if (id) fila[id]   = trim(substr($0, 7));  next }
-    /^Estado: /     { if (id) estado[id] = trim(substr($0, 9));  next }
-    /^Depende de: / { if (id) dep[id]    = trim(substr($0, 13)); next }
-    END {
-      for (i = 1; i <= n; i++) {
-        t = ordem[i]
-        if (fila[t] != "loop" || estado[t] != "pendente") continue
-        m = split(dep[t], ds, ",")
-        for (j = 1; j <= m; j++) {
-          d = trim(ds[j])
-          if (d == "" || d == "—" || d == "-") continue
-          if (estado[d] != "concluída")
-            print t " (depende de " d ", que esta " (fila[d] == "manual" ? "na fila manual" : estado[d]) ")"
-        }
-      }
-    }
-  ' "$1"
-}
-
-# registrar_tentativa <arquivo> <id> <resumo> — conta uma tentativa na tarefa e decide se
-# ela ainda tem folga ou se bateu o teto.
-#
-# Este e o unico lugar que sabe o que "terceira falha" significa. Antes, so a reprovacao de
-# build, estilo e teste checava o teto; as reprovacoes por vazamento e por finding de revisao
-# incrementavam o contador e nunca bloqueavam, entao um falso positivo teimoso queimava a
-# rodada inteira numa tarefa so, com a contagem subindo e nenhuma linha de Bloqueio escrita.
+# Este e o unico lugar que sabe o que a enesima falha significa. Build, estilo, teste,
+# vazamento, segredo e revisao passam todos por aqui.
 #
 # Retorna:
 #   0  — contou a tentativa, ainda ha folga (o chamador retem o turno)
-#   10 — atingiu o teto; a tarefa foi marcada bloqueada com linha de Bloqueio
-registrar_tentativa() {
-  local file="$1" id="$2" resumo="$3" attempts next teto
-  teto="${PERFIL_TENTATIVAS_TETO:-3}"
-  attempts="$(task_field "$file" "$id" Tentativas)"
-  [ -n "$attempts" ] || attempts=0
-  next=$((attempts + 1))
-  if [ "$next" -ge "$teto" ]; then
-    set_field "$file" "$id" Estado "bloqueada"
-    set_field "$file" "$id" Tentativas "$next"
-    [ -n "$resumo" ] || resumo="falha repetida sem resumo"
-    remove_line_from_block "$file" "$id" "Bloqueio:"
-    append_line_to_block "$file" "$id" "Bloqueio: $resumo"
-    return 10
-  fi
-  set_field "$file" "$id" Tentativas "$next"
-  return 0
-}
+#   10 — atingiu o teto; a tarefa foi marcada bloqueada, com o resumo como motivo
+registrar_tentativa() { _fila tentativa "$2" "${3:-}"; }
+
+# vermelho_esperado <id> <arquivo-com-a-saida-do-teste> — 0 quando a tarefa e de teste e todo
+# teste que falhou foi acrescentado pelo turno. Imprime os testes que falharam.
+vermelho_esperado() { _fila vermelho-esperado "$1" "$2"; }
 
 # caminho_ignoravel <caminho> — 0 quando o caminho e artefato que o harness nunca prepara
 # para commit. Definido num lugar so porque duas decisoes dependem dele e precisam

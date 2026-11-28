@@ -78,6 +78,12 @@ mkdir -p "$alvo/hooks" "$alvo/agents" "$alvo/skills"
 for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh lib-gitleaks.sh lib-turno.sh lib-desfecho.sh mark-build-pending.sh; do
   cp "$here/hooks/$f" "$alvo/hooks/$f"
 done
+# Os modulos Python da fila e do estado do laco vao todos, ao lado da casca que os chama: o
+# `fila.py` importa os vizinhos pelo diretorio em que esta.
+for f in "$here/hooks/"*.py; do
+  [ -e "$f" ] || continue
+  cp "$f" "$alvo/hooks/$(basename "$f")"
+done
 # Todas as definicoes de agente, e nao so as que o perfil deste repositorio invoca. Definicao
 # instalada e nao usada nao custa nada; definicao ausente que o perfil nomeia custa silencio —
 # a invocacao falha e o portao classifica como indisponibilidade, liberando o turno sem
