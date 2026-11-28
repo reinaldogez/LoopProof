@@ -95,6 +95,10 @@ e o que já existe em bash só é portado com o fixture verde antes e depois da 
 - **O que roda no portão e nos ganchos usa só a biblioteca padrão.** Nada ali pode depender de
   baixar pacote na hora do turno. Biblioteca de terceiros só em ferramenta de quem opera, e
   declarada no próprio script, para o `uv` resolver.
+- **Todo código Python é legível e pythônico.** PEP 8, *type hints* em toda assinatura,
+  `pathlib` para caminho, `dataclass` para dado com forma, função pequena com nome que diz o
+  que faz, e a biblioteca padrão antes de qualquer pacote. Formatação e lint por `ruff`
+  (`uvx ruff format` e `uvx ruff check`), sem exceção desligada sem a razão escrita ao lado.
 - **Testes de Python são `pytest`, em `harness/tests/`.** Eles não substituem o fixture: o
   fixture continua sendo a prova de ponta a ponta.
 - **Faltar `uv` segue a mesma regra das outras dependências:** o portão retém, porque o laço
