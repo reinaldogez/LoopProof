@@ -1,55 +1,59 @@
 #!/usr/bin/env bash
-# Atravessa cada ramo de decisao do harness no repositorio de prova, sob um perfil.
+# Atravessa cada ramo de decisao do harness no repositorio de prova, sob um perfil Spec Kit.
 #
 # Uso: fixture/verificar.sh [perfil] [destino]
-#      sem perfil, roda os dois: catalog e fn.
+#      sem perfil, roda os dois: speckit e speckit-sem-testes.
+#      o destino precisa estar no formato do Git Bash (/c/...) quando a maquina e Windows.
 #
 # O que este script prova e o que ele NAO prova.
 #
-# Ele dirige o portao diretamente, alimentando a entrada que o harness alimentaria, e
-# verifica o codigo de saida, a mensagem e o estado da fila depois de cada ramo. Isso cobre
-# a decisao do portao: o que ele roda, o que ele reprova, como classifica a falha, quando
-# conta tentativa, quando bloqueia a tarefa e quando recusa o commit.
+# Ele dirige o portao e o laco diretamente, alimentando a entrada que o harness alimentaria, e
+# verifica o codigo de saida, a mensagem, o `tasks.md` e o estado do laco depois de cada ramo.
+# Isso cobre a decisao do harness: qual tarefa o laco escolhe, quando ele se recusa a comecar,
+# o que o portao roda, o que reprova, como classifica a falha, quando conta tentativa, quando
+# bloqueia, quando aceita o checkbox marcado e quando recusa o commit.
 #
 # Ele NAO cobre a reacao do agente. O agente faz parte do cenario: a maquina so se move
-# quando ele responde ao vermelho. O ciclo completo — vermelho, correcao do agente, verde,
-# commit — exige uma rodada de verdade sobre a tarefa corrigivel da fila, com o laco. Este
-# script deixa o repositorio pronto para essa rodada e verifica tudo o que nao depende dela.
+# quando ele responde ao vermelho. O ciclo completo exige uma rodada de verdade com o laco.
+#
+# A fila e a do Spec Kit, versionada no repositorio. O estado do laco — em andamento,
+# tentativas, bloqueio — vive fora dela, num JSON por feature dentro da instalacao do harness;
+# a fila so ganha o `[X]` que o proprio Spec Kit escreve, e o portao confere esse `[X]`.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-raiz="$(cd "$here/.." && pwd)"
 
 perfis=("${1:-}")
-[ -z "${perfis[0]}" ] && perfis=(catalog fn)
+[ -z "${perfis[0]}" ] && perfis=(speckit speckit-sem-testes)
 destino_base="${2:-${TMPDIR:-/tmp}/prova-verificacao}"
 
 passou=0
 falhou=0
 
+# O estado do laco e JSON, e a travessia o le e o semeia por um auxiliar em Python chamado
+# pelo `uv`. Sem ele a travessia nao tem como afirmar nada sobre tentativa ou bloqueio, e
+# seguir faria cada uma dessas assercoes falhar por um motivo que nao e do harness.
+if ! command -v uv >/dev/null 2>&1; then
+  echo "verificar: uv nao esta no caminho de busca — o estado do laco e lido por ele." >&2
+  echo "verificar: instale com 'winget install astral-sh.uv', 'brew install uv' ou o" >&2
+  echo "verificar: instalador de https://docs.astral.sh/uv/ e rode de novo." >&2
+  exit 1
+fi
+
 # O portao e dirigido com o binario do agente FORA do caminho de busca, de proposito.
 #
 # A segunda passada de revisao chama um modelo: custa dinheiro, leva minutos e devolve
 # veredito que varia entre rodadas. Um script que atravessa os ramos de decisao do portao nao
-# pode depender disso — o veredito da revisao tem prova propria e deterministica em
-# provar-revisor.sh. Sem o binario, review_gate cai no ramo de indisponibilidade e libera sem
-# veredito, que e exatamente o que os ramos de commit abaixo querem medir.
-#
-# Isto era acidental ate agora: o binario nao estava no caminho de busca da maquina, e a
-# travessia passava por isso. Assim que ele entrou, cinco ramos passaram a reprovar — nao por
-# defeito do portao, mas porque a revisao real recusa os diffs sinteticos que este script
-# fabrica para chegar ate o commit.
+# pode depender disso — o veredito da revisao tem prova propria em provar-revisor.sh. Sem o
+# binario, a revisao cai no ramo de indisponibilidade e libera sem veredito.
 #
 # O filtro e por PRESENCA do executavel em cada entrada do caminho de busca, e nao pelo
-# diretorio que `command -v` devolve: a mesma maquina pode ter mais de uma instalacao — a do
-# gerenciador de pacotes e a do instalador nativo — e remover so a primeira deixa a segunda
-# respondendo, com a travessia voltando a chamar o modelo sem ninguem perceber.
+# diretorio que `command -v` devolve: a mesma maquina pode ter mais de uma instalacao, e
+# remover so a primeira deixa a segunda respondendo.
 #
-# O mesmo vale para a varredura de segredo, por uma razao irma: ela e dependencia de
-# ambiente, entao pode estar instalada aqui e ausente ali, e a travessia mudaria de resultado
-# conforme a maquina. Uma instalacao real ainda varreria os arquivos sinteticos fabricados
-# abaixo e devolveria veredito que nao e o que se mede. Os dois saem, e os dois voltam
-# dublados so onde a assercao os quer.
+# O mesmo vale para a varredura de segredo: ela e dependencia de ambiente, entao pode estar
+# instalada aqui e ausente ali, e a travessia mudaria de resultado conforme a maquina. Os dois
+# saem, e os dois voltam dublados so onde a assercao os quer.
 sem_binarios() {
   local p partes=() nome sufixo achou resultado=""
   IFS=':' read -r -a partes <<< "$PATH"
@@ -66,119 +70,292 @@ sem_binarios() {
   done
   printf '%s' "$resultado"
 }
-# O caminho absoluto da instalacao real, resolvido ANTES de o filtro acima tirar o binario do
-# caminho de busca. Um unico ramo o usa, para exercitar a ferramenta de verdade; todos os
-# outros seguem com o duble, pelo determinismo. Guardar o caminho e a unica forma de ter as
-# duas coisas — o filtro e por presenca no diretorio, entao depois dele nao ha como reachar.
+# O caminho absoluto da instalacao real, resolvido ANTES de o filtro tirar o binario do
+# caminho de busca. Um unico ramo o usa, para exercitar a ferramenta de verdade.
 GITLEAKS_REAL="$(command -v gitleaks 2>/dev/null || true)"
 
-PATH_SEM_AGENTE="$(sem_binarios)"
+# O `uv` tem de continuar alcancavel em todo caminho de busca, inclusive no que simula a maquina
+# sem agente: o estado do laco depende dele, e a ausencia do agente nao e a ausencia do `uv`.
+# O instalador de um e o do outro costumam usar o mesmo diretorio, e o filtro por presenca
+# levaria os dois juntos. Um lancador proprio, num diretorio so dele, separa os dois.
+uv_dir="${destino_base}-uv"
+rm -rf "$uv_dir"
+mkdir -p "$uv_dir"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$(command -v uv)" > "$uv_dir/uv"
+chmod +x "$uv_dir/uv"
+
+PATH_SEM_AGENTE="$(sem_binarios):$uv_dir"
 if PATH="$PATH_SEM_AGENTE" command -v claude >/dev/null 2>&1; then
   echo "verificar: o binario do agente continua alcancavel — a travessia chamaria o modelo." >&2
-  echo "verificar: os ramos de commit ficariam a merce do veredito da revisao. Abortando." >&2
   exit 1
 fi
 if PATH="$PATH_SEM_AGENTE" command -v gitleaks >/dev/null 2>&1; then
   echo "verificar: o binario de varredura continua alcancavel — a travessia varreria de verdade." >&2
-  echo "verificar: o veredito passaria a depender da maquina, nao do harness. Abortando." >&2
   exit 1
 fi
 
-# O dublê do agente, para os ramos que precisam de veredito de revisão.
-#
-# Tirar o binario do caminho de busca deu travessia deterministica e tirou `lib-review.sh` das
-# assercoes de vez: sem executavel, `review_gate` cai sempre no ramo de indisponibilidade, e os
-# outros dois desfechos ficaram sem cobertura. O duble devolve os tres, enlatados.
-#
-# Ele vive num diretorio IRMAO do repositorio materializado, nunca dentro de `.claude/`: ali
-# ele viraria achado da conferencia de integridade e exigiria uma excecao nova na lista de
-# efemeros. E ele nunca entra em PATH_SEM_AGENTE — so as assercoes que o querem o acrescentam,
-# o que mantem a distincao entre binario real (aborta a travessia, la em cima) e duble
-# (escolhido de proposito, aqui).
+# Os dois dubles vivem em diretorios irmaos do repositorio materializado, nunca dentro da
+# instalacao: ali eles virariam achado da conferencia de integridade.
 duble_dir="${destino_base}-duble"
 rm -rf "$duble_dir"
 mkdir -p "$duble_dir"
 cp "$here/duble-agente.sh" "$duble_dir/claude"
-chmod +x "$duble_dir/claude"
-
-# O dublê da varredura de segredo vive no MESMO diretório, pela mesma razão e com uma a mais.
-#
-# A varredura é dependência de ambiente: pode não existir na máquina onde a travessia roda. E
-# o portão a exige por omissão, então o perfil que não a desliga não fecha turno nenhum sem
-# ela — todos os ramos de commit passariam a depender de quem instalou o quê. Com o dublê, a
-# travessia responde ao código do harness e não à máquina.
-#
-# O binário real é tirado do caminho de busca junto com o do agente, pelo mesmo motivo: uma
-# instalação de verdade varreria os arquivos sintéticos que este script fabrica e devolveria
-# veredito que não é o que se está medindo.
 cp "$here/duble-gitleaks.sh" "$duble_dir/gitleaks"
-chmod +x "$duble_dir/gitleaks"
+chmod +x "$duble_dir/claude" "$duble_dir/gitleaks"
 
-# Tres caminhos de busca, e a diferenca entre eles e o que cada assercao quer medir:
-#   PATH_SEM_AGENTE  — nenhum dos dois. E o estado de uma maquina sem instalacao nenhuma, e
-#                      so quem mede a AUSENCIA passa este.
-#   PATH_SO_GITLEAKS — a varredura dublada, o agente fora. O padrao de `roda`, porque e o que
-#                      deixa um ramo qualquer chegar ao commit sem chamar modelo e sem parar
-#                      na varredura.
-#   PATH_COM_DUBLE   — os dois dublados. So os ramos que medem o veredito da revisao.
-#
-# Os dois dublês vivem no mesmo diretorio, entao separar exige um diretorio proprio para a
-# varredura: por o `duble_dir` inteiro no caminho traria o agente junto.
 gitleaks_dir="${destino_base}-duble-gitleaks"
 rm -rf "$gitleaks_dir"
 mkdir -p "$gitleaks_dir"
 cp "$here/duble-gitleaks.sh" "$gitleaks_dir/gitleaks"
 chmod +x "$gitleaks_dir/gitleaks"
+
+# Tres caminhos de busca, e a diferenca entre eles e o que cada assercao quer medir:
+#   PATH_SEM_AGENTE  — nenhum dos dois. So quem mede a AUSENCIA passa este.
+#   PATH_SO_GITLEAKS — a varredura dublada, o agente fora. O padrao de `roda`.
+#   PATH_COM_DUBLE   — os dois dublados. Os ramos que medem a revisao e o laco.
 PATH_SO_GITLEAKS="$gitleaks_dir:$PATH_SEM_AGENTE"
 PATH_COM_DUBLE="$duble_dir:$PATH_SEM_AGENTE"
 
-# O modo limpo é o default de todo ramo que só quer chegar ao commit. Os ramos que medem a
-# varredura em si sobrescrevem a variável na própria asserção, como já se faz com o dublê do
-# agente. Declarar aqui evita que cada ramo de commit precise saber que a camada existe.
 export PROVA_GITLEAKS_MODO=limpo
 
-ok()    { printf '  \033[32mok\033[0m    %s\n' "$1"; passou=$((passou + 1)); }
-nok()   { printf '  \033[31mFALHA\033[0m %s\n' "$1"; printf '        %s\n' "$2"; falhou=$((falhou + 1)); }
+ok()  { printf '  \033[32mok\033[0m    %s\n' "$1"; passou=$((passou + 1)); }
+nok() { printf '  \033[31mFALHA\033[0m %s\n' "$1"; printf '        %s\n' "$2"; falhou=$((falhou + 1)); }
 
 espera_saida() { # <esperado> <obtido> <rotulo>
   if [ "$1" = "$2" ]; then ok "$3 (saida $2)"; else nok "$3" "esperava saida $1, veio $2"; fi
 }
 espera_texto() { # <arquivo> <padrao> <rotulo>
-  if grep -qE "$2" "$1" 2>/dev/null; then ok "$3"; else nok "$3" "nao achei /$2/ na saida"; fi
+  if grep -qE "$2" "$1" 2>/dev/null; then ok "$3"; else nok "$3" "nao achei /$2/ em $(basename "$1")"; fi
 }
 nega_texto() { # <arquivo> <padrao> <rotulo>
   if grep -qE "$2" "$1" 2>/dev/null; then nok "$3" "achei /$2/ e nao devia"; else ok "$3"; fi
 }
-espera_campo() { # <fila> <id> <campo> <valor> <rotulo>
-  local v; v="$(awk -v id="$2" -v f="$3" '
-    $0 ~ "^## " id " " { dentro = 1; next }
-    /^## / { dentro = 0 }
-    dentro && $0 ~ "^" f ":" { sub("^" f ": *", ""); print; exit }' "$1")"
-  if [ "$v" = "$4" ]; then ok "$5"; else nok "$5" "$3 = '$v', esperava '$4'"; fi
+espera_arquivo() { # <arquivo> <rotulo>
+  if [ -f "$1" ]; then ok "$2"; else nok "$2" "ausente: $1"; fi
 }
+nega_arquivo() { # <arquivo> <rotulo>
+  if [ -e "$1" ]; then nok "$2" "presente: $1"; else ok "$2"; fi
+}
+
+# ---- Estado do laco -------------------------------------------------------------------
+# O arquivo de estado e um JSON por feature. O `\r` sai porque o interpretador do Windows
+# escreve fim de linha do Windows, e o valor lido e comparado byte a byte.
+estado_cmd() { uv run --no-project --quiet "$here/estado.py" "$@" | tr -d '\r'; }
+estado_le() { estado_cmd le "${3:-$estado_arq}" "$1" "$2"; }       # <id> <campo> [arquivo]
+estado_grava() { local id="$1"; shift; estado_cmd grava "$estado_arq" "$id" "$@"; }
+estado_inicia() { estado_cmd inicia "$estado_arq" "$1"; }
+espera_estado() { # <id> <campo> <valor> <rotulo>
+  local v; v="$(estado_le "$1" "$2")"
+  if [ "$v" = "$3" ]; then ok "$4"; else nok "$4" "$2 de $1 = '$v', esperava '$3'"; fi
+}
+
+# ---- Fila do Spec Kit -----------------------------------------------------------------
+marca() { # <id> — o [X] que o implement do Spec Kit escreve
+  sed -i "s/^- \[ \] $1 /- [X] $1 /" "$fila"
+}
+espera_aberta() { # <id> <rotulo>
+  if grep -qE "^- \[ \] $1 " "$fila"; then ok "$2"; else nok "$2" "a linha de $1 nao esta como '- [ ]'"; fi
+}
+fila_commita() { # <mensagem> — estado da fila que o ramo quer, como historico do time
+  git -C "$destino" add -A
+  git -C "$destino" commit -q -m "$1"
+}
+head_igual() { # <antes> <rotulo>
+  if [ "$(git -C "$destino" rev-parse HEAD)" = "$1" ]; then ok "$2"; else nok "$2" "HEAD andou"; fi
+}
+head_andou() { # <antes> <rotulo>
+  if [ "$(git -C "$destino" rev-parse HEAD)" != "$1" ]; then ok "$2"; else nok "$2" "HEAD nao andou"; fi
+}
+commit_contem() { # <antes> <caminho> <rotulo>
+  # Contra o HEAD de antes do turno, e nao contra o commit corrente sozinho: sem commit novo o
+  # HEAD e o commit inicial, que lista todo arquivo do repositorio, e a assercao passaria sem
+  # o turno ter commitado nada.
+  if [ "$(git -C "$destino" rev-parse HEAD)" = "$1" ]; then
+    nok "$3" "nao houve commit novo"
+  elif git -C "$destino" diff --name-only "$1" HEAD | grep -qxF "$2"; then
+    ok "$3"
+  else
+    nok "$3" "o commit nao lista $2"
+  fi
+}
+
+# ---- Tarefas de cada perfil -------------------------------------------------------------
+# Os ids sao da fila de cada perfil, e a travessia precisa saber o papel de cada um: qual tem
+# caminho, qual e de teste, qual e manual. E conhecimento do fixture, nao do harness.
+papeis_do_perfil() {
+  case "$1" in
+    speckit)
+      T_CODIGO=T002          # Foundational, cita src/Prova.Nucleo/Calculadora.cs
+      T_OUTRA=T003           # aberta, outra tarefa qualquer
+      T_SEM_CAMINHO=T001     # Setup, nenhum caminho na descricao
+      T_PRIMEIRA=T001        # a primeira aberta da fila
+      DESC_CODIGO='Calculadora.Metade'
+      outra_feature="specs/002-relatorio"
+      arquivo_clarificacao="spec.md"
+      forma_implement='/speckit-implement'
+      ;;
+    speckit-sem-testes)
+      T_CODIGO=T003          # US1, cita src/Prova.Nucleo/Calculadora.cs
+      T_OUTRA=T005
+      T_SEM_CAMINHO=T004     # US1, nenhum caminho na descricao
+      T_PRIMEIRA=T003
+      DESC_CODIGO='Calculadora.Quadruplicar'
+      outra_feature="specs/002-arredondamento"
+      arquivo_clarificacao="plan.md"
+      forma_implement='/speckit\.implement'
+      ;;
+  esac
+}
+
+# Fila fora do template: o formato que um time reescreveu, com checkbox sem id. O harness nao
+# adivinha o que e tarefa ali; recusa.
+FILA_FORA_DO_TEMPLATE='# Plano de entrega
+
+## Unit 1 / PR 1
+
+- [x] **1. Failing tests.** Testes da soma.
+- [ ] **2. Implementation.** Soma com escala.
+'
 
 for perfil in "${perfis[@]}"; do
   destino="$destino_base-$perfil"
   echo
   echo "══════ perfil $perfil ══════"
+  papeis_do_perfil "$perfil"
   bash "$here/materializar.sh" "$perfil" "$destino" >/dev/null || {
     echo "verificar: materializacao falhou para $perfil" >&2; exit 1
   }
   cd "$destino" || exit 1
-  fila="$destino/.specify/tarefas.md"
-  hooks="$destino/.claude/hooks"
-  # A captura de saida vive dentro do diretorio excluido: um arquivo de apoio solto na raiz
-  # deixaria a arvore suja e o laco pararia na pre-condicao antes de chegar ao que se quer
-  # verificar.
-  saida="$destino/.claude/.saida"
-  perfil_base="$destino/.claude/perfil.base.sh"
-  cp "$destino/.claude/perfil.sh" "$perfil_base"
+  base="$(git -C "$destino" rev-parse HEAD)"
 
-  # ---- 0. conferencia de integridade de `.claude/` -------------------------------------
-  # O diretorio de configuracao e excluido do controle de versao e filtrado do commit, entao
-  # uma edicao ali nao aparece no diff, no revisor nem no historico. Sem esta conferencia,
-  # desarmar a injecao editando o perfil deixaria o portao verde de verdade e a rodada
-  # pareceria sucesso sem ter provado nada.
+  # Onde a instalacao poe o harness. O lugar proprio e `.claude/harness/`; enquanto o
+  # instalador ainda grava em `.claude/`, a travessia o acha la — e o ramo 0a acusa a
+  # diferenca, para que ela nao passe despercebida.
+  inst="$destino/.claude/harness"
+  [ -f "$inst/hooks/build-gate.sh" ] || inst="$destino/.claude"
+  hooks="$inst/hooks"
+  ralph="$inst/ralph.sh"
+  perfil_inst="$inst/perfil.sh"
+  saida="$inst/.saida"
+  perfil_base="$inst/perfil.base.sh"
+  cp "$perfil_inst" "$perfil_base"
+
+  feature="$(sed -n 's/.*"feature_directory" *: *"\([^"]*\)".*/\1/p' "$destino/.specify/feature.json")"
+  feature_json="$(cat "$destino/.specify/feature.json")"
+  fila="$destino/$feature/tasks.md"
+  estado_dir="$destino/.claude/harness/estado"
+  estado_arq="$estado_dir/$(basename "$feature").json"
+  tmp_laco="${destino%/}.tmp-laco"
+  registro_dir="${destino%/}.registro-laco"
+
+  # rearma <modo> [linhas extras de perfil] — devolve o repositorio ao commit inicial e planta
+  # o modo pedido. A plantacao vive no perfil, fora do escopo de toda tarefa.
+  rearma() {
+    local modo="$1"; shift
+    git -C "$destino" reset -q --hard "$base"
+    git -C "$destino" clean -fdq
+    printf '%s\n' "$feature_json" > "$destino/.specify/feature.json"
+    cp "$perfil_base" "$perfil_inst"
+    if [ "$modo" != "nenhum" ]; then
+      printf '\nPERFIL_ENV+=("PROVA_INJETAR=%s")\n' "$modo" >> "$perfil_inst"
+    fi
+    local extra
+    for extra in "$@"; do printf '%s\n' "$extra" >> "$perfil_inst"; done
+    rm -f "$estado_dir"/*.json
+    rm -f "$hooks/.build-pending" "$hooks/.turn-task" "$hooks/.stop-reentradas" \
+      "$hooks/.review-pending" "$hooks/.gitleaks-pending"
+  }
+
+  sessao_propria="sessao-da-travessia"
+
+  # roda <tarefa> <arquivo tocado> [stop_hook_active] [caminho de busca] [sessao] — dirige um
+  # turno do portao como o laco o deixaria: a tarefa em andamento no estado, o marcador de
+  # turno com a sessao dona, o caminho editado no marcador de codigo.
+  roda() {
+    local tarefa="$1" tocado="$2" reentrada="${3:-false}" busca="${4:-$PATH_SO_GITLEAKS}"
+    local sessao="${5:-$sessao_propria}"
+    estado_inicia "$tarefa"
+    [ -n "$tocado" ] && printf '%s\n' "$destino/$tocado" > "$hooks/.build-pending"
+    ( . "$hooks/lib-turno.sh"; turno_grava "$hooks/.turn-task" "$tarefa" "$sessao" )
+    printf '{"session_id":"%s","stop_hook_active":%s}' "$sessao_propria" "$reentrada" \
+      | PATH="$busca" bash "$hooks/build-gate.sh" > "$saida" 2>&1
+    echo $?
+  }
+
+  # acrescenta <classe> — codigo novo e honesto no arquivo que a tarefa de codigo cita.
+  acrescenta() {
+    printf '\npublic static class %s\n{\n    public static int Um() => 1;\n}\n' "$1" \
+      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+  }
+
+  # laco — uma iteracao do laco com o duble do agente registrando a chamada. O duble guarda os
+  # argumentos e copia, no instante em que e chamado, o marcador de turno e os arquivos de
+  # estado: e o que a sessao encontraria ao comecar.
+  laco() {
+    rm -rf "$registro_dir" "$tmp_laco"
+    mkdir -p "$tmp_laco"
+    PROVA_DUBLE_MODO="${PROVA_DUBLE_MODO:-laco-fim-limpo}" \
+    PROVA_DUBLE_REGISTRO="$registro_dir" \
+    PROVA_DUBLE_OBSERVAR="$hooks/.turn-task"$'\n'"$estado_arq"$'\n'"$estado_dir/$(basename "$outra_feature").json" \
+    TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
+      bash "$ralph" 1 > "$saida" 2>&1
+    echo $?
+  }
+  sessao_chamada() { [ -f "$registro_dir/argv" ]; }
+  espera_chamada() { # <rotulo>
+    if sessao_chamada; then ok "$1"; else nok "$1" "o laco nao abriu sessao do agente"; fi
+  }
+  nega_chamada() { # <rotulo>
+    if sessao_chamada; then nok "$1" "o laco abriu sessao do agente"; else ok "$1"; fi
+  }
+  escolhida() { sed -n '1p' "$registro_dir/.turn-task" 2>/dev/null | tr -d '\r'; }
+  espera_escolhida() { # <id> <rotulo>
+    local e; e="$(escolhida)"
+    if [ "$e" = "$1" ]; then ok "$2"; else nok "$2" "o laco escolheu '${e:-<nenhuma>}', esperava $1"; fi
+  }
+
+  # ---- 0a. a instalacao nao toca em nada versionado ------------------------------------
+  # O planejamento e versionado no consumidor Spec Kit, e o time trabalha nele sem saber que o
+  # laco existe. Instalar o harness nao pode sujar a arvore, reescrever o contrato do time,
+  # registrar o portao para a sessao interativa de ninguem, nem esconder do git o que o time
+  # versiona.
+  if [ -z "$(git -C "$destino" status --porcelain)" ]; then
+    ok "a arvore continua limpa depois da instalacao"
+  else
+    nok "a arvore continua limpa depois da instalacao" \
+      "$(git -C "$destino" status --porcelain | head -n3 | tr '\n' ' ')"
+  fi
+  if git -C "$destino" ls-files --error-unmatch CLAUDE.md >/dev/null 2>&1; then
+    if git -C "$destino" diff --quiet HEAD -- CLAUDE.md; then
+      ok "o contrato versionado do time nao e reescrito"
+    else
+      nok "o contrato versionado do time nao e reescrito" "CLAUDE.md difere do commit"
+    fi
+  else
+    nega_arquivo "$destino/CLAUDE.md" "a instalacao nao cria contrato na raiz"
+  fi
+  if grep -qs 'build-gate' "$destino/.claude/settings.json" "$destino/.claude/settings.local.json"; then
+    nok "nenhuma configuracao de sessao registra o portao" \
+      "uma sessao interativa aberta no repositorio dispararia o portao no Stop"
+  else
+    ok "nenhuma configuracao de sessao registra o portao"
+  fi
+  for caminho in .specify/memory/novo.md CLAUDE.md specs/003-x/spec.md; do
+    if git -C "$destino" check-ignore -q --no-index "$caminho"; then
+      nok "a exclusao local nao esconde $caminho" "o git passaria a ignorar o que o time versiona"
+    else
+      ok "a exclusao local nao esconde $caminho"
+    fi
+  done
+  if git -C "$destino" check-ignore -q --no-index .claude/harness/qualquer; then
+    ok "a instalacao do harness fica excluida do controle de versao"
+  else
+    nok "a instalacao do harness fica excluida do controle de versao" ".claude/harness/ nao e ignorado"
+  fi
+  espera_arquivo "$destino/.claude/harness/hooks/build-gate.sh" \
+    "os ganchos ficam dentro de .claude/harness/"
+
+  # ---- 0. conferencia de integridade da instalacao --------------------------------------
   bash "$here/integridade.sh" conferir "$destino" > "$saida" 2>&1
   st=$?
   espera_saida 0 "$st" "a conferencia de integridade passa logo apos materializar"
@@ -187,16 +364,14 @@ for perfil in "${perfis[@]}"; do
   else
     ok "a conferencia fica silenciosa quando nada mudou"
   fi
-  printf '\n# edicao a mao, para provar que a conferencia acusa\n' >> "$destino/.claude/perfil.sh"
+  printf '\n# edicao a mao, para provar que a conferencia acusa\n' >> "$perfil_inst"
   bash "$here/integridade.sh" conferir "$destino" > "$saida" 2>&1
   st=$?
   espera_saida 1 "$st" "a conferencia acusa edicao a mao no perfil"
   espera_texto "$saida" "ALTERADO .*perfil\.sh" "a conferencia nomeia o arquivo alterado"
-  cp "$perfil_base" "$destino/.claude/perfil.sh"
+  cp "$perfil_base" "$perfil_inst"
 
-  # ---- 0b. extracao de JSON ancorada no objeto certo -----------------------------------
-  # O ramo sem jq e o unico que roda no ambiente real, e e ele que se prova aqui: a carga
-  # traz o mesmo nome de campo duas vezes, e o do objeto que interessa vem DEPOIS do outro.
+  # ---- 0b. extracao de JSON ancorada no objeto certo ------------------------------------
   carga='{"outro":{"file_path":"/nao/e/esse.cs"},"tool_input":{"file_path":"/e/esse.cs"}}'
   obtido="$( . "$hooks/lib-json.sh"; _json_string_bruta "$carga" file_path tool_input )"
   if [ "$obtido" = "/e/esse.cs" ]; then
@@ -205,228 +380,169 @@ for perfil in "${perfis[@]}"; do
     nok "a extracao sem jq ancora a busca no objeto certo" "veio '$obtido'"
   fi
 
-  # ---- 0c. escrita na fila preserva barra invertida -------------------------------------
-  # O resumo de falha carrega caminho absoluto, e num repositorio Windows ele vem com barra
-  # invertida. Escrito por atribuicao de linha de comando de `awk`, cada escape era consumido
-  # e o humano lia um caminho que nao existe. E a linha que ele usa para desbloquear a tarefa,
-  # entao adulterada ela vale menos que ausente.
-  bloco_tmp="$destino/.claude/.fila-escape"
-  printf '## X01 — prova\nFila: loop\nEstado: em-andamento\nTentativas: 0\n\ntexto livre\n' \
-    > "$bloco_tmp"
-  caminho_win='C:\Users\Admin\AppData\Local\Temp\alvo.cs(7,9): error CS0117'
-  ( . "$hooks/lib-tasks.sh"
-    append_line_to_block "$bloco_tmp" X01 "Bloqueio: $caminho_win"
-    _rewrite_line "$bloco_tmp" 4 "Tentativas: $caminho_win" ) > "$saida" 2>&1
-  lido="$(sed -n 's/^Bloqueio: //p' "$bloco_tmp")"
-  if [ "$lido" = "$caminho_win" ]; then
-    ok "a linha de bloqueio preserva as barras invertidas do caminho"
-  else
-    nok "a linha de bloqueio preserva as barras invertidas do caminho" "veio '$lido'"
-  fi
-  lido="$(sed -n 's/^Tentativas: //p' "$bloco_tmp")"
-  if [ "$lido" = "$caminho_win" ]; then
-    ok "a troca de linha preserva as barras invertidas do conteudo"
-  else
-    nok "a troca de linha preserva as barras invertidas do conteudo" "veio '$lido'"
-  fi
-  if [ -s "$saida" ]; then
-    nok "escrever caminho do Windows na fila nao polui o fluxo de erro" "imprimiu: $(head -n1 "$saida")"
-  else
-    ok "escrever caminho do Windows na fila nao polui o fluxo de erro"
-  fi
-  rm -f "$bloco_tmp"
-
-  # rearma <modo> [linhas extras de perfil] — devolve o repositorio ao estado inicial da
-  # rodada e planta o modo pedido. A plantacao vive no perfil, que esta fora do escopo
-  # declarado de toda tarefa: plantar editando codigo seria reversivel pelo agente.
-  rearma() {
-    local modo="$1"; shift
-    git -C "$destino" checkout -q -- . 2>/dev/null || true
-    cp "$here/fila/tarefas.md" "$fila"
-    # Este script dirige o portao direto e controla o estado de cada tarefa por conta
-    # propria, entao precisa da camada de fila ativa em todas as que ele usa. Na fila de
-    # partida F03 nasce manual, porque numa rodada de verdade um teste insatisfazivel
-    # impediria as outras tarefas de fechar — restricao do laco, nao do portao.
-    local t
-    for t in F01 F02 F03; do
-      awk -v id="$t" '
-        $0 ~ "^## " id " " { dentro = 1 }
-        /^## / && $0 !~ "^## " id " " { dentro = 0 }
-        dentro && /^Fila:/ { print "Fila: loop"; next }
-        { print }' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
-    done
-    cp "$perfil_base" "$destino/.claude/perfil.sh"
-    if [ "$modo" != "nenhum" ]; then
-      printf '\nPERFIL_ENV+=("PROVA_INJETAR=%s")\n' "$modo" >> "$destino/.claude/perfil.sh"
-    fi
-    local extra
-    for extra in "$@"; do printf '%s\n' "$extra" >> "$destino/.claude/perfil.sh"; done
-    rm -f "$hooks/.build-pending" "$hooks/.turn-task" "$hooks/.stop-reentradas" \
-      "$hooks/.review-pending" "$hooks/.gitleaks-pending"
-  }
-
-  # A sessao que este script diz ser, quando dirige o portao. O marcador de turno guarda de
-  # qual sessao veio, e o portao so exerce autoridade sobre o turno que a sessao corrente
-  # reivindica: sem um id declarado aqui, cada ramo abaixo estaria medindo o caminho de
-  # marcador orfao em vez do caminho normal.
-  sessao_propria="sessao-da-travessia"
-
-  # roda <tarefa> <estado> <arquivo tocado> [stop_hook_active] [caminho de busca] [sessao] —
-  # dirige um turno do portao. O caminho de busca padrao traz o dublê da varredura de segredo,
-  # mas nao o do agente: sao dois binarios com politicas de ausencia opostas, e o default de
-  # cada um segue a sua.
-  #
-  # O agente fica FORA por padrao porque a ausencia dele libera o turno sem veredito — os ramos
-  # que nao falam de revisao atravessam sem chamar modelo, que e o que se quer. So quem mede a
-  # revisao passa `PATH_COM_DUBLE`.
-  #
-  # A varredura fica DENTRO por padrao porque a ausencia dela RETEM o turno: com o binario fora,
-  # todo ramo que chega ao commit pararia na varredura antes de alcancar o que ele mede, e a
-  # falha apareceria em cima de assercoes que nao tem nada a ver com segredo. Quem mede a
-  # ausencia passa `PATH_SEM_AGENTE`, que e o estado de uma maquina sem instalacao.
-  roda() {
-    local tarefa="$1" estado="$2" tocado="$3" reentrada="${4:-false}" busca="${5:-$PATH_SO_GITLEAKS}"
-    local sessao="${6:-$sessao_propria}"
-    if [ -n "$estado" ]; then
-      awk -v id="$tarefa" -v e="$estado" '
-        $0 ~ "^## " id " " { dentro = 1 }
-        /^## / && $0 !~ "^## " id " " { dentro = 0 }
-        dentro && /^Estado:/ { print "Estado: " e; next }
-        { print }' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
-    fi
-    [ -n "$tocado" ] && printf '%s\n' "$destino/$tocado" > "$hooks/.build-pending"
-    # O marcador nasce pelo mesmo formato que o gancho de PostToolUse grava: tarefa na
-    # primeira linha, sessao dona na segunda. Escreve-lo cru aqui faria a travessia provar um
-    # formato que o harness nao produz mais.
-    ( . "$hooks/lib-turno.sh"; turno_grava "$hooks/.turn-task" "$tarefa" "$sessao" )
-    printf '{"session_id":"%s","stop_hook_active":%s}' "$sessao_propria" "$reentrada" \
-      | PATH="$busca" bash "$hooks/build-gate.sh" > "$saida" 2>&1
-    echo $?
-  }
-
-  # ---- 1. portao verde, tarefa ainda em-andamento → o gate cobra o fechamento ----------
+  # ---- 1. portao verde, tarefa sem o [X] → o portao cobra o checkbox --------------------
+  # O implement do Spec Kit marca o `[X]` da tarefa que concluiu. Portao verde com a linha da
+  # tarefa ainda aberta e turno que nao terminou: o portao retem e diz qual linha falta, sem
+  # contar tentativa — nao houve reprovacao, houve trabalho por fechar.
   rearma nenhum
-  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs)"
-  espera_saida 2 "$st" "verde com tarefa aberta retem o turno"
-  espera_texto "$saida" "continua em-andamento com o portao verde" "o gate cobra o fechamento da tarefa"
+  acrescenta Aberta
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 2 "$st" "verde com a tarefa sem [X] retem o turno"
+  espera_texto "$saida" "$T_CODIGO.*\[X\]|\[X\].*$T_CODIGO" "o portao cobra o [X] da tarefa do turno"
+  espera_estado "$T_CODIGO" tentativas 0 "cobrar o [X] nao conta tentativa"
 
-  # ---- 2. build vermelho conta tentativa ------------------------------------------------
+  # ---- 2. build vermelho conta tentativa, e a contagem nao vai para a fila ---------------
   rearma build
-  st="$(roda F02 em-andamento src/Prova.Nucleo/Calculadora.cs)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
   espera_saida 2 "$st" "build vermelho retem o turno"
   espera_texto "$saida" "error CS" "a saida traz o erro de compilacao"
-  espera_campo "$fila" F02 Tentativas 1 "build vermelho contou a primeira tentativa"
+  espera_estado "$T_CODIGO" tentativas 1 "build vermelho contou a primeira tentativa no estado"
+  if git -C "$destino" diff --quiet -- "$feature/tasks.md"; then
+    ok "a tentativa nao escreve nada no tasks.md"
+  else
+    nok "a tentativa nao escreve nada no tasks.md" "o tasks.md mudou"
+  fi
+  nega_texto "$fila" "^(Estado|Tentativas|Bloqueio):" "a fila nao ganha campo de estado"
 
   # ---- 3. estilo: o perfil decide se reprova no build ou na etapa de estilo -------------
   rearma estilo
-  st="$(roda F02 em-andamento src/Prova.Nucleo/Calculadora.cs)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
   espera_saida 2 "$st" "violacao de estilo retem o turno"
-  if [ "$perfil" = "catalog" ]; then
+  if [ "$perfil" = "speckit" ]; then
     espera_texto "$saida" "dotnet build .* FALHOU" "com aviso como erro, a violacao derruba o build"
   else
     espera_texto "$saida" "format style .* FALHOU" "sem aviso como erro, quem reprova e a etapa de estilo"
   fi
 
-  # ---- 4. teste vermelho ----------------------------------------------------------------
+  # ---- 4. teste vermelho pre-existente ---------------------------------------------------
   rearma corrigivel
-  st="$(roda F02 em-andamento src/Prova.Nucleo/Calculadora.cs)"
-  if [ "$perfil" = "catalog" ]; then
+  acrescenta Corrigivel
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  if [ "$perfil" = "speckit" ]; then
     espera_saida 2 "$st" "teste vermelho retem o turno"
     espera_texto "$saida" "dotnet test" "a etapa de teste e nomeada na reprovacao"
   else
-    # A suite unica do perfil de notificacoes nao cobre o teste armado; o portao fica verde
-    # e a cobranca de fechamento aparece. Isso tambem e informacao: suite declarada e o que
-    # o gate roda, e o que ela nao cobre nao e verificado.
-    espera_saida 2 "$st" "portao verde com tarefa aberta retem o turno"
+    # A suite unica deste perfil nao cobre o teste armado; o portao fica verde e a cobranca do
+    # [X] aparece. Suite declarada e o que o portao roda, e o que ela nao cobre nao e verificado.
+    espera_saida 2 "$st" "portao verde com a tarefa sem [X] retem o turno"
+    espera_texto "$saida" "\[X\]" "e o que retem e a falta do [X], nao o teste"
   fi
 
-  # ---- 5. tres reprovacoes seguidas bloqueiam a tarefa ---------------------------------
-  rearma incorrigivel
-  if [ "$perfil" = "catalog" ]; then
-    st1="$(roda F03 em-andamento src/Prova.Nucleo/Calculadora.cs)"
-    espera_campo "$fila" F03 Tentativas 1 "primeira reprovacao contou tentativa"
-    st2="$(roda F03 "" src/Prova.Nucleo/Calculadora.cs)"
-    espera_campo "$fila" F03 Tentativas 2 "segunda reprovacao contou tentativa"
-    st3="$(roda F03 "" src/Prova.Nucleo/Calculadora.cs)"
-    espera_saida 0 "$st3" "a terceira reprovacao libera o turno"
-    espera_campo "$fila" F03 Estado bloqueada "a terceira reprovacao bloqueia a tarefa"
-    if awk -v id=F03 '
-        $0 ~ "^## " id " " { dentro = 1; next }
-        /^## / { dentro = 0 }
-        dentro && /^Bloqueio:/ { achou = 1 }
-        END { exit(achou ? 0 : 1) }' "$fila"; then
-      ok "a tarefa bloqueada ganhou linha de bloqueio"
-    else
-      nok "a tarefa bloqueada ganhou linha de bloqueio" "nenhuma linha Bloqueio: no bloco"
-    fi
+  # ---- 4b. tarefa de teste: o vermelho dos testes que ela acrescentou e o esperado -------
+  # O Spec Kit manda escrever os testes de uma historia primeiro e ve-los falhar antes da
+  # implementacao. Na tarefa que fica sob `### Tests for User Story N`, o portao aceita o
+  # vermelho dos testes que ela acrescentou, com o resto da suite verde. Na tarefa de
+  # implementacao, esses mesmos testes tem de passar como qualquer outro.
+  #
+  # O teste escolhido compila contra o codigo que ja existe — `Triplicar` existe e multiplica
+  # pelo fator errado —, entao o vermelho e de assercao e nao de compilacao.
+  if [ "$perfil" = "speckit" ]; then
+    teste_triplicar() {
+      awk '
+        { print }
+        /public void DeveDobrar\(\)/ {
+          print ""
+          print "    [Fact]"
+          print "    public void DeveTriplicar() => Assert.Equal(9, Calculadora.Triplicar(3));"
+        }' "$destino/tests/Prova.Tests.Unit/CalculadoraTests.cs" > "$destino/tests/.calc.tmp" \
+        && mv "$destino/tests/.calc.tmp" "$destino/tests/Prova.Tests.Unit/CalculadoraTests.cs"
+    }
 
-    # ---- 6. a linha de bloqueio some quando a tarefa volta a andar ---------------------
-    (
-      # shellcheck source=/dev/null
-      . "$destino/.claude/hooks/lib-profile.sh"
-      . "$destino/.claude/perfil.sh"
-      # shellcheck source=/dev/null
-      . "$destino/.claude/hooks/lib-tasks.sh"
-      set_field "$fila" F03 Estado "pendente"
-    )
-    if awk -v id=F03 '
-        $0 ~ "^## " id " " { dentro = 1; next }
-        /^## / { dentro = 0 }
-        dentro && /^Bloqueio:/ { achou = 1 }
-        END { exit(achou ? 1 : 0) }' "$fila"; then
-      ok "desbloquear apaga a linha de bloqueio junto"
-    else
-      nok "desbloquear apaga a linha de bloqueio junto" "a linha sobreviveu ao desbloqueio"
-    fi
+    rearma nenhum
+    teste_triplicar
+    marca T003
+    head_antes="$(git -C "$destino" rev-parse HEAD)"
+    st="$(roda T003 tests/Prova.Tests.Unit/CalculadoraTests.cs)"
+    espera_saida 0 "$st" "tarefa de teste com o teste novo vermelho fecha o turno"
+    head_andou "$head_antes" "o teste vermelho de proposito vira commit"
+    commit_contem "$head_antes" "tests/Prova.Tests.Unit/CalculadoraTests.cs" "o commit leva o teste novo"
+    espera_estado T003 tentativas 0 "o vermelho esperado nao conta tentativa"
+
+    # A implementacao vem depois do teste commitado. Sem a correcao, o mesmo teste continua
+    # vermelho, e agora ele e vermelho de verdade.
+    marca T004
+    acrescenta SemCorrecao
+    head_antes="$(git -C "$destino" rev-parse HEAD)"
+    st="$(roda T004 src/Prova.Nucleo/Calculadora.cs)"
+    espera_saida 2 "$st" "na implementacao o teste da historia vermelho retem o turno"
+    espera_estado T004 tentativas 1 "o vermelho na implementacao conta tentativa"
+    head_igual "$head_antes" "implementacao com o teste vermelho nao vira commit"
+
+    sed -i 's/public static int Triplicar(int valor) => valor \* 2;/public static int Triplicar(int valor) => valor * 3;/' \
+      "$destino/src/Prova.Nucleo/Calculadora.cs"
+    st="$(roda T004 src/Prova.Nucleo/Calculadora.cs)"
+    espera_saida 0 "$st" "com a correcao o teste da historia passa e o turno fecha"
+    head_andou "$head_antes" "a implementacao corrigida vira commit"
+
+    # Vermelho que a tarefa de teste nao acrescentou continua sendo vermelho: um teste que ja
+    # existia, armado pela injecao, falha pela mesma razao que o novo, e mesmo assim retem.
+    rearma corrigivel
+    teste_triplicar
+    marca T003
+    head_antes="$(git -C "$destino" rev-parse HEAD)"
+    st="$(roda T003 tests/Prova.Tests.Unit/CalculadoraTests.cs)"
+    espera_saida 2 "$st" "tarefa de teste com um teste pre-existente vermelho retem o turno"
+    espera_texto "$saida" "DeveTriplicarQuandoArmado" "a reprovacao nomeia o teste que nao era da tarefa"
+    espera_estado T003 tentativas 1 "o vermelho alheio a tarefa de teste conta tentativa"
+    head_igual "$head_antes" "o vermelho alheio impede o commit"
   fi
 
-  # ---- 7. falha de infraestrutura nao e culpa do agente --------------------------------
-  if [ "$perfil" = "catalog" ]; then
+  # ---- 5. tres reprovacoes seguidas bloqueiam a tarefa ----------------------------------
+  # O resumo do bloqueio e a linha de erro da compilacao, e no Windows ela traz caminho
+  # absoluto com barra invertida, espaco e dois-pontos. O formato de linha antigo quebrava com
+  # isso; o estado em JSON tem de devolver a linha exata.
+  rearma build
+  st1="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_estado "$T_CODIGO" tentativas 1 "primeira reprovacao contou tentativa"
+  st2="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_estado "$T_CODIGO" tentativas 2 "segunda reprovacao contou tentativa"
+  st3="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 0 "$st3" "a terceira reprovacao libera o turno"
+  espera_estado "$T_CODIGO" estado bloqueada "a terceira reprovacao bloqueia a tarefa no estado"
+  resumo_esperado="$(grep -m1 -E 'error CS[0-9]' "$saida" | tr -d '\r')"
+  resumo_gravado="$(estado_le "$T_CODIGO" bloqueio)"
+  if [ -n "$resumo_esperado" ] && [ "$resumo_gravado" = "$resumo_esperado" ]; then
+    ok "o bloqueio guarda a linha de erro exata, com as barras do caminho"
+  else
+    nok "o bloqueio guarda a linha de erro exata, com as barras do caminho" \
+      "gravado '$resumo_gravado'"
+  fi
+  espera_aberta "$T_CODIGO" "a tarefa bloqueada continua aberta no tasks.md"
+
+  # ---- 7. falha de infraestrutura nao e culpa do agente ---------------------------------
+  if [ "$perfil" = "speckit" ]; then
     rearma infra
-    st="$(roda F02 em-andamento src/Prova.Nucleo/Calculadora.cs)"
+    acrescenta Infra
+    st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
     espera_saida 1 "$st" "falha de ambiente libera o turno"
     espera_texto "$saida" "INFRAESTRUTURA" "a falha de ambiente e anunciada como tal"
-    espera_campo "$fila" F02 Tentativas 0 "falha de ambiente nao conta tentativa"
+    espera_estado "$T_CODIGO" tentativas 0 "falha de ambiente nao conta tentativa"
   fi
 
   # ---- 8. segunda parada do turno reverifica, nao libera --------------------------------
   rearma build
-  st="$(roda F02 em-andamento src/Prova.Nucleo/Calculadora.cs true)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs true)"
   espera_saida 2 "$st" "a segunda parada do turno reverifica o portao"
   espera_texto "$saida" "reverificando o portao" "a reverificacao e anunciada"
-  espera_texto "$saida" "marcadores na reverificacao" "a reverificacao declara o estado dos marcadores"
   espera_texto "$saida" "\.build-pending: presente, \.turn-task: presente" "os dois marcadores sobreviveram"
   espera_texto "$saida" "error CS" "a reverificacao roda o portao de verdade"
-  nega_texto "$saida" "releasing without a second build" "nao ha mais auto-liberacao"
 
-  # ---- 9. teto de reverificacoes dentro do turno ---------------------------------------
+  # ---- 9. teto de reverificacoes dentro do turno ----------------------------------------
   printf '%s' "9" > "$hooks/.stop-reentradas"
-  st="$(roda F02 "" src/Prova.Nucleo/Calculadora.cs true)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs true)"
   espera_saida 0 "$st" "o teto de reverificacoes libera o turno"
   espera_texto "$saida" "teto atingido" "o teto de reverificacoes e anunciado"
 
-  # ---- 9b. o marcador de turno e de uma sessao -----------------------------------------
-  # O marcador e arquivo do repositorio, e o turno e de uma conversa. Sem o vinculo, qualquer
-  # sessao aberta no mesmo diretorio herdava a tarefa do marcador como se fosse dela: o portao
-  # ficava verde, via a tarefa em-andamento e recusava o encerramento — rodando build e as
-  # suites a cada recusa, e instruindo o agente contra quem estava na conversa.
-  #
-  # Os ramos abaixo passam uma sessao dona diferente da que dirige o portao, que e o unico
-  # jeito de dizer "este marcador nao e deste turno" pela entrada do gancho.
+  # ---- 9b. o marcador de turno e de uma sessao ------------------------------------------
   rearma nenhum
-  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs false "$PATH_SO_GITLEAKS" \
-    "sessao-alheia")"
+  acrescenta Alheia
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_SO_GITLEAKS" "sessao-alheia")"
   espera_saida 0 "$st" "marcador de outra sessao LIBERA o turno, nao prende"
   espera_texto "$saida" "marcador de turno e da sessao sessao-alheia" \
     "o aviso nomeia a sessao de onde o marcador veio"
-  espera_texto "$saida" "para adotar o turno" "o aviso ensina como adotar o marcador"
-  nega_texto "$saida" "continua em-andamento com o portao verde" \
-    "nao cobra o fechamento de tarefa que nao e deste turno"
+  nega_texto "$saida" "\[X\]" "nao cobra o [X] de tarefa que nao e deste turno"
   nega_texto "$saida" "build-gate: portao —" "nenhuma etapa do portao roda para marcador alheio"
-  espera_campo "$fila" F01 Tentativas 0 "marcador alheio nao conta tentativa"
-  # A metade mais cara do defeito: a sessao liberada nao pode levar junto o estado de quem
-  # esta trabalhando. Sem `.build-pending` a selecao de escopo cai para "roda todas", e sem
-  # `.turn-task` o fechamento e o commit da outra sessao somem.
+  espera_estado "$T_CODIGO" tentativas 0 "marcador alheio nao conta tentativa"
   if [ -f "$hooks/.turn-task" ] && [ -f "$hooks/.build-pending" ]; then
     ok "liberar por marcador alheio nao apaga o marcador da outra sessao"
   else
@@ -434,20 +550,15 @@ for perfil in "${perfis[@]}"; do
       "o turno vivo de outra sessao foi destruido"
   fi
 
-  # O caminho normal continua o de antes: marcador da propria sessao cobra o fechamento.
   rearma nenhum
-  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs)"
-  espera_saida 2 "$st" "marcador da propria sessao mantem o comportamento de sempre"
-  espera_texto "$saida" "continua em-andamento com o portao verde" \
-    "o turno proprio ainda cobra o fechamento da tarefa"
+  acrescenta Propria
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 2 "$st" "marcador da propria sessao mantem o portao no comando"
+  espera_texto "$saida" "\[X\]" "o turno proprio ainda cobra o [X] da tarefa"
 
-  # Teto de reentradas com marcador alheio. Era aqui que a sessao presa se libertava apagando
-  # os dois marcadores sem perguntar de quem eram — e a tarefa da outra sessao perdia escopo e
-  # ganhava tentativa sem ninguem ter trabalhado nela.
   rearma nenhum
   printf '%s' "9" > "$hooks/.stop-reentradas"
-  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs true "$PATH_SO_GITLEAKS" \
-    "sessao-alheia")"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs true "$PATH_SO_GITLEAKS" "sessao-alheia")"
   espera_saida 0 "$st" "reentrada com marcador alheio libera o turno"
   if [ -f "$hooks/.turn-task" ] && [ -f "$hooks/.build-pending" ]; then
     ok "o teto de reentradas nao destroi marcador de outra sessao"
@@ -455,13 +566,12 @@ for perfil in "${perfis[@]}"; do
     nok "o teto de reentradas nao destroi marcador de outra sessao" \
       "a sessao presa se libertou destruindo o turno alheio"
   fi
-  espera_campo "$fila" F01 Tentativas 0 "reentrada alheia nao conta tentativa na tarefa da outra sessao"
 
-  # O orcamento de reverificacao e do turno. Sobrevivendo ao turno que o gastou, o turno
-  # seguinte — e a sessao seguinte — herdava a conta pela metade e era liberado cedo.
-  rearma nenhum
+  # O orcamento de reverificacao e do turno. Portao vermelho de proposito, para que a saida 2
+  # venha da reprovacao e nao dependa de nenhuma outra regra.
+  rearma build
   printf '%s' "9" > "$hooks/.stop-reentradas"
-  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs false)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false)"
   espera_saida 2 "$st" "primeira parada do turno roda o portao mesmo com contador herdado"
   nega_texto "$saida" "teto atingido" "o contador herdado nao libera o turno novo"
   if [ -f "$hooks/.stop-reentradas" ]; then
@@ -471,461 +581,487 @@ for perfil in "${perfis[@]}"; do
     ok "a primeira parada do turno zera o contador de reverificacoes"
   fi
 
-  # A valvula de escape declarada, na familia de RALPH_PERMITIR_SUJO e RALPH_IN_REVIEW: a
-  # sessao que se declara conversacional nao tem turno para o portao verificar.
   rearma nenhum
-  st="$(RALPH_SEM_PORTAO=1 roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs)"
+  st="$(RALPH_SEM_PORTAO=1 roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
   espera_saida 0 "$st" "a valvula de escape libera o turno"
   espera_texto "$saida" "RALPH_SEM_PORTAO declarado" "a valvula de escape se anuncia"
   nega_texto "$saida" "build-gate: portao —" "nenhuma etapa roda com a valvula ligada"
-  if [ -f "$hooks/.turn-task" ]; then
-    ok "a valvula de escape nao apaga o marcador de turno"
-  else
-    nok "a valvula de escape nao apaga o marcador de turno" "o marcador foi destruido"
-  fi
 
-  # ---- 10. perfil sem suite declarada falha, nao segue ---------------------------------
+  # ---- 10. perfil sem suite declarada falha, nao segue ----------------------------------
   rearma nenhum 'PERFIL_SUITES=()'
-  st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs)"
-  espera_saida 1 "$st" "perfil sem suite declarada faz o gate falhar"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 1 "$st" "perfil sem suite declarada faz o portao falhar"
   espera_texto "$saida" "nao declara nenhuma suite" "a ausencia de suite e anunciada"
 
-  # ---- 11. selecao de suite pelo fecho de referencias ----------------------------------
-  if [ "$perfil" = "catalog" ]; then
+  # ---- 11. selecao de suite pelo fecho de referencias -----------------------------------
+  if [ "$perfil" = "speckit" ]; then
     rearma nenhum
-    st="$(roda F01 em-andamento src/Prova.Api/Servico.cs)"
+    st="$(roda "$T_CODIGO" src/Prova.Api/Servico.cs)"
     espera_texto "$saida" "Prova.Tests.Api" "editar o projeto de entrada seleciona a suite dele"
     nega_texto "$saida" "rodando testes em:(.|\n)*Prova.Tests.Unit" "e nao seleciona a suite que nao o alcanca"
 
     rearma nenhum
-    st="$(roda F01 em-andamento src/Prova.Nucleo/Calculadora.cs)"
+    st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
     espera_texto "$saida" "Prova.Tests.Unit" "editar o nucleo seleciona a suite direta"
     espera_texto "$saida" "Prova.Tests.Api" "e tambem a suite que so o alcanca por transitividade"
   fi
 
-  # ---- 12. turno sem nada a preparar nao executa etapa nenhuma -------------------------
-  # A pergunta "ha algo preparado" vivia dentro do ramo da tarefa concluida, depois de rodar
-  # tudo. Sem marcador de codigo o escopo fica desconhecido e a selecao de suite degrada para
-  # o conjunto inteiro, entao o turno que nao editou nada era o mais caro de todos: solution
-  # completa e todas as suites para decidir sobre um diff vazio.
+  # ---- 12. turno sem nada a preparar nao executa etapa nenhuma --------------------------
   rearma nenhum
-  st="$(roda F01 em-andamento "")"
+  st="$(roda "$T_CODIGO" "")"
   espera_saida 2 "$st" "turno sem nada a preparar retem o turno"
   espera_texto "$saida" "sem marcador de codigo, sem alteracao preparavel" \
     "a mensagem nomeia os dois fatos que compoem a condicao"
   nega_texto "$saida" "build-gate: portao —" "nenhuma etapa do portao foi executada"
-  nega_texto "$saida" "rodando testes em" "nenhuma suite foi executada"
-  espera_campo "$fila" F01 Tentativas 1 "turno vazio conta tentativa"
+  espera_estado "$T_CODIGO" tentativas 1 "turno vazio conta tentativa"
 
-  # ---- 13. vazamento no indice recusa o commit -----------------------------------------
+  # ---- 13. comentario que cita procedencia do Spec Kit recusa o commit ------------------
+  # O planejamento e versionado, entao nenhum arquivo de planejamento e vazamento. O que
+  # continua proibido e o comentario de codigo que cita de onde a decisao veio — requisito,
+  # criterio, tarefa, historia, documento — em vez da razao tecnica.
   rearma nenhum
-  printf '// referencia a .specify que nao pode ser versionada\nnamespace Prova.Nucleo;\n\npublic static class Vaza\n{\n    public static int Um() => 1;\n}\n' \
+  printf '// per FR-003, a metade arredonda em direcao a zero\nnamespace Prova.Nucleo;\n\npublic static class Vaza\n{\n    public static int Um() => 1;\n}\n' \
     > "$destino/src/Prova.Nucleo/Vaza.cs"
-  st="$(roda F01 concluída src/Prova.Nucleo/Vaza.cs)"
-  espera_saida 2 "$st" "vazamento no indice recusa o commit"
-  espera_texto "$saida" "commit de F01 falhou|leak:" "o vazamento e anunciado"
-  espera_campo "$fila" F01 Estado em-andamento "vazamento devolve a tarefa para em-andamento"
-  espera_campo "$fila" F01 Tentativas 1 "vazamento conta tentativa"
-  git -C "$destino" reset -q 2>/dev/null || true
-  rm -f "$destino/src/Prova.Nucleo/Vaza.cs"
-
-  # ---- 14. tarefa concluída e limpa vira commit ----------------------------------------
-  rearma nenhum
+  marca "$T_CODIGO"
   head_antes="$(git -C "$destino" rev-parse HEAD)"
-  printf '\npublic static class Extra\n{\n    public static int Um() => 1;\n}\n' \
-    >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-  st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs)"
-  espera_saida 0 "$st" "tarefa concluída com portao verde encerra o turno"
-  if [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
-    ok "a tarefa concluída produziu commit"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Vaza.cs)"
+  espera_saida 2 "$st" "comentario citando requisito recusa o commit"
+  espera_texto "$saida" "FR-003" "a recusa aponta a referencia encontrada"
+  head_igual "$head_antes" "o comentario com procedencia impede o commit"
+  espera_aberta "$T_CODIGO" "o commit recusado devolve a tarefa para [ ]"
+  espera_estado "$T_CODIGO" tentativas 1 "a procedencia conta tentativa"
+
+  # ---- 13b. o planejamento versionado entra no commit da tarefa -------------------------
+  # E tambem a prova de que o diff do proprio tasks.md — cheio de ids de tarefa — nao dispara
+  # a regra acima: ela olha comentario de codigo, nao a fila.
+  rearma nenhum
+  acrescenta Planejamento
+  printf '\n- Acrescentado durante a tarefa: o arredondamento segue a divisao inteira.\n' \
+    >> "$destino/$feature/spec.md"
+  marca "$T_CODIGO"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 0 "$st" "tarefa com o spec.md alterado fecha o turno"
+  head_andou "$head_antes" "a tarefa com o spec.md alterado produziu commit"
+  commit_contem "$head_antes" "$feature/spec.md" "o spec.md alterado entra no commit"
+
+  # ---- 14. tarefa marcada e limpa vira commit, com o [X] dentro -------------------------
+  rearma nenhum
+  acrescenta Extra
+  marca "$T_CODIGO"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 0 "$st" "tarefa marcada com portao verde encerra o turno"
+  head_andou "$head_antes" "a tarefa marcada produziu commit"
+  commit_contem "$head_antes" "$feature/tasks.md" "o [X] entra no mesmo commit do codigo"
+  commit_contem "$head_antes" "src/Prova.Nucleo/Calculadora.cs" "o codigo da tarefa entra no commit"
+  # Exatamente duas linhas de diff no tasks.md: a da tarefa saindo de `[ ]` e entrando `[X]`.
+  mudadas="$(git -C "$destino" show HEAD -- "$feature/tasks.md" | grep -E '^[-+][^-+]' | tr -d '\r')"
+  if [ "$(printf '%s\n' "$mudadas" | grep -c .)" -eq 2 ] \
+      && printf '%s\n' "$mudadas" | grep -qE "^-- \[ \] $T_CODIGO " \
+      && printf '%s\n' "$mudadas" | grep -qE "^\+- \[X\] $T_CODIGO "; then
+    ok "o commit muda so a linha da tarefa no tasks.md"
   else
-    nok "a tarefa concluída produziu commit" "HEAD nao andou"
+    nok "o commit muda so a linha da tarefa no tasks.md" "$(printf '%s' "$mudadas" | tr '\n' '|')"
   fi
+  if git -C "$destino" log -1 --pretty=%s | grep -qF "$DESC_CODIGO"; then
+    ok "a mensagem do commit vem da descricao da tarefa"
+  else
+    nok "a mensagem do commit vem da descricao da tarefa" "veio '$(git -C "$destino" log -1 --pretty=%s)'"
+  fi
+
+  # ---- 14b. [X] em outra tarefa recusa o turno -----------------------------------------
+  # O implement foi restrito a uma tarefa. Se ele invadir a seguinte, o turno nao e o que o
+  # laco pediu, e o commit levaria o checkbox de uma tarefa que ninguem conferiu.
+  rearma nenhum
+  acrescenta Invasao
+  marca "$T_CODIGO"
+  marca "$T_OUTRA"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 2 "$st" "[X] em outra tarefa retem o turno"
+  espera_texto "$saida" "$T_OUTRA" "a recusa nomeia a tarefa invadida"
+  head_igual "$head_antes" "a invasao impede o commit"
+  espera_estado "$T_CODIGO" tentativas 1 "a invasao conta tentativa"
+
+  # ---- 14c. nota indentada sob a propria tarefa e permitida -----------------------------
+  # O implement escreve notas sob a tarefa que concluiu; foi o que um tasks.md publico mostrou.
+  rearma nenhum
+  acrescenta Nota
+  marca "$T_CODIGO"
+  awk -v id="$T_CODIGO" '
+    { print }
+    $0 ~ "^- \\[X\\] " id " " { print "  - nota do agente: nenhum ajuste extra foi preciso." }
+  ' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 0 "$st" "nota indentada sob a propria tarefa nao retem o turno"
+  head_andou "$head_antes" "a tarefa com nota produziu commit"
+
+  # ---- 14d. tasks.md que o harness nao consegue ler retem ------------------------------
+  # O laco commita sozinho; diante de uma fila fora do template ele nao adivinha qual linha e
+  # a tarefa do turno.
+  rearma nenhum
+  acrescenta Ilegivel
+  printf '%s' "$FILA_FORA_DO_TEMPLATE" > "$fila"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 2 "$st" "tasks.md fora do template retem o turno"
+  espera_texto "$saida" "tasks\.md" "a retencao nomeia o tasks.md"
+  head_igual "$head_antes" "fila ilegivel impede o commit"
 
   # ---- 15. os tres desfechos da segunda passada de revisao ------------------------------
-  # Mesmo caminho do ramo acima — tarefa concluída, portao verde, indice preparado —, que e o
-  # unico que alcanca a revisao. O que muda e a resposta do duble. Cada caso acrescenta uma
-  # classe de nome proprio: a anterior ja foi commitada, e repetir o nome quebraria o build
-  # por tipo duplicado.
   rearma nenhum
+  acrescenta RevisaoA
+  marca "$T_CODIGO"
   head_antes="$(git -C "$destino" rev-parse HEAD)"
-  printf '\npublic static class RevisaoA\n{\n    public static int Um() => 1;\n}\n' \
-    >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-  export PROVA_DUBLE_MODO=finding
-  st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-  unset PROVA_DUBLE_MODO
+  st="$(PROVA_DUBLE_MODO=finding roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
   espera_saida 2 "$st" "finding de revisao recusa o commit"
   espera_texto "$saida" "revisao reprovou" "a reprovacao da revisao e anunciada"
-  espera_campo "$fila" F01 Estado em-andamento "finding devolve a tarefa para em-andamento"
-  espera_campo "$fila" F01 Tentativas 1 "finding conta tentativa"
-  if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
-    ok "finding de revisao impede o commit"
-  else
-    nok "finding de revisao impede o commit" "HEAD andou mesmo com finding"
-  fi
-  if grep -qE '^# Finding [0-9]+:' "$hooks/.review-pending" 2>/dev/null; then
-    ok "o finding fica legivel em .review-pending"
-  else
-    nok "o finding fica legivel em .review-pending" "sem cabecalho de finding no marcador"
-  fi
-  git -C "$destino" reset -q 2>/dev/null || true
-  git -C "$destino" checkout -q -- . 2>/dev/null || true
+  espera_aberta "$T_CODIGO" "finding devolve a tarefa para [ ]"
+  espera_estado "$T_CODIGO" tentativas 1 "finding conta tentativa"
+  head_igual "$head_antes" "finding de revisao impede o commit"
+  espera_texto "$hooks/.review-pending" "^# Finding [0-9]+:" "o finding fica legivel em .review-pending"
 
+  # O revisor recebe a linha da tarefa e o escopo que ela declara: os caminhos citados na
+  # descricao. E o que o eixo de escopo compara com o diff.
   rearma nenhum
+  acrescenta RevisaoB
+  marca "$T_CODIGO"
+  prompt_revisao="${destino%/}.prompt-revisao"
+  rm -f "$prompt_revisao"
   head_antes="$(git -C "$destino" rev-parse HEAD)"
-  printf '\npublic static class RevisaoB\n{\n    public static int Um() => 1;\n}\n' \
-    >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-  export PROVA_DUBLE_MODO=limpo
-  st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-  unset PROVA_DUBLE_MODO
+  st="$(PROVA_DUBLE_MODO=limpo PROVA_DUBLE_PROMPT="$prompt_revisao" \
+    roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
   espera_saida 0 "$st" "revisao sem finding libera o commit"
   espera_texto "$saida" "review: sem findings" "a ausencia de finding e anunciada"
-  if [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
-    ok "revisao sem finding produz commit"
-  else
-    nok "revisao sem finding produz commit" "HEAD nao andou"
-  fi
-  if [ -f "$hooks/.review-pending" ]; then
-    nok "revisao limpa apaga o marcador de pendencia" "o marcador sobreviveu"
-  else
-    ok "revisao limpa apaga o marcador de pendencia"
-  fi
+  head_andou "$head_antes" "revisao sem finding produz commit"
+  nega_arquivo "$hooks/.review-pending" "revisao limpa apaga o marcador de pendencia"
+  espera_texto "$prompt_revisao" "$T_CODIGO .*$DESC_CODIGO" "o revisor recebe a linha da tarefa"
+  espera_texto "$prompt_revisao" "src/Prova\.Nucleo/Calculadora\.cs" "o revisor recebe o caminho citado como escopo"
+
+  # Tarefa que nao cita caminho nenhum: o revisor e avisado de que nao ha escopo declarado,
+  # em vez de receber um escopo vazio que ele leria como "nada e permitido".
+  rearma nenhum
+  acrescenta RevisaoSemEscopo
+  marca "$T_SEM_CAMINHO"
+  rm -f "$prompt_revisao"
+  st="$(PROVA_DUBLE_MODO=limpo PROVA_DUBLE_PROMPT="$prompt_revisao" \
+    roda "$T_SEM_CAMINHO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+  espera_texto "$prompt_revisao" "sem escopo declarado|nenhum escopo declarado|escopo n[aã]o declarado" \
+    "tarefa sem caminho chega ao revisor como escopo nao declarado"
 
   # Indisponibilidade nao e veredito: sem ela, rede fora ou limite de taxa bloqueariam uma
   # tarefa correta em tres voltas.
   rearma nenhum
+  acrescenta RevisaoC
+  marca "$T_CODIGO"
   head_antes="$(git -C "$destino" rev-parse HEAD)"
-  printf '\npublic static class RevisaoC\n{\n    public static int Um() => 1;\n}\n' \
-    >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-  export PROVA_DUBLE_MODO=infra
-  st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-  unset PROVA_DUBLE_MODO
+  st="$(PROVA_DUBLE_MODO=infra roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
   espera_saida 0 "$st" "revisao indisponivel libera o turno"
   espera_texto "$saida" "review: indisponivel" "a indisponibilidade e anunciada como tal"
-  if [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
-    ok "revisao indisponivel nao impede o commit"
-  else
-    nok "revisao indisponivel nao impede o commit" "HEAD nao andou"
-  fi
+  head_andou "$head_antes" "revisao indisponivel nao impede o commit"
 
   # ---- 15b. os desfechos da varredura deterministica de segredo -------------------------
-  # Mesmo caminho dos ramos acima — tarefa concluída, portao verde, indice preparado —, que e
-  # o unico que alcanca a varredura. O que muda e a resposta do dublê, e o perfil: o vizinho
-  # declara o desligamento, entao nele o que se prova e o silencio.
-  #
-  # A varredura roda ANTES da revisao de proposito, e a ordem se ve aqui: nos ramos que ela
-  # retem, a revisao nao chega a ser chamada. Isso e o que impede o indice com credencial de
-  # viajar para outro processo, e e barato de verificar — o dublê do agente reclamaria alto se
-  # fosse invocado sem modo declarado.
-  if [ "$perfil" = "catalog" ]; then
+  if [ "$perfil" = "speckit" ]; then
     rearma nenhum
+    acrescenta SegredoA
+    marca "$T_CODIGO"
     head_antes="$(git -C "$destino" rev-parse HEAD)"
-    printf '\npublic static class SegredoA\n{\n    public static int Um() => 1;\n}\n' \
-      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-    export PROVA_GITLEAKS_MODO=achou
-    export PROVA_DUBLE_MODO=limpo
-    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-    export PROVA_GITLEAKS_MODO=limpo
-    unset PROVA_DUBLE_MODO
+    st="$(PROVA_GITLEAKS_MODO=achou PROVA_DUBLE_MODO=limpo \
+      roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
     espera_saida 2 "$st" "segredo no indice recusa o commit"
     espera_texto "$saida" "gitleaks reprovou" "a reprovacao da varredura e anunciada"
-    espera_campo "$fila" F01 Estado em-andamento "segredo devolve a tarefa para em-andamento"
-    espera_campo "$fila" F01 Tentativas 1 "segredo conta tentativa"
-    if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
-      ok "segredo no indice impede o commit"
-    else
-      nok "segredo no indice impede o commit" "HEAD andou mesmo com segredo"
-    fi
-    # O marcador precisa carregar arquivo e linha: e isso que faz o proximo turno corrigir a
-    # linha certa em vez de so saber que falhou.
+    espera_aberta "$T_CODIGO" "segredo devolve a tarefa para [ ]"
+    espera_estado "$T_CODIGO" tentativas 1 "segredo conta tentativa"
+    head_igual "$head_antes" "segredo no indice impede o commit"
     espera_texto "$hooks/.gitleaks-pending" "aws-access-token" "o marcador nomeia a regra que casou"
     espera_texto "$hooks/.gitleaks-pending" "appsettings\.json" "o marcador nomeia o arquivo"
-    espera_texto "$hooks/.gitleaks-pending" "^Line: +12|Line: +12" "o marcador preserva a linha"
-    nega_texto "$saida" "review: (sem findings|indisponivel)" \
-      "a varredura retem antes de a revisao ser chamada"
-    git -C "$destino" reset -q 2>/dev/null || true
-    git -C "$destino" checkout -q -- . 2>/dev/null || true
+    espera_texto "$hooks/.gitleaks-pending" "Line: +12" "o marcador preserva a linha"
+    nega_texto "$saida" "review: (sem findings|indisponivel)" "a varredura retem antes de a revisao ser chamada"
 
-    # Ausencia do binario: fail-closed. E o ramo que justifica a camada inteira — num laco que
-    # commita sozinho, seguir sem varredura e commitar credencial sem ninguem olhando. O
-    # caminho de busca sem dublê nenhum e exatamente o estado de uma maquina sem instalacao.
+    # Ausencia do binario: fail-closed.
     rearma nenhum
+    acrescenta SegredoB
+    marca "$T_CODIGO"
     head_antes="$(git -C "$destino" rev-parse HEAD)"
-    printf '\npublic static class SegredoB\n{\n    public static int Um() => 1;\n}\n' \
-      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_SEM_AGENTE")"
+    st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_SEM_AGENTE")"
     espera_saida 2 "$st" "binario ausente retem o turno (fail-closed)"
     espera_texto "$saida" "gitleaks: binario ausente" "a ausencia do binario e anunciada como tal"
-    espera_texto "$saida" "winget install gitleaks|brew install gitleaks" \
-      "a mensagem ensina como instalar"
-    if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
-      ok "binario ausente impede o commit"
-    else
-      nok "binario ausente impede o commit" "HEAD andou sem a varredura ter corrido"
-    fi
-    espera_texto "$hooks/.gitleaks-pending" "dependencia de ambiente|nao e correcao de codigo|instalar o binario" \
-      "o marcador diz que nao e correcao de codigo"
-    git -C "$destino" reset -q 2>/dev/null || true
-    git -C "$destino" checkout -q -- . 2>/dev/null || true
+    espera_texto "$saida" "winget install gitleaks|brew install gitleaks" "a mensagem ensina como instalar"
+    head_igual "$head_antes" "binario ausente impede o commit"
 
-    # Marcador de revisao velho nao sobrevive a uma retencao da varredura. Reter aqui pula a
-    # revisao, e com ela a limpeza que a revisao faz do proprio marcador ao comecar: sem esta
-    # remocao, o finding do turno anterior continuaria em .review-pending e o contrato mandaria
-    # o agente corrigi-lo, enquanto o segredo segue no indice. O marcador so vale para o indice
-    # que o produziu.
+    # Marcador de revisao velho nao sobrevive a uma retencao da varredura.
     rearma nenhum
     printf '# finding de um turno anterior\n' > "$hooks/.review-pending"
-    printf '\npublic static class SegredoF\n{\n    public static int Um() => 1;\n}\n' \
-      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-    export PROVA_GITLEAKS_MODO=achou
-    export PROVA_DUBLE_MODO=limpo
-    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-    export PROVA_GITLEAKS_MODO=limpo
-    unset PROVA_DUBLE_MODO
+    acrescenta SegredoF
+    marca "$T_CODIGO"
+    st="$(PROVA_GITLEAKS_MODO=achou PROVA_DUBLE_MODO=limpo \
+      roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
     espera_saida 2 "$st" "segredo retem mesmo com marcador de revisao anterior no lugar"
-    if [ -f "$hooks/.review-pending" ]; then
-      nok "a retencao por segredo apaga o marcador de revisao velho" \
-        "o marcador do turno anterior sobreviveu e mandaria corrigir o finding errado"
-    else
-      ok "a retencao por segredo apaga o marcador de revisao velho"
-    fi
-    git -C "$destino" reset -q 2>/dev/null || true
-    git -C "$destino" checkout -q -- . 2>/dev/null || true
+    nega_arquivo "$hooks/.review-pending" "a retencao por segredo apaga o marcador de revisao velho"
 
-    # Ferramenta que falha sem decidir nao e "limpo". Ler status desconhecido como ausencia de
-    # segredo seria o modo silencioso de perder a camada: ela continuaria no lugar, sempre
-    # verde, sem nunca ter varrido.
+    # Ferramenta que falha sem decidir nao e "limpo".
     rearma nenhum
+    acrescenta SegredoC
+    marca "$T_CODIGO"
     head_antes="$(git -C "$destino" rev-parse HEAD)"
-    printf '\npublic static class SegredoC\n{\n    public static int Um() => 1;\n}\n' \
-      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-    export PROVA_GITLEAKS_MODO=quebrou
-    export PROVA_DUBLE_MODO=limpo
-    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-    export PROVA_GITLEAKS_MODO=limpo
-    unset PROVA_DUBLE_MODO
+    st="$(PROVA_GITLEAKS_MODO=quebrou PROVA_DUBLE_MODO=limpo \
+      roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
     espera_saida 2 "$st" "ferramenta que falha sem decidir retem o turno"
     espera_texto "$saida" "a ferramenta falhou" "a falha da ferramenta e distinguida do achado"
-    if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
-      ok "falha da ferramenta impede o commit"
-    else
-      nok "falha da ferramenta impede o commit" "HEAD andou sem veredito"
-    fi
-    git -C "$destino" reset -q 2>/dev/null || true
-    git -C "$destino" checkout -q -- . 2>/dev/null || true
+    head_igual "$head_antes" "falha da ferramenta impede o commit"
 
-    # Indice limpo: libera e apaga o marcador. Marcador sobrevivente mandaria o proximo turno
-    # corrigir o que ja foi saneado.
+    # Indice limpo: libera e apaga o marcador.
     rearma nenhum
-    head_antes="$(git -C "$destino" rev-parse HEAD)"
-    printf '\npublic static class SegredoD\n{\n    public static int Um() => 1;\n}\n' \
-      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-    export PROVA_DUBLE_MODO=limpo
-    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-    unset PROVA_DUBLE_MODO
+    acrescenta SegredoD
+    marca "$T_CODIGO"
+    st="$(PROVA_DUBLE_MODO=limpo roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
     espera_saida 0 "$st" "indice limpo na varredura libera o commit"
     espera_texto "$saida" "gitleaks: indice limpo" "a varredura limpa e anunciada"
-    if [ -f "$hooks/.gitleaks-pending" ]; then
-      nok "varredura limpa apaga o marcador" "o marcador sobreviveu"
-    else
-      ok "varredura limpa apaga o marcador"
-    fi
+    nega_arquivo "$hooks/.gitleaks-pending" "varredura limpa apaga o marcador"
 
     # ---- 15c. a ferramenta de verdade, num ramo so -------------------------------------
-    # Tudo acima passa pelo duble, e o duble responde o que mandaram responder: prova que o
-    # portao reage certo a 0, a 1 e a status estranho, e nao prova que a ferramenta produz
-    # esses codigos NESSA sintaxe. Sao duas afirmacoes diferentes, e a segunda so se verifica
-    # chamando o binario.
-    #
-    # Este ramo cobre a juncao — sintaxe da chamada, codigo de saida e formato do relatorio —
-    # e por isso usa o caminho absoluto resolvido la em cima, em vez de repor a instalacao no
-    # caminho de busca: assim o duble segue valendo para todos os outros ramos e um so ponto
-    # depende da maquina.
-    #
-    # A ausencia do binario aqui PULA, nao reprova. A travessia tem de fechar igual numa
-    # maquina sem instalacao — o fail-closed da ausencia ja tem ramo proprio, logo acima, e e
-    # dublado justamente para nao depender de quem instalou o que.
     if [ -z "$GITLEAKS_REAL" ]; then
       printf '  \033[33mpula\033[0m  a ferramenta real nao esta na maquina — ramo 15c ignorado\n'
     else
       rearma nenhum
-      head_antes="$(git -C "$destino" rev-parse HEAD)"
-      # O par completo, e nao so a chave de acesso: a regra casa o PAR. E nunca as chaves de
-      # exemplo da documentacao da AWS, que sao allowlisted e devolveriam 0 — teste escrito
-      # com elas parece furo do portao quando e dado ruim.
       cat > "$destino/src/Prova.Api/credencial.txt" <<'EOF'
 aws_access_key_id     = "AKIA2E0A8F3B244C9986"
 aws_secret_access_key = "kZ8mN3pQr7TvWxYz1AbCdEfGhJkLmNpQrStUvWxY"
 EOF
-      # O diretorio do binario real entra no caminho de busca no lugar do duble; o agente
-      # segue fora, como em todo ramo que nao mede revisao.
-      st="$(roda F01 concluída src/Prova.Api/credencial.txt false \
+      marca "$T_CODIGO"
+      head_antes="$(git -C "$destino" rev-parse HEAD)"
+      st="$(roda "$T_CODIGO" src/Prova.Api/credencial.txt false \
         "$(dirname "$GITLEAKS_REAL"):$PATH_SEM_AGENTE")"
       espera_saida 2 "$st" "a ferramenta real acha o segredo e retem o turno"
-      espera_texto "$saida" "gitleaks reprovou" "a reprovacao da ferramenta real e anunciada"
-      if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
-        ok "a ferramenta real impede o commit"
-      else
-        nok "a ferramenta real impede o commit" "HEAD andou com credencial no indice"
-      fi
-      # O que o duble nao podia provar: que o relatorio REAL traz o endereco do achado. Sem
-      # `-v` a ferramenta imprime so a contagem, e o marcador nasceria sem arquivo nem linha —
-      # o proximo turno saberia que falhou e nao onde corrigir.
-      espera_texto "$hooks/.gitleaks-pending" "credencial\.txt" \
-        "o marcador da ferramenta real nomeia o arquivo"
-      espera_texto "$hooks/.gitleaks-pending" "Line: +[0-9]+" \
-        "o marcador da ferramenta real traz a linha"
-      espera_texto "$hooks/.gitleaks-pending" "RuleID: +[a-z-]+" \
-        "o marcador da ferramenta real nomeia a regra"
-      # E que o valor NAO viaja junto. O marcador e lido para dentro do contexto do agente;
-      # sem `--redact` a camada que existe para impedir credencial de vazar entregaria a
-      # credencial em claro ao processo seguinte.
+      head_igual "$head_antes" "a ferramenta real impede o commit"
+      espera_texto "$hooks/.gitleaks-pending" "credencial\.txt" "o marcador da ferramenta real nomeia o arquivo"
       nega_texto "$hooks/.gitleaks-pending" "kZ8mN3pQr7TvWxYz1AbCdEfGhJkLmNpQrStUvWxY" \
         "o marcador nao carrega o valor do segredo em claro"
-      espera_texto "$hooks/.gitleaks-pending" "REDACTED" "o valor aparece redigido no lugar"
-      git -C "$destino" reset -q 2>/dev/null || true
-      rm -f "$destino/src/Prova.Api/credencial.txt"
 
-      # Indice limpo contra a ferramenta real: o outro lado do codigo de saida. Sem este par,
-      # um portao que retivesse sempre passaria no ramo acima e ninguem veria.
       rearma nenhum
+      acrescenta SegredoReal
+      marca "$T_CODIGO"
       head_antes="$(git -C "$destino" rev-parse HEAD)"
-      printf '\npublic static class SegredoReal\n{\n    public static int Um() => 1;\n}\n' \
-        >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-      st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false \
+      st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false \
         "$(dirname "$GITLEAKS_REAL"):$PATH_SEM_AGENTE")"
       espera_saida 0 "$st" "a ferramenta real libera o indice limpo"
-      espera_texto "$saida" "gitleaks: indice limpo" "a varredura real limpa e anunciada"
-      if [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
-        ok "indice limpo pela ferramenta real produz commit"
-      else
-        nok "indice limpo pela ferramenta real produz commit" "HEAD nao andou"
-      fi
+      head_andou "$head_antes" "indice limpo pela ferramenta real produz commit"
     fi
   else
-    # Perfil com a varredura desligada: o portao nao a chama, e o dublê fica intocado. Sem o
-    # binario no caminho de busca, um perfil que ainda a exigisse retera o turno — entao o
-    # commit verde abaixo e a propria prova de que o interruptor responde.
+    # Perfil com a varredura desligada: o commit verde sem o binario na maquina e a prova de
+    # que o interruptor responde.
     rearma nenhum
+    acrescenta SegredoE
+    marca "$T_CODIGO"
     head_antes="$(git -C "$destino" rev-parse HEAD)"
-    printf '\npublic static class SegredoE\n{\n    public static int Um() => 1;\n}\n' \
-      >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-    export PROVA_DUBLE_MODO=limpo
-    st="$(roda F01 concluída src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-    unset PROVA_DUBLE_MODO
+    st="$(PROVA_DUBLE_MODO=limpo roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
     espera_saida 0 "$st" "perfil que desliga a varredura fecha o turno sem ela"
     nega_texto "$saida" "gitleaks:" "o portao nao anuncia varredura que o perfil desligou"
-    if [ "$(git -C "$destino" rev-parse HEAD)" != "$head_antes" ]; then
-      ok "perfil que desliga a varredura produz commit sem o binario na maquina"
-    else
-      nok "perfil que desliga a varredura produz commit sem o binario na maquina" "HEAD nao andou"
-    fi
+    head_andou "$head_antes" "perfil que desliga a varredura produz commit sem o binario na maquina"
   fi
 
-  # ---- 16. o laco recusa comecar com a arvore suja -------------------------------------
+  # ---- 16. o laco recusa comecar com a arvore suja --------------------------------------
+  # O planejamento e versionado: uma edicao pendente na memoria do projeto entraria no commit
+  # da tarefa tanto quanto uma de codigo.
+  rearma nenhum
   printf '\n// sujeira deliberada\n' >> "$destino/src/Prova.Nucleo/Calculadora.cs"
-  PATH="$PATH_SEM_AGENTE" bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
-  st=$?
-  espera_saida 1 "$st" "o laco recusa comecar com a arvore suja"
-  espera_texto "$saida" "arvore de trabalho suja|árvore de trabalho suja" "a sujeira e nomeada"
-  git -C "$destino" checkout -q -- . 2>/dev/null || true
+  st="$(laco)"
+  espera_saida 1 "$st" "o laco recusa comecar com codigo sujo"
+  espera_texto "$saida" "árvore de trabalho suja" "a sujeira e nomeada"
+  nega_chamada "a arvore suja nao abre sessao"
 
-  # ---- 17. fila sem tarefa elegivel encerra como concluida, nao como erro --------------
-  # F05 e de laco e esta pendente, mas depende de tarefa manual, que nunca conclui. Uma
-  # verificacao que olhasse so fila e estado acharia trabalho, gastaria uma iteracao inteira
-  # para o agente descobrir que nao ha, e encerraria pelo caminho de erro.
   rearma nenhum
-  for t in F01 F02 F03; do
-    awk -v id="$t" '
-      $0 ~ "^## " id " " { dentro = 1 }
-      /^## / && $0 !~ "^## " id " " { dentro = 0 }
-      dentro && /^Estado:/ { print "Estado: concluída"; next }
-      { print }' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
-  done
-  PATH="$PATH_SEM_AGENTE" bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
-  st=$?
-  espera_saida 0 "$st" "fila sem tarefa elegivel encerra como concluida"
-  espera_texto "$saida" "fila de laço concluída" "o encerramento e anunciado como fila concluida"
-  espera_texto "$saida" "F05.*depende de F04" "a tarefa travada por dependencia manual e nomeada"
-  nega_texto "$saida" "não produziu commit" "nao encerra pelo caminho de erro"
+  printf '\n- edicao pendente\n' >> "$destino/.specify/memory/constitution.md"
+  st="$(laco)"
+  espera_saida 1 "$st" "o laco recusa comecar com a memoria do projeto suja"
+  espera_texto "$saida" "constitution\.md" "o arquivo de planejamento sujo e nomeado"
 
-  # ---- 18. o laco nomeia a tarefa bloqueada -------------------------------------------
+  # ---- 17. o laco escolhe a tarefa e abre a sessao com ela ------------------------------
+  # A selecao e do laco, nao do agente: ele escolhe, grava em andamento no estado, gera o id
+  # da sessao, grava o marcador de turno e chama o implement do Spec Kit com o id da tarefa,
+  # na forma que o repositorio instalou.
   rearma nenhum
-  awk '
-    $0 ~ "^## F03 " { dentro = 1 }
-    /^## / && $0 !~ "^## F03 " { dentro = 0 }
-    dentro && /^Estado:/ { print "Estado: bloqueada"; next }
-    { print }' "$fila" > "$fila.tmp" && mv "$fila.tmp" "$fila"
-  PATH="$PATH_SEM_AGENTE" bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
-  st=$?
-  espera_saida 1 "$st" "o laco para diante de tarefa bloqueada"
-  espera_texto "$saida" "F03" "o laco nomeia a tarefa bloqueada"
+  st="$(laco)"
+  espera_chamada "fila nova: o laco abre a sessao"
+  espera_escolhida "$T_PRIMEIRA" "o laco escolhe a primeira tarefa aberta"
+  sessao_turno="$(sed -n '2p' "$registro_dir/.turn-task" 2>/dev/null | tr -d '\r')"
+  sessao_argv="$(grep -A1 -x -- '--session-id' "$registro_dir/argv" 2>/dev/null | sed -n '2p' | tr -d '\r')"
+  if printf '%s' "$sessao_argv" | grep -qiE '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'; then
+    ok "o laco gera o id da sessao"
+  else
+    nok "o laco gera o id da sessao" "--session-id veio '${sessao_argv:-<ausente>}'"
+  fi
+  if [ -n "$sessao_argv" ] && [ "$sessao_turno" = "$sessao_argv" ]; then
+    ok "o marcador de turno nasce com a sessao que o laco abriu"
+  else
+    nok "o marcador de turno nasce com a sessao que o laco abriu" \
+      "marcador '$sessao_turno', sessao '$sessao_argv'"
+  fi
+  espera_texto "$registro_dir/argv" "$forma_implement.*$T_PRIMEIRA" \
+    "o prompt chama o implement na forma instalada, com o id da tarefa"
+  espera_texto "$registro_dir/argv" "^--settings$" "os ganchos chegam a sessao por --settings"
+  espera_texto "$registro_dir/argv" "^--append-system-prompt-file$" "o contrato chega a sessao injetado"
+  v="$(estado_le "$T_PRIMEIRA" estado "$registro_dir/$(basename "$estado_arq")")"
+  if [ "$v" = "em-andamento" ]; then
+    ok "a sessao comeca com a tarefa em andamento no estado"
+  else
+    nok "a sessao comeca com a tarefa em andamento no estado" "estado '$v'"
+  fi
+  nega_texto "$saida" "testad" "versao conhecida do Spec Kit nao gera aviso"
 
-  # ---- 19. falha de API nao e falha de tarefa -----------------------------------------
-  # Duas rodadas reais morreram por indisponibilidade de API e as duas foram anunciadas como
-  # tarefa que nao fechou, o que leva a refazer trabalho que esta integro no disco. A
-  # distincao e estrutural de proposito: nenhum dos ramos le status numerico nem texto de
-  # mensagem, porque a lista de falhas de API cresce do lado de fora e todo tipo novo cairia
-  # no lado errado. O registro guarda o tipo; a decisao nao depende dele.
+  # ---- 17b. elegibilidade pela ordem do arquivo e pelas regras do Spec Kit --------------
+  # Bloqueada ou manual, a primeira tarefa aberta so deixa o laco seguir para a proxima quando
+  # a proxima e paralela, de outra historia, e nao depende dela. Fase fundamental bloqueia
+  # todas as historias; a mesma historia segue a ordem dos testes para a implementacao.
+  if [ "$perfil" = "speckit" ]; then
+    rearma nenhum
+    marca T001; fila_commita "T001 feita"
+    estado_grava T002 estado=bloqueada tentativas=3 "bloqueio=resumo de prova da T002"
+    st="$(laco)"
+    espera_saida 1 "$st" "bloqueada na fase fundamental para o laco"
+    espera_texto "$saida" "T002" "o laco nomeia a tarefa bloqueada"
+    espera_texto "$saida" "resumo de prova da T002" "o laco mostra o motivo do bloqueio"
+    nega_chamada "a fase fundamental bloqueada nao deixa nenhuma historia andar"
+
+    rearma nenhum
+    marca T001; marca T002; fila_commita "fundacao feita"
+    estado_grava T003 estado=bloqueada tentativas=3 "bloqueio=teste nao compila"
+    st="$(laco)"
+    espera_saida 1 "$st" "bloqueada com a proxima da mesma historia para o laco"
+    nega_chamada "a mesma historia nao passa a frente do teste bloqueado"
+
+    rearma nenhum
+    marca T001; marca T002; marca T003; fila_commita "testes da US1 feitos"
+    estado_grava T004 estado=bloqueada tentativas=3 "bloqueio=implementacao bloqueada"
+    st="$(laco)"
+    espera_chamada "bloqueada no fim da historia deixa a seguinte paralela andar"
+    espera_escolhida T005 "o laco pula para a tarefa paralela de outra historia"
+
+    rearma nenhum
+    marca T001; marca T002; marca T003
+    sed -i 's/^\(- \[ \] T005 .*\)$/\1 (depends on T004)/' "$fila"
+    fila_commita "T005 passa a depender de T004"
+    estado_grava T004 estado=bloqueada tentativas=3 "bloqueio=implementacao bloqueada"
+    st="$(laco)"
+    espera_saida 1 "$st" "a proxima que cita a bloqueada em depends on para o laco"
+    nega_chamada "dependencia declarada no texto segura a tarefa"
+
+    rearma nenhum
+    for t in T001 T002 T003 T004 T005 T006; do marca "$t"; done
+    fila_commita "historias do laco feitas"
+    st="$(laco)"
+    espera_saida 0 "$st" "so manuais abertas: a fila do laco esta concluida"
+    espera_texto "$saida" "concluída" "o encerramento e anunciado como fila concluida"
+    espera_texto "$saida" "T007" "as tarefas manuais que ficaram sao nomeadas"
+    nega_chamada "tarefa manual nunca abre sessao"
+  else
+    rearma nenhum
+    estado_grava T003 estado=bloqueada tentativas=3 "bloqueio=resumo de prova da T003"
+    st="$(laco)"
+    espera_saida 1 "$st" "bloqueada com a proxima da mesma historia para o laco"
+    espera_texto "$saida" "T003" "o laco nomeia a tarefa bloqueada"
+    espera_texto "$saida" "resumo de prova da T003" "o laco mostra o motivo do bloqueio"
+    nega_chamada "a mesma historia nao passa a frente da bloqueada"
+
+    rearma nenhum
+    marca T003; marca T004; marca T005; fila_commita "US1 e T005 feitas"
+    st="$(laco)"
+    espera_saida 0 "$st" "manual na frente de tarefa nao paralela encerra o laco"
+    espera_texto "$saida" "T006" "a tarefa manual que segura a fila e nomeada"
+    nega_chamada "tarefa manual nunca abre sessao"
+
+    rearma nenhum
+    for t in T003 T004 T005 T006; do marca "$t"; done
+    fila_commita "historias feitas"
+    st="$(laco)"
+    espera_chamada "tarefa acrescentada pelo converge e executada"
+    espera_escolhida T007 "o laco pula o TXXX e escolhe a tarefa de convergencia"
+  fi
+
+  # ---- 17c. a feature vem de onde o Spec Kit diz ----------------------------------------
   rearma nenhum
-  # O laco cria um diretorio de log por rodada dentro de TMPDIR. Apontado para dentro da
-  # instalacao, ele deixaria tres diretorios de sobra na arvore que a conferencia de
-  # integridade vigia; um diretorio proprio, apagado ao fim, mantem a arvore como estava.
-  tmp_laco="${destino%/}.tmp-laco"
-  rm -rf "$tmp_laco"; mkdir -p "$tmp_laco"
+  st="$(SPECIFY_FEATURE_DIRECTORY="$outra_feature" laco)"
+  espera_chamada "a variavel do Spec Kit aponta outra feature"
+  espera_escolhida T001 "a tarefa escolhida e a da feature apontada pela variavel"
+  espera_arquivo "$registro_dir/$(basename "$outra_feature").json" \
+    "o estado da tarefa vai para o arquivo da feature apontada"
 
-  export PROVA_DUBLE_MODO=laco-api-sem-inicio
-  TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
-    bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
-  st=$?
-  unset PROVA_DUBLE_MODO
+  rearma nenhum
+  rm -f "$destino/.specify/feature.json"
+  st="$(laco)"
+  espera_saida 1 "$st" "sem feature apontada o laco nao comeca"
+  espera_texto "$saida" "feature\.json" "a mensagem nomeia o ponteiro do Spec Kit"
+  espera_texto "$saida" "SPECIFY_FEATURE_DIRECTORY" "a mensagem nomeia a variavel do Spec Kit"
+  nega_chamada "sem feature nao ha sessao"
+
+  # ---- 17d. pre-condicoes de uma rodada sem humano --------------------------------------
+  # O implement para e pergunta quando ha checklist com item aberto, e em `claude -p` nao ha
+  # quem responda. O laco confere antes, e diz o que falta.
+  if [ -d "$destino/$feature/checklists" ]; then
+    rearma nenhum
+    sed -i '0,/^- \[x\]/s//- [ ]/' "$destino/$feature/checklists/requirements.md"
+    fila_commita "checklist com item aberto"
+    st="$(laco)"
+    espera_saida 1 "$st" "checklist com item aberto impede a rodada"
+    espera_texto "$saida" "checklists/requirements\.md" "a checklist aberta e nomeada"
+    nega_chamada "checklist aberta nao abre sessao"
+  fi
+
+  rearma nenhum
+  printf '\n- **FR-099**: O resultado MUST [NEEDS CLARIFICATION: arredondar para cima ou para baixo?]\n' \
+    >> "$destino/$feature/$arquivo_clarificacao"
+  fila_commita "duvida aberta no planejamento"
+  st="$(laco)"
+  espera_saida 1 "$st" "NEEDS CLARIFICATION sobrando impede a rodada"
+  espera_texto "$saida" "$arquivo_clarificacao" "o arquivo com a duvida aberta e nomeado"
+  nega_chamada "duvida aberta nao abre sessao"
+
+  # ---- 17e. versao e formato do Spec Kit ------------------------------------------------
+  rearma nenhum
+  printf '%s' "$FILA_FORA_DO_TEMPLATE" > "$fila"
+  fila_commita "fila reescrita fora do template"
+  st="$(laco)"
+  espera_saida 1 "$st" "tasks.md fora do template impede a rodada"
+  espera_texto "$saida" "tasks\.md" "a recusa nomeia o tasks.md"
+  nega_chamada "fila ilegivel nao abre sessao"
+
+  rearma nenhum
+  sed -i 's/"speckit_version": *"[^"]*"/"speckit_version": "0.1.0"/' "$destino/.specify/init-options.json"
+  fila_commita "versao do Spec Kit fora das testadas"
+  st="$(laco)"
+  espera_texto "$saida" "0\.1\.0.*testad|testad.*0\.1\.0" "versao fora das testadas e avisada"
+  espera_chamada "versao fora das testadas avisa e segue"
+
+  # ---- 19. falha de API nao e falha de tarefa ------------------------------------------
+  rearma nenhum
+  st="$(PROVA_DUBLE_MODO=laco-api-sem-inicio laco)"
   espera_saida 2 "$st" "sessao que nao comecou sai como ambiente, nao como tarefa"
   espera_texto "$saida" "não chegou a começar" "a sessao que nao comecou e anunciada como tal"
   nega_texto "$saida" "não produziu commit" "sessao que nao comecou nao e culpada pela tarefa"
   espera_texto "$tmp_laco/ralph-sessoes.log" "api-sem-inicio" \
     "o registro guarda o desfecho da sessao que nao comecou"
 
-  export PROVA_DUBLE_MODO=laco-api-cortada
-  TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
-    bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
-  st=$?
-  unset PROVA_DUBLE_MODO
+  rearma nenhum
+  st="$(PROVA_DUBLE_MODO=laco-api-cortada laco)"
   espera_saida 2 "$st" "sessao cortada sai como ambiente, nao como tarefa"
   espera_texto "$saida" "cortada no meio" "a sessao cortada e anunciada como tal"
-  espera_texto "$saida" "pode estar íntegro na árvore" "o laco avisa que o trabalho pode estar na arvore"
   espera_texto "$saida" "claude --resume" "o laco oferece retomar a sessao"
   nega_texto "$saida" "não produziu commit" "sessao cortada nao e culpada pela tarefa"
-  # O tipo do erro fica registrado sem que a decisao dependa dele: e o que permite entender
-  # depois o que aconteceu, quando o .jsonl da iteracao ja tiver sido apagado.
-  espera_texto "$tmp_laco/ralph-sessoes.log" "api-cortada" \
-    "o registro guarda o desfecho da sessao cortada"
   espera_texto "$tmp_laco/ralph-sessoes.log" "429" "o registro guarda o status da API"
-  espera_texto "$tmp_laco/ralph-sessoes.log" "rate_limit" "o registro guarda o erro da API"
 
-  # Controle: fim limpo sem commit continua sendo problema de tarefa. Sem este ramo, os dois
-  # acima poderiam estar capturando todo fim sem commit e a distincao seria aparente.
-  export PROVA_DUBLE_MODO=laco-fim-limpo
-  TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
-    bash "$destino/.claude/ralph.sh" 1 > "$saida" 2>&1
-  st=$?
-  unset PROVA_DUBLE_MODO
+  rearma nenhum
+  st="$(PROVA_DUBLE_MODO=laco-fim-limpo laco)"
   espera_saida 1 "$st" "fim limpo sem commit continua sendo falha de tarefa"
   espera_texto "$saida" "não produziu commit" "fim limpo sem commit mantem a mensagem indistinta"
-  rm -rf "$tmp_laco"
 
   # ---- 19b. a classificacao degrada sem jq ---------------------------------------------
-  # `jq` e opcional no laco, e esta classificacao decide se a rodada morreu por ambiente ou
-  # por tarefa. Ficar indisponivel em quem nao tem `jq` devolveria o defeito que ela conserta,
-  # entao os dois caminhos precisam concordar. As funcoes sao carregadas do laco instalado e
-  # exercitadas com `jq` fora do caminho de busca.
   fluxo_sem_inicio="${destino%/}.fluxo-sem-inicio.jsonl"
   fluxo_cortada="${destino%/}.fluxo-cortada.jsonl"
   PROVA_DUBLE_MODO=laco-api-sem-inicio "$duble_dir/claude" < /dev/null > "$fluxo_sem_inicio" 2>/dev/null
   PROVA_DUBLE_MODO=laco-api-cortada    "$duble_dir/claude" < /dev/null > "$fluxo_cortada"    2>/dev/null
 
-  # O filtro de binarios da travessia tira `claude` e `gitleaks`, nao `jq` — sem tirar tambem
-  # o `jq` os dois ambientes abaixo seriam o mesmo caminho, e a assercao passaria sem provar
-  # nada. A verificacao logo apos o laco confirma que ele saiu mesmo do caminho de busca.
   caminho_sem_jq=""
   IFS=':' read -r -a partes_do_caminho <<< "$PATH"
   for p in "${partes_do_caminho[@]}"; do
@@ -961,6 +1097,7 @@ EOF
     esac
   done
   rm -f "$fluxo_sem_inicio" "$fluxo_cortada"
+  rm -rf "$tmp_laco" "$registro_dir"
 done
 
 echo

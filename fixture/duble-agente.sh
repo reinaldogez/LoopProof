@@ -20,7 +20,27 @@ set -uo pipefail
 
 # O invocador entrega o prompt pela entrada padrão. Consumir é obrigatório: sem isso quem
 # escreve morre de cano quebrado antes de terminar, e a falha aparece como indisponibilidade.
-cat > /dev/null
+#
+# Quem quer conferir o que a revisão recebeu — o bloco da tarefa, o escopo declarado — pede o
+# prompt num arquivo. É a única forma de ver o que o portão mandou ao revisor sem chamar modelo.
+if [ -n "${PROVA_DUBLE_PROMPT:-}" ]; then
+  cat > "$PROVA_DUBLE_PROMPT"
+else
+  cat > /dev/null
+fi
+
+# Registro da chamada, para os ramos que medem o laço e não o veredito: com que argumentos ele
+# abriu a sessão, e como estavam os arquivos que ele prepara antes de abri-la. O instante
+# importa — o laço pode limpar o marcador de turno depois que a sessão volta, e o que se quer
+# conferir é o que a sessão encontrou ao começar.
+if [ -n "${PROVA_DUBLE_REGISTRO:-}" ]; then
+  mkdir -p "$PROVA_DUBLE_REGISTRO"
+  printf '%s\n' "$@" > "$PROVA_DUBLE_REGISTRO/argv"
+  while IFS= read -r observado; do
+    [ -n "$observado" ] && [ -f "$observado" ] || continue
+    cp "$observado" "$PROVA_DUBLE_REGISTRO/$(basename "$observado")"
+  done <<< "${PROVA_DUBLE_OBSERVAR:-}"
+fi
 
 modo="${PROVA_DUBLE_MODO:-}"
 
@@ -36,7 +56,7 @@ case "$modo" in
     # relatório abaixo honra, e é ele que a travessia verifica. O corpo segue o formato que o
     # revisor emite em modo auto: sem a linha de supressão, que só existe no modo manual.
     cat <<'EOF'
-Revisão de F01 (1 finding(s) ≥0.8)
+Revisão da tarefa (1 finding(s) ≥0.8)
 
 # Finding 1: ESCOPO: `src/Prova.Nucleo/Calculadora.cs:1`
 * Confiança: 0.95
@@ -48,7 +68,7 @@ EOF
     ;;
 
   limpo)
-    echo "Revisão de F01 — nada a sinalizar"
+    echo "Revisão da tarefa — nada a sinalizar"
     exit 0
     ;;
 

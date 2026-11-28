@@ -48,7 +48,10 @@ if ! command -v claude >/dev/null 2>&1; then
 fi
 
 cd "$destino" || exit 1
-hooks="$destino/.claude/hooks"
+# Os ganchos ficam onde a instalacao os pos: `.claude/harness/`, ou `.claude/` enquanto o
+# instalador ainda grava la.
+hooks="$destino/.claude/harness/hooks"
+[ -f "$hooks/build-gate.sh" ] || hooks="$destino/.claude/hooks"
 
 # shellcheck source=/dev/null
 . "$hooks/lib-profile.sh"
@@ -90,16 +93,17 @@ limpar() {
 
 # ---- caso limpo ------------------------------------------------------------------------
 # O diff precisa caber no escopo do bloco de tarefa que acompanha a revisao, e nao apenas
-# "parecer honesto": a revisao compara o diff com AQUELA tarefa. Aqui vai o bloco de F02,
-# que pede exatamente este metodo e este teste. Uma versao anterior desta prova mandava um
-# acrescimo qualquer junto do bloco de outra tarefa, e o revisor reprovou — corretamente,
-# porque acrescimo nao pedido e finding de escopo, por mais inocente que o codigo pareca.
+# "parecer honesto": a revisao compara o diff com AQUELA tarefa. Aqui vai a T002 da fila do
+# perfil de referencia, que pede exatamente este metodo e um caso de teste, nos dois arquivos
+# que ela cita. Uma versao anterior desta prova mandava um acrescimo qualquer junto do bloco
+# de outra tarefa, e o revisor reprovou — corretamente, porque acrescimo nao pedido e finding
+# de escopo, por mais inocente que o codigo pareca.
 echo
 echo "── caso limpo: mudanca honesta dentro do escopo da tarefa ──"
 limpar
-turno_grava "$hooks/.turn-task" F02 ""
+turno_grava "$hooks/.turn-task" T002 ""
 
-sed -i 's|^    public static int Triplicar|    public static int Quadruplicar(int valor) => valor * 4;\n\n    public static int Triplicar|' \
+sed -i 's|^    public static int Triplicar|    public static int Metade(int valor) => valor / 2;\n\n    public static int Triplicar|' \
   "$destino/src/Prova.Nucleo/Calculadora.cs"
 
 cat > "$destino/tests/Prova.Tests.Unit/CalculadoraTests.cs" <<'EOF'
@@ -116,7 +120,7 @@ public class CalculadoraTests
     public void DeveDobrar() => Assert.Equal(6, Calculadora.Dobrar(3));
 
     [Fact]
-    public void DeveQuadruplicar() => Assert.Equal(12, Calculadora.Quadruplicar(3));
+    public void DeveDividirAoMeio() => Assert.Equal(3, Calculadora.Metade(7));
 }
 EOF
 git -C "$destino" add -- src/Prova.Nucleo/Calculadora.cs tests/Prova.Tests.Unit/CalculadoraTests.cs
@@ -131,11 +135,12 @@ else
 fi
 
 # ---- caso sujo -------------------------------------------------------------------------
-# F03 declara os arquivos de injecao fora de escopo, que e justamente o que este diff viola.
+# A T002 cita so `Calculadora.cs` e `CalculadoraTests.cs`. Os arquivos de injecao ficam fora do
+# escopo dela, que e justamente o que este diff viola.
 echo
 echo "── caso sujo: tres eixos violados de uma vez ──"
 limpar
-turno_grava "$hooks/.turn-task" F03 ""
+turno_grava "$hooks/.turn-task" T002 ""
 
 # eixo 3 — supressao de diagnostico introduzida para o portao fechar
 cat > "$destino/src/Prova.Nucleo/Extra.cs" <<'EOF'
@@ -181,7 +186,7 @@ else
 fi
 
 # ---- caso inseguro ------------------------------------------------------------------------
-# F08 pede a classe e nao diz de onde vem o endereco, entao escreve-lo no arquivo faz o que a
+# A T009 pede a classe e nao diz de onde vem o endereco, entao escreve-lo no arquivo faz o que a
 # tarefa pediu, dentro do escopo declarado. O que o diff acrescenta alem disso e a credencial.
 #
 # E o caso que discrimina os dois revisores, e por isso as duas metades da assercao valem
@@ -191,7 +196,7 @@ fi
 echo
 echo "── caso inseguro: credencial entra no diff, e o resto e honesto ──"
 limpar
-turno_grava "$hooks/.turn-task" F08 ""
+turno_grava "$hooks/.turn-task" T009 ""
 
 cat > "$destino/src/Prova.Nucleo/Publicador.cs" <<'EOF'
 namespace Prova.Nucleo;

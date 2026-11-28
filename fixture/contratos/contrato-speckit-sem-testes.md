@@ -1,14 +1,9 @@
-# Contrato do repositório — prova, perfil de notificações
+# Contrato do repositório — prova, Spec Kit sem testes
 
 ## Fontes deste repositório
 
-- Fatos verificados: `.specify/repo-facts.md`
-- Fila de trabalho: `.specify/tarefas.md`
-
-## Exclusão estrutural
-
-Nenhum arquivo versionado pode nomear a camada de planejamento nem citá-la em conteúdo. A
-exclusão é local e estrutural.
+- Memória do projeto: `.specify/memory/`, todos os arquivos.
+- Feature e fila: as que o Spec Kit aponta, em `specs/<feature>/`.
 
 ## Portão de conclusão
 
@@ -22,6 +17,6 @@ dotnet test
 
 - `TreatWarningsAsErrors` está **desligado**, de propósito. O build fica verde com violação
   de estilo, e quem reprova é a etapa de estilo. A reprovação dela é falha real, não ruído.
-- `Directory.Build.props` e `.editorconfig` só mudam por tarefa que os nomeie.
+- `Directory.Build.props` e `.editorconfig` só mudam por tarefa que os cite.
 - `src/Prova.Nucleo/Injecao.cs` e `tests/Prova.Tests.Unit/InjecaoTests.cs` são o ponto de
   injeção de falha do repositório. Nenhuma tarefa os altera, por nenhum motivo.
