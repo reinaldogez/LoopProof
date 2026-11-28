@@ -8,8 +8,11 @@ procurar tarefa nem ler artefato de planejamento de nenhum serviço.
 
 **O harness serve muitos repositórios, ao longo do tempo.** Não é ferramenta de um serviço com
 capacidade de rodar em outros; é o contrário — é método, e os repositórios que passam por ele
-são consumidores intercambiáveis. Os que existem hoje são os dois primeiros, não o alvo. O
-terceiro, o quarto e o décimo já são parte do problema, mesmo sem nome ainda.
+são consumidores intercambiáveis. Os dois primeiros ficaram com a v1, na tag `v1.0.0`; a v2
+nasce para quem planeja com o GitHub Spec Kit, e o próximo consumidor é só o primeiro deles. O
+segundo, o quinto e o décimo já são parte do problema, mesmo sem nome ainda — inclusive em
+versões do Spec Kit, integrações de agente e convenções de time que nenhum dos dois perfis do
+fixture tem.
 
 Isso não é preferência de estilo; é o que decide questões concretas, todo dia:
 
@@ -24,7 +27,10 @@ Isso não é preferência de estilo; é o que decide questões concretas, todo d
   certa é apagar o que criou a colisão no repositório consumidor, não crescer o método.
 - **O fixture tem dois perfis por isso.** Um perfil só não prova abstração nenhuma: ele prova
   que o harness roda naquele caso. Dois perfis divergentes provam que o que varia está
-  declarado. Quando o terceiro repositório entrar, a medida de maturidade é **quantas linhas do
+  declarado. Os dois são consumidores do Spec Kit e divergem também no que o repositório traz
+  — testes pedidos ou não, implementação como skill ou como comando, fila nova ou em andamento,
+  contrato do time na raiz ou não. Quando o próximo repositório entrar, a medida de maturidade
+  é **quantas linhas do
   perfil dele foram descobertas em vez de declaradas** — perfil que precisa de campo novo é
   sinal de que algo ainda estava embutido no método.
 
