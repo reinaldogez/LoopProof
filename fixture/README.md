@@ -15,16 +15,23 @@ existe. O harness se adapta a isso e não altera nada do Spec Kit.
 fixture/materializar.sh speckit                         # ou: speckit-sem-testes
 fixture/materializar.sh speckit /c/tmp/prova --injetar corrigivel
 
-# atravessa os ramos de decisão do harness, sob os dois perfis
+# atravessa os ramos de decisão do harness, sob os dois perfis ao mesmo tempo
 fixture/verificar.sh
 fixture/verificar.sh speckit /c/tmp/prova-verificacao   # só um perfil
+VERIFICAR_SEQUENCIAL=1 fixture/verificar.sh              # um perfil depois do outro
 ```
+
+Sem perfil, cada perfil roda numa travessia própria, em paralelo e em diretório próprio; a
+saída de cada uma fica em `<destino>-<perfil>.log` e é mostrada em ordem no fim, com o total
+somado. Quase todo o tempo da travessia é o .NET — `dotnet format style` sozinho leva uns 11 s
+por turno —, e os perfis não compartilham nada, então em paralelo o tempo é o do perfil mais
+lento, e não a soma.
 
 No Windows, o destino vai no formato do Git Bash (`/c/...`). Com `C:/...`, o `:` do drive
 quebra o caminho de busca dos dublês e a travessia acusa binário ausente onde não há.
 
 A travessia exige `uv`: o estado do laço é JSON e ela o lê e o semeia por
-[estado.py](estado.py). Ela leva cerca de dez minutos no perfil maior.
+[estado.py](estado.py).
 
 Descartar é apagar o diretório. Materializar duas vezes seguidas produz árvores idênticas.
 

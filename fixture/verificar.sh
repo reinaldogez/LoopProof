@@ -2,7 +2,9 @@
 # Atravessa cada ramo de decisao do harness no repositorio de prova, sob um perfil Spec Kit.
 #
 # Uso: fixture/verificar.sh [perfil] [destino]
-#      sem perfil, roda os dois: speckit e speckit-sem-testes.
+#      sem perfil, roda os dois — speckit e speckit-sem-testes — ao mesmo tempo, cada um no
+#      proprio diretorio, e junta a saida e os totais no fim. VERIFICAR_SEQUENCIAL=1 roda um
+#      depois do outro, numa saida so, como quando se depura um ramo.
 #      o destino precisa estar no formato do Git Bash (/c/...) quando a maquina e Windows.
 #
 # O que este script prova e o que ele NAO prova.
@@ -39,6 +41,47 @@ if ! command -v uv >/dev/null 2>&1; then
   echo "verificar: instalador de https://docs.astral.sh/uv/ e rode de novo." >&2
   exit 1
 fi
+
+# Os perfis sao independentes: cada um materializa a propria copia, com a propria instalacao,
+# os proprios dubles e o proprio estado. Rodar um depois do outro so soma o tempo do .NET, que e
+# quase todo o custo da travessia. Em paralelo, cada perfil vira uma travessia propria, com a
+# saida num arquivo; a saida dos dois e mostrada em ordem no fim, e o total e a soma.
+#
+# A saida fica guardada, e nao intercalada no terminal: duas travessias escrevendo juntas
+# misturariam as linhas, e o que se le de uma travessia e a sequencia dos ramos.
+if [ "${#perfis[@]}" -gt 1 ] && [ -z "${VERIFICAR_SEQUENCIAL:-}" ]; then
+  pids=()
+  for perfil in "${perfis[@]}"; do
+    bash "${BASH_SOURCE[0]}" "$perfil" "$destino_base" > "$destino_base-$perfil.log" 2>&1 &
+    pids+=("$!")
+  done
+  for pid in "${pids[@]}"; do wait "$pid"; done
+  total_ok=0
+  total_falha=0
+  for perfil in "${perfis[@]}"; do
+    cat "$destino_base-$perfil.log"
+    resumo="$(grep -E '^verificar: [0-9]+ ok, [0-9]+ falha' "$destino_base-$perfil.log" | tail -n1)"
+    if [ -z "$resumo" ]; then
+      echo "verificar: a travessia do perfil $perfil nao terminou — veja $destino_base-$perfil.log" >&2
+      total_falha=$((total_falha + 1))
+      continue
+    fi
+    n_ok="${resumo#verificar: }"; n_ok="${n_ok%% ok*}"
+    n_falha="${resumo#*ok, }"; n_falha="${n_falha%% falha*}"
+    total_ok=$((total_ok + n_ok))
+    total_falha=$((total_falha + n_falha))
+  done
+  echo
+  echo "══════════════════════════════"
+  printf 'verificar: %s ok, %s falha(s) — %s perfis em paralelo\n' \
+    "$total_ok" "$total_falha" "${#perfis[@]}"
+  [ "$total_falha" -eq 0 ] || exit 1
+  exit 0
+fi
+
+# Os diretorios auxiliares levam os perfis desta travessia no nome: duas travessias em paralelo
+# sobre o mesmo destino base apagariam uma os dubles da outra no meio da rodada.
+chave_auxiliar="$(IFS=-; printf '%s' "${perfis[*]}")"
 
 # O portao e dirigido com o binario do agente FORA do caminho de busca, de proposito.
 #
@@ -78,7 +121,7 @@ GITLEAKS_REAL="$(command -v gitleaks 2>/dev/null || true)"
 # sem agente: o estado do laco depende dele, e a ausencia do agente nao e a ausencia do `uv`.
 # O instalador de um e o do outro costumam usar o mesmo diretorio, e o filtro por presenca
 # levaria os dois juntos. Um lancador proprio, num diretorio so dele, separa os dois.
-uv_dir="${destino_base}-uv"
+uv_dir="${destino_base}-${chave_auxiliar}-uv"
 rm -rf "$uv_dir"
 mkdir -p "$uv_dir"
 printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$(command -v uv)" > "$uv_dir/uv"
@@ -96,14 +139,14 @@ fi
 
 # Os dois dubles vivem em diretorios irmaos do repositorio materializado, nunca dentro da
 # instalacao: ali eles virariam achado da conferencia de integridade.
-duble_dir="${destino_base}-duble"
+duble_dir="${destino_base}-${chave_auxiliar}-duble"
 rm -rf "$duble_dir"
 mkdir -p "$duble_dir"
 cp "$here/duble-agente.sh" "$duble_dir/claude"
 cp "$here/duble-gitleaks.sh" "$duble_dir/gitleaks"
 chmod +x "$duble_dir/claude" "$duble_dir/gitleaks"
 
-gitleaks_dir="${destino_base}-duble-gitleaks"
+gitleaks_dir="${destino_base}-${chave_auxiliar}-duble-gitleaks"
 rm -rf "$gitleaks_dir"
 mkdir -p "$gitleaks_dir"
 cp "$here/duble-gitleaks.sh" "$gitleaks_dir/gitleaks"
