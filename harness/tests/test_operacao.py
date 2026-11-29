@@ -7,8 +7,9 @@ from pathlib import Path
 
 import perfil
 import pytest
+from estado import Estado, caminho
 
-from operacao import modelos
+from operacao import conversa, modelos, registros, rodada
 from operacao.instalacao import Instalacao, acha
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -90,3 +91,211 @@ def test_a_aba_de_modelos_grava_a_escolha_no_perfil(
     assert "PERFIL_MODELO_REVISOR_TAREFA = claude-haiku-5-5" in aba.situacao.text()
     aba.grava()
     assert aba.situacao.text() == "Nada mudou."
+
+
+# ---- rodar ------------------------------------------------------------------------------
+
+
+def _feature(raiz: Path, nome: str) -> None:
+    (raiz / "specs" / nome).mkdir(parents=True)
+    (raiz / "specs" / nome / "tasks.md").write_text("# Tasks\n", encoding="utf-8")
+
+
+def test_as_features_sao_as_que_tem_fila(instalacao: Instalacao) -> None:
+    raiz = instalacao.repositorio
+    _feature(raiz, "002-relatorio")
+    _feature(raiz, "001-calculadora")
+    (raiz / "specs" / "003-sem-fila").mkdir()
+    assert rodada.features(raiz) == ["specs/001-calculadora", "specs/002-relatorio"]
+    assert rodada.feature_apontada(raiz) == ""
+    (raiz / ".specify").mkdir()
+    (raiz / ".specify" / "feature.json").write_text(
+        '{"feature_directory": "specs/002-relatorio"}', encoding="utf-8"
+    )
+    assert rodada.feature_apontada(raiz) == "specs/002-relatorio"
+
+
+def test_o_pedido_passa_a_feature_pela_variavel_do_spec_kit(
+    instalacao: Instalacao,
+) -> None:
+    pedido = rodada.Pedido("specs/002-relatorio", 3)
+    assert pedido.ambiente() == {"SPECIFY_FEATURE_DIRECTORY": "specs/002-relatorio"}
+    assert pedido.argumentos(instalacao) == [instalacao.laco.as_posix(), "3"]
+    assert rodada.Pedido("").ambiente() == {}
+
+
+def test_caractere_partido_entre_dois_pedacos_sai_inteiro() -> None:
+    decodificador = rodada.Decodificador()
+    bruto = "iteração\r\n".encode()
+    corte = bruto.index("ç".encode()) + 1
+    assert decodificador.texto(bruto[:corte]) + decodificador.texto(bruto[corte:]) == (
+        "iteração\n"
+    )
+
+
+def test_a_aba_rodar_mostra_a_saida_do_laco_com_a_feature_escolhida(
+    instalacao: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_rodar import AbaRodar
+
+    _feature(instalacao.repositorio, "001-calculadora")
+    instalacao.laco.write_text(
+        '#!/usr/bin/env bash\necho "iteração 1 de $1 em $SPECIFY_FEATURE_DIRECTORY"\nexit 1\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    _aplicacao = QApplication.instance() or QApplication([])
+    aba = AbaRodar(instalacao)
+    aba.iteracoes.setValue(2)
+    aba.inicia()
+    assert aba.processo.waitForFinished(30000)
+    QApplication.processEvents()
+    aba.le_saida()
+    assert "iteração 1 de 2 em specs/001-calculadora" in aba.saida.toPlainText()
+    assert "terminou com 1" in aba.situacao.text()
+    assert aba.iniciar.isEnabled()
+
+
+# ---- tarefas e logs ---------------------------------------------------------------------
+
+FILA_DO_FIXTURE = (
+    RAIZ
+    / "fixture"
+    / "consumidor"
+    / "speckit"
+    / "specs"
+    / "001-calculadora"
+    / "tasks.md"
+)
+# O log de depuracao guarda a saida do gancho como texto JSON: quebra, aspas e travessao
+# escapados numa linha so.
+GANCHO_RETEVE = (
+    r'2026-11-29T08:01:03Z [ERROR] "Hook Stop (Stop) error: status code 2\nstderr:\n'
+    r"build-gate: rodando testes em:\n  tests/Unit.csproj\n"
+    r'build-gate: portao \u2014 dotnet build \"Prova.slnx\"\nfora do gancho"'
+)
+GANCHO_LIBEROU = (
+    r'2026-11-29T08:01:32Z [DEBUG] "Hook Stop (Stop) success:\nstderr:\n'
+    r'review: sem findings >= 0.8 (task-reviewer)."'
+)
+LOG_DOS_GANCHOS = f"{GANCHO_RETEVE}\nlinha que nao e de gancho\n{GANCHO_LIBEROU}\n"
+
+
+@pytest.fixture
+def com_sessoes(instalacao: Instalacao) -> Instalacao:
+    raiz = instalacao.repositorio
+    destino = raiz / "specs" / "001-calculadora"
+    destino.mkdir(parents=True)
+    destino.joinpath("tasks.md").write_text(
+        FILA_DO_FIXTURE.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    logs = raiz / ".claude" / "harness" / "logs" / "001-calculadora" / "T002"
+    logs.mkdir(parents=True)
+    (logs / "s1.jsonl").write_text(
+        '{"type":"system","subtype":"init","model":"m"}\n', encoding="utf-8"
+    )
+    (logs / "s1.log").write_text(LOG_DOS_GANCHOS, encoding="utf-8")
+    estado = Estado.carrega(caminho(raiz, "001-calculadora"))
+    estado.grava("T002", estado="bloqueada", tentativas=3, bloqueio="motivo")
+    estado.fecha_sessao(
+        "T002",
+        "s1",
+        inicio="2026-11-29T05:00:00-03:00",
+        desfecho="bloqueada",
+        log_fluxo=".claude/harness/logs/001-calculadora/T002/s1.jsonl",
+        log_ganchos=".claude/harness/logs/001-calculadora/T002/s1.log",
+    )
+    return instalacao
+
+
+def test_as_tarefas_vem_na_ordem_da_fila_com_o_que_o_laco_registrou(
+    com_sessoes: Instalacao,
+) -> None:
+    linhas = registros.tarefas(com_sessoes.repositorio, "specs/001-calculadora")
+    assert [linha.id for linha in linhas][:3] == ["T001", "T002", "T003"]
+    t002 = linhas[1]
+    assert (t002.situacao, t002.tentativas, t002.bloqueio) == ("bloqueada", 3, "motivo")
+    assert [s.rotulo for s in t002.sessoes] == ["2026-11-29T05:00:00-03:00 · bloqueada"]
+    assert linhas[0].situacao == "aberta" and linhas[0].sessoes == []
+
+
+def test_feature_sem_fila_nao_tem_tarefas(instalacao: Instalacao) -> None:
+    assert registros.tarefas(instalacao.repositorio, "specs/nao-existe") == []
+
+
+def test_as_mensagens_dos_ganchos_saem_desembrulhadas_do_log() -> None:
+    assert registros.linhas_dos_ganchos(LOG_DOS_GANCHOS) == [
+        "build-gate: rodando testes em:",
+        "  tests/Unit.csproj",
+        'build-gate: portao — dotnet build "Prova.slnx"',
+        "review: sem findings >= 0.8 (task-reviewer).",
+    ]
+
+
+def test_a_execucao_junta_o_fluxo_e_os_ganchos(com_sessoes: Instalacao) -> None:
+    linhas = registros.tarefas(com_sessoes.repositorio, "specs/001-calculadora")
+    texto = registros.execucao(linhas[1].sessoes[0])
+    assert texto.startswith("  · sessão iniciada  (m)\n")
+    assert "── portão e revisores ──\nbuild-gate: rodando testes em:\n" in texto
+    assert texto.endswith("review: sem findings >= 0.8 (task-reviewer).\n")
+
+
+def test_log_que_sumiu_e_dito_em_vez_de_quebrar(com_sessoes: Instalacao) -> None:
+    for log in (com_sessoes.harness / "logs").rglob("s1.*"):
+        log.unlink()
+    linhas = registros.tarefas(com_sessoes.repositorio, "specs/001-calculadora")
+    texto = registros.execucao(linhas[1].sessoes[0])
+    assert "o log do fluxo desta sessão não existe mais" in texto
+    assert "o log dos ganchos desta sessão não existe mais" in texto
+
+
+def test_a_aba_tarefas_mostra_a_ultima_sessao_da_tarefa_escolhida(
+    com_sessoes: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_tarefas import AbaTarefas
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    aba = AbaTarefas(com_sessoes)
+    aba.feature.setCurrentText("specs/001-calculadora")
+    aba.recarrega()
+    assert aba.tabela.item(1, 0).text() == "T002"
+    assert aba.tabela.item(1, 4).text() == "motivo"
+    aba.tabela.selectRow(1)
+    assert aba.sessoes.count() == 1
+    assert "review: sem findings" in aba.execucao.toPlainText()
+    assert not aba.relogio.isActive()
+
+
+# ---- conversa ---------------------------------------------------------------------------
+
+
+def test_a_conversa_comeca_numa_copia_da_sessao() -> None:
+    assert conversa.comando("abc") == "claude --resume abc --fork-session"
+
+
+def test_cada_sistema_tem_um_caminho_para_o_terminal(tmp_path: Path) -> None:
+    windows = conversa.terminal("abc", tmp_path, "win32")
+    assert windows is not None and windows.programa == "cmd.exe"
+    assert windows.argumentos[-1] == "claude --resume abc --fork-session"
+    mac = conversa.terminal("abc", tmp_path, "darwin")
+    assert mac is not None and mac.programa == "osascript"
+    assert "claude --resume abc --fork-session" in mac.argumentos[-1]
+
+
+def test_sem_terminal_conhecido_nao_ha_caminho(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(conversa.shutil, "which", lambda _nome: None)
+    assert conversa.terminal("abc", tmp_path, "linux") is None

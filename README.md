@@ -129,9 +129,19 @@ cd /caminho/do/repo
 uv run .claude/harness/tela.py
 ```
 
-Uma janela em PySide6 para quem opera: hoje, o modelo de cada ferramenta (o agente do laço e
-os dois revisores). A tela só lê e grava o perfil instalado, num bloco próprio no fim dele, que
-a reinstalação conserva; editar o perfil à mão dá o mesmo resultado. O PySide6 vem declarado
+Uma janela em PySide6 para quem opera, com três abas:
+
+- **Rodar** — escolhe a feature e o teto de iterações e solta o laço, com a saída ao vivo. A
+  feature viaja pela variável `SPECIFY_FEATURE_DIRECTORY` do Spec Kit: nada é escrito no
+  repositório.
+- **Tarefas** — as tarefas da feature com o estado do laço, as sessões de cada uma e a execução
+  legível de cada sessão (o que o agente fez, o que o portão e os revisores decidiram); a
+  sessão em andamento se atualiza sozinha. Uma sessão pode ser aberta no Claude Code numa cópia
+  (`claude --resume <sessão> --fork-session`), sem tocar na original.
+- **Modelos** — o modelo do agente do laço e dos dois revisores.
+
+A tela só lê e grava o perfil instalado, num bloco próprio no fim dele, que a reinstalação
+conserva; editar o perfil à mão dá o mesmo resultado. O PySide6 vem declarado
 no próprio script, e o `uv` o baixa uma vez (~200 MB) num ambiente isolado. O laço não depende
 da tela. No Linux, o Qt 6 pode pedir a biblioteca `xcb-cursor`: a tela avisa o comando de
 instalação antes de abrir.
