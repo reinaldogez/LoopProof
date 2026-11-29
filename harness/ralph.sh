@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 # Laço de execução da fila. Uma tarefa por iteração, processo novo a cada volta.
 #
-# Dependências: `git`, `claude` e `uv`. O `uv` roda o leitor da fila do Spec Kit e o estado
-# do laço; sem ele o laço não começa, porque não teria como escolher tarefa nem contar
-# tentativa. `jq` é opcional — sem ele o laço roda igual, mas a
-# renderização legível do fluxo de eventos é substituída por um aviso, e o transcript fica
-# só no arquivo de log da iteração. A classificação do fim da iteração não depende dele: ela
-# lê o fluxo em Python e decide se a rodada morreu por ambiente ou por tarefa.
+# Dependências: `git`, `claude` e `uv`. O `uv` roda o leitor da fila do Spec Kit, o estado do
+# laço, a tradução legível do fluxo de eventos e a classificação do fim da iteração; sem ele o
+# laço não começa, porque não teria como escolher tarefa nem contar tentativa.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -122,8 +119,6 @@ if [ -z "${RALPH_PERMITIR_SUJO:-}" ]; then
 fi
 
 
-tem_jq() { command -v jq >/dev/null 2>&1; }
-
 # registra_sessao <rotulo> <sid> <desfecho> <detalhe> — uma linha no índice da rodada.
 #
 # Toda saída escreve, e não só a que commitou: a iteração que morre é a que alguém vai querer
@@ -138,37 +133,10 @@ classifica_fim() {
   PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$here/hooks/desfecho.py" "$1"
 }
 
-# Traduz o fluxo de eventos para texto legível.
-#   -R  lê linha crua;  fromjson? descarta linha que não seja JSON válido
-#   -j  não acrescenta quebra de linha — os tokens precisam sair colados
-# As quebras são explícitas: os tokens saem sem nenhuma, as linhas de ferramenta
-# e de resultado abrem e fecham com "\n".
+# Traduz o fluxo de eventos para texto legível, ao vivo. A tradução está em `fluxo.py`, a mesma
+# que a tela de quem opera usa para mostrar o log de uma sessão.
 render() {
-  if ! tem_jq; then
-    cat > /dev/null
-    echo "  · jq ausente — fluxo legível desligado; o transcript está no arquivo de log."
-    return 0
-  fi
-  jq -Rj --unbuffered '
-    fromjson? // empty
-    | if   .type=="stream_event" then
-        ( if .event.delta.type? == "text_delta" then (.event.delta.text // "") else empty end )
-      elif .type=="assistant" then
-        ( .message.content[]? | select(.type=="tool_use")
-          | "\n  → \(.name)  \(.input.file_path // .input.command // .input.pattern // .input.path // "")\n" )
-      elif .type=="user" then
-        ( .message.content[]? | select(.type=="tool_result")
-          | "      ← " + ( ( if (.content|type)=="array"
-                             then ([.content[]?.text // ""] | join(" "))
-                             else (.content // "" | tostring) end )
-                           | gsub("\\s+";" ") | .[0:150] ) + "\n" )
-      elif .type=="system" and .subtype=="init" then
-        "  · sessão iniciada  (\(.model // "?"))\n"
-      elif .type=="system" and .subtype=="api_retry" then
-        "\n  · nova tentativa de API (\(.attempt // "?")/\(.max_retries // "?"))\n"
-      elif .type=="result" then
-        "\n  · fim: \(.subtype)  \((((.duration_ms // 0)/1000)|floor))s  US$ \(.total_cost_usd // 0)\n"
-      else empty end'
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$here/hooks/fluxo.py"
 }
 
 # encerra_sessao <desfecho> <detalhe> [campo=valor ...] — o fim da sessão vai para os dois

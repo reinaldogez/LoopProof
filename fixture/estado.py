@@ -6,7 +6,7 @@ O estado de cada tarefa vive fora da fila, num JSON por feature:
 
 A travessia precisa de duas coisas que o portao nao oferece: semear um estado antes de
 dirigi-lo — uma tarefa ja bloqueada, uma contagem ja em curso — e conferir o estado que ele
-deixou. Fazer isso em bash exigiria `jq`, que e opcional; o resumo de bloqueio carrega
+deixou. Fazer isso em bash exigiria `jq`, que o harness nao usa; o resumo de bloqueio carrega
 espaco, `=` e barra invertida, que e justamente o que um formato de linha nao aguenta.
 
 Uso:

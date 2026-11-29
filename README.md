@@ -74,7 +74,6 @@ não há gate automático. O que existe é o produto (`harness/`), o lugar onde 
 | `uv` | sim | o instalador não roda, o laço não começa e o portão **retém o turno**: portão, revisão, fila e instalador são Python |
 | `dotnet` | sim | o portão não tem o que executar |
 | `claude` no `PATH` | sim | o laço não roda, e a revisão degrada para "indisponível" **sem veredito** |
-| `jq` | não | o laço roda igual; a renderização legível do fluxo fica desligada |
 | `gitleaks` | sim, por omissão | o portão **retém o turno**: nenhum commit fecha. Dispensá-lo é ato explícito, `PERFIL_GITLEAKS=0` com a razão escrita ao lado |
 | `timeout` | recomendada | sem ela o teto de tempo da revisão vem do Python, que encerra o `bash` mas pode deixar o revisor rodando |
 

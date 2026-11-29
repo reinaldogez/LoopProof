@@ -1355,9 +1355,10 @@ EOF
   espera_saida 1 "$st" "fim limpo sem commit continua sendo falha de tarefa"
   espera_texto "$saida" "não produziu commit" "fim limpo sem commit mantem a mensagem indistinta"
 
-  # ---- 19b. a classificacao nao depende do jq -------------------------------------------
-  # O laco classifica o fim pela mesma leitura com ou sem `jq` na maquina: quem decide se a
-  # rodada morreu por ambiente ou por tarefa e o `desfecho.py`, e o `jq` so renderiza o fluxo.
+  # ---- 19b. a classificacao e o fluxo legivel nao dependem do jq ------------------------
+  # O laco classifica o fim e traduz o fluxo pela mesma leitura com ou sem `jq` na maquina:
+  # quem decide se a rodada morreu por ambiente ou por tarefa e o `desfecho.py`, e quem torna o
+  # fluxo legivel e o `fluxo.py`. Um `jq` alcancavel nao pode mudar nenhum dos dois.
   fluxo_sem_inicio="${destino%/}.fluxo-sem-inicio.jsonl"
   fluxo_cortada="${destino%/}.fluxo-cortada.jsonl"
   PROVA_DUBLE_MODO=laco-api-sem-inicio "$duble_dir/claude" < /dev/null > "$fluxo_sem_inicio" 2>/dev/null
@@ -1393,6 +1394,13 @@ EOF
         ok "a classificacao do fim concorda $ambiente" ;;
       *)
         nok "a classificacao do fim concorda $ambiente" "veio '$resultado'" ;;
+    esac
+    legivel="$(PATH="$caminho" uv run --no-project --quiet "$hooks/fluxo.py" "$fluxo_cortada" | tr -d '\r')"
+    case "$legivel" in
+      *"sessão iniciada  (claude-opus-5-5)"*"→ Edit  src/Prova.Nucleo/Calculadora.cs"*)
+        ok "o fluxo legivel sai igual $ambiente" ;;
+      *)
+        nok "o fluxo legivel sai igual $ambiente" "veio '$legivel'" ;;
     esac
   done
   rm -f "$fluxo_sem_inicio" "$fluxo_cortada"
