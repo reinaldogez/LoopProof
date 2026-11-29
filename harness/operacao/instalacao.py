@@ -30,7 +30,9 @@ class Instalacao:
     def perfil(self) -> perfil_do_repositorio.Perfil:
         return perfil_do_repositorio.carrega(self.arquivo_do_perfil)
 
-    def grava(self, mudancas: Mapping[str, str | None]) -> None:
+    def grava(
+        self, mudancas: Mapping[str, perfil_do_repositorio.Escolha | None]
+    ) -> None:
         perfil_do_repositorio.grava_escolhas(self.arquivo_do_perfil, mudancas)
 
 

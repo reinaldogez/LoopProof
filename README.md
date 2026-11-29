@@ -129,7 +129,7 @@ cd /caminho/do/repo
 uv run .claude/harness/tela.py
 ```
 
-Uma janela em PySide6 para quem opera, com três abas:
+Uma janela em PySide6 para quem opera, com quatro abas:
 
 - **Rodar** — escolhe a feature e o teto de iterações e solta o laço, com a saída ao vivo. A
   feature viaja pela variável `SPECIFY_FEATURE_DIRECTORY` do Spec Kit: nada é escrito no
@@ -140,6 +140,8 @@ Uma janela em PySide6 para quem opera, com três abas:
   sessão em andamento se atualiza sozinha. Uma sessão pode ser aberta no Claude Code numa cópia
   (`claude --resume <sessão> --fork-session`), sem tocar na original.
 - **Modelos** — o modelo do agente do laço e dos dois revisores.
+- **Regras de commit** — como sai a mensagem do commit da tarefa (formato, id, tipo por seção
+  ou fase, rodapés), com a prévia numa tarefa de exemplo antes de gravar.
 
 A tela só lê e grava o perfil instalado, num bloco próprio no fim dele, que a reinstalação
 conserva; editar o perfil à mão dá o mesmo resultado. O PySide6 vem declarado

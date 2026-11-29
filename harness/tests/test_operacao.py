@@ -9,7 +9,7 @@ import perfil
 import pytest
 from estado import Estado, caminho
 
-from operacao import conversa, modelos, registros, rodada
+from operacao import conversa, modelos, registros, regras_de_commit, rodada
 from operacao.instalacao import Instalacao, acha
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -319,3 +319,73 @@ def test_religar_quando_o_perfil_declarado_desliga_grava_o_zero(
     assert not instalacao.perfil().so_laco
     texto = instalacao.arquivo_do_perfil.read_text(encoding="utf-8")
     assert perfil.escolhas(texto) == {"PERFIL_SO_LACO": "0"}
+
+
+# ---- regras de commit -------------------------------------------------------------------
+
+
+def test_so_as_regras_que_mudaram_sao_gravadas_e_listas_voltam_como_listas(
+    instalacao: Instalacao,
+) -> None:
+    atual = regras_de_commit.Mensagem.do_perfil(instalacao.perfil())
+    escolhida = regras_de_commit.Mensagem(
+        formato="conventional",
+        modelo=atual.modelo,
+        com_id=False,
+        tipos=("Foundational=build", "*=feat"),
+        rodapes=("tarefa",),
+    )
+    novas = regras_de_commit.mudancas(atual, escolhida)
+    assert novas == {
+        "PERFIL_COMMIT_FORMATO": "conventional",
+        "PERFIL_COMMIT_TIPOS": ("Foundational=build", "*=feat"),
+        "PERFIL_COMMIT_RODAPES": ("tarefa",),
+    }
+    instalacao.grava(novas)
+    regras = instalacao.perfil().commit
+    assert regras.tipos == ("Foundational=build", "*=feat")
+    assert regras.rodapes == ("tarefa",)
+    texto = instalacao.arquivo_do_perfil.read_text(encoding="utf-8")
+    assert "PERFIL_COMMIT_TIPOS=(Foundational=build '*=feat')" in texto
+
+
+def test_tirar_todos_os_rodapes_grava_a_lista_vazia(instalacao: Instalacao) -> None:
+    instalacao.grava({"PERFIL_COMMIT_RODAPES": ("tarefa", "sessao")})
+    atual = regras_de_commit.Mensagem.do_perfil(instalacao.perfil())
+    sem = regras_de_commit.Mensagem(
+        atual.formato, atual.modelo, atual.com_id, atual.tipos, ()
+    )
+    instalacao.grava(regras_de_commit.mudancas(atual, sem))
+    assert instalacao.perfil().commit.rodapes == ()
+
+
+def test_a_previa_mostra_a_mensagem_como_vai_sair() -> None:
+    mensagem = regras_de_commit.Mensagem(
+        "conventional", "{titulo}", True, ("Tests=test", "*=feat"), ("tarefa",)
+    )
+    assert regras_de_commit.exemplo(mensagem) == (
+        "test: T003 Escrever o teste `DeveSomar` em tests/SomaTests.cs\n\nTarefa: T003"
+    )
+
+
+def test_a_aba_de_regras_grava_o_formato_escolhido(
+    instalacao: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_regras import AbaRegras
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    aba = AbaRegras(instalacao)
+    assert aba.formato.currentData() == "titulo"
+    assert not aba.tipos.isEnabled()
+    aba.formato.setCurrentIndex(aba.formato.findData("conventional"))
+    aba.rodapes["sessao"].setChecked(True)
+    assert aba.previa.toPlainText().startswith("test: Escrever o teste")
+    aba.grava()
+    regras = instalacao.perfil().commit
+    assert (regras.formato, regras.rodapes) == ("conventional", ("sessao",))

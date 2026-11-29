@@ -1,0 +1,79 @@
+"""As regras de commit vistas pela tela: o que o perfil diz hoje e o que gravar quando muda."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from mensagem import FORMATOS, Regras, paragrafos
+from perfil import Escolha, Perfil
+from tarefas import le_fila
+
+ROTULOS_DO_FORMATO = {
+    "titulo": "Título da tarefa",
+    "conventional": "Conventional Commits",
+    "modelo": "Modelo livre",
+}
+ROTULOS_DOS_RODAPES = {"tarefa": "Tarefa: T003", "sessao": "Sessao: <id da sessão>"}
+
+# A tarefa com que a tela mostra como a mensagem vai sair, antes de gravar.
+EXEMPLO_DE_FILA = """\
+# Tasks: Exemplo
+
+## Phase 3: User Story 1 - Somar (Priority: P1)
+
+### Tests for User Story 1
+
+- [ ] T003 [P] [US1] Escrever o teste `DeveSomar` em tests/SomaTests.cs
+"""
+
+
+@dataclass(frozen=True)
+class Mensagem:
+    formato: str
+    modelo: str
+    com_id: bool
+    tipos: tuple[str, ...]
+    rodapes: tuple[str, ...]
+
+    @classmethod
+    def do_perfil(cls, perfil: Perfil) -> Mensagem:
+        regras = perfil.commit
+        return cls(
+            regras.formato, regras.modelo, regras.com_id, regras.tipos, regras.rodapes
+        )
+
+    def regras(self) -> Regras:
+        return Regras(
+            formato=self.formato,
+            modelo=self.modelo or "{titulo}",
+            com_id=self.com_id,
+            tipos=self.tipos,
+            rodapes=self.rodapes,
+        )
+
+
+def mudancas(atual: Mensagem, escolhida: Mensagem) -> dict[str, Escolha]:
+    """So as variaveis que mudaram, no formato que o bloco de escolhas do perfil grava."""
+    if escolhida.formato not in FORMATOS:
+        raise ValueError(f"formato desconhecido: {escolhida.formato}")
+    novas: dict[str, Escolha] = {}
+    if escolhida.formato != atual.formato:
+        novas["PERFIL_COMMIT_FORMATO"] = escolhida.formato
+    if escolhida.modelo.strip() and escolhida.modelo != atual.modelo:
+        novas["PERFIL_COMMIT_MODELO"] = escolhida.modelo
+    if escolhida.com_id != atual.com_id:
+        novas["PERFIL_COMMIT_ID"] = "1" if escolhida.com_id else "0"
+    if escolhida.tipos and escolhida.tipos != atual.tipos:
+        novas["PERFIL_COMMIT_TIPOS"] = escolhida.tipos
+    if escolhida.rodapes != atual.rodapes:
+        novas["PERFIL_COMMIT_RODAPES"] = escolhida.rodapes
+    return novas
+
+
+def exemplo(mensagem: Mensagem) -> str:
+    """Como sai a mensagem de uma tarefa de teste de exemplo, com os rodapes pedidos."""
+    tarefa = le_fila(EXEMPLO_DE_FILA).tarefa("T003")
+    assert tarefa is not None
+    return "\n\n".join(
+        paragrafos(tarefa, mensagem.regras(), "001-exemplo", "<id da sessão>")
+    )

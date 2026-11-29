@@ -286,18 +286,35 @@ def separa_escolhas(texto: str) -> tuple[list[str], list[str]]:
     return fora, dentro
 
 
-def escolhas(texto: str) -> dict[str, str]:
-    """O que o bloco atribui, lido no formato que `com_escolhas` escreve."""
-    lidas: dict[str, str] = {}
+Escolha = str | tuple[str, ...]
+
+
+def escolhas(texto: str) -> dict[str, Escolha]:
+    """O que o bloco atribui, lido no formato que `com_escolhas` escreve.
+
+    Lista de `bash`, entre parenteses, volta como tupla; o resto, como texto.
+    """
+    lidas: dict[str, Escolha] = {}
     for linha in separa_escolhas(texto)[1]:
         casou = _ATRIBUICAO.match(linha)
-        if casou:
-            partes = shlex.split(casou.group(2))
+        if not casou:
+            continue
+        valor = casou.group(2)
+        if valor.startswith("(") and valor.endswith(")"):
+            lidas[casou.group(1)] = tuple(shlex.split(valor[1:-1]))
+        else:
+            partes = shlex.split(valor)
             lidas[casou.group(1)] = partes[0] if partes else ""
     return lidas
 
 
-def com_escolhas(texto: str, mudancas: Mapping[str, str | None]) -> str:
+def _atribuicao(nome: str, valor: Escolha) -> str:
+    if isinstance(valor, tuple):
+        return f"{nome}=(" + " ".join(shlex.quote(item) for item in valor) + ")"
+    return f"{nome}={shlex.quote(valor)}"
+
+
+def com_escolhas(texto: str, mudancas: Mapping[str, Escolha | None]) -> str:
     """O perfil com o bloco de escolhas reescrito; `None` tira a variavel do bloco."""
     fora, _ = separa_escolhas(texto)
     atuais = escolhas(texto)
@@ -310,11 +327,11 @@ def com_escolhas(texto: str, mudancas: Mapping[str, str | None]) -> str:
         fora.pop()
     if not atuais:
         return "\n".join(fora) + "\n"
-    bloco = [f"{nome}={shlex.quote(valor)}" for nome, valor in atuais.items()]
+    bloco = [_atribuicao(nome, valor) for nome, valor in atuais.items()]
     return "\n".join([*fora, "", INICIO_DAS_ESCOLHAS, *bloco, FIM_DAS_ESCOLHAS]) + "\n"
 
 
-def grava_escolhas(arquivo: Path, mudancas: Mapping[str, str | None]) -> None:
+def grava_escolhas(arquivo: Path, mudancas: Mapping[str, Escolha | None]) -> None:
     """Reescreve o bloco no arquivo, de uma vez: o laco pode ler o perfil a qualquer momento."""
     texto = arquivo.read_text(encoding="utf-8")
     temporario = arquivo.with_name(arquivo.name + ".novo")
