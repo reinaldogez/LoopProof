@@ -47,6 +47,7 @@ sys.path.insert(0, str(AQUI / "hooks"))
 
 import casca
 import perfil as perfil_do_repositorio
+import segredo
 
 GANCHOS_EM_BASH = (
     "build-gate.sh",
@@ -79,10 +80,11 @@ ARQUIVO_DOS_PRECEDENTES = "precedentes.md"
 DO_REPOSITORIO = "--do-repositorio"
 
 INSTRUCAO_GITLEAKS = """\
-instalar: AVISO — gitleaks nao esta no caminho de busca desta maquina.
+instalar: AVISO — gitleaks nao esta na instalacao nem no caminho de busca desta maquina.
 instalar: o portao exige a varredura de segredo e e fail-closed: enquanto o binario
 instalar: faltar na maquina que roda o laco, nenhum turno fecha com commit.
 instalar: instale-o antes da primeira rodada —
+instalar:   sem instalar  a janela (loopproof) baixa a versao conferida para .claude/harness/bin/
 instalar:   macOS ....... brew install gitleaks
 instalar:   Linux ....... pacote da distribuicao, ou o binario das releases
 instalar:   Windows ..... winget install gitleaks   (ou scoop install gitleaks)
@@ -531,7 +533,7 @@ def main(argv: list[str]) -> int:
     # Dependencia de ambiente, verificada por ultimo e sem abortar: a instalacao nao tem
     # desfazer, e a pergunta que importa e se o binario existe na maquina onde o portao vai
     # rodar, que pode ser outra. Quem cobra e o portao, a cada turno, e ele e fail-closed.
-    if not casca.existe("gitleaks"):
+    if segredo.binario(instalacao.destino) is None:
         _avisa(INSTRUCAO_GITLEAKS)
     return 0
 

@@ -22,8 +22,14 @@ from pathlib import Path
 import casca
 
 PENDENTE = ".gitleaks-pending"
+# O binario que a janela baixou para dentro da instalacao, numa versao fixa e com o resumo
+# conferido, vale antes do caminho de busca: e o que faz todo consumidor varrer com a mesma
+# versao, e o que dispensa instalar qualquer coisa na maquina.
+DA_INSTALACAO = Path(".claude") / "harness" / "bin"
+NOMES = ("gitleaks.exe", "gitleaks")
 
 INSTRUCAO = """\
+  sem instalar . a janela do LoopProof baixa a versao conferida para .claude/harness/bin/
   macOS ........ brew install gitleaks
   Linux ........ veja o pacote da distribuicao, ou baixe o binario da pagina de releases
   Windows ...... winget install gitleaks   (ou scoop install gitleaks)
@@ -32,7 +38,8 @@ INSTRUCAO = """\
 _AUSENTE = f"""\
 # Segredo no indice — verificacao nao executada
 
-O portao exige gitleaks e o binario nao esta no caminho de busca, entao o indice
+O portao exige gitleaks e o binario nao esta na instalacao nem no caminho de
+busca, entao o indice
 seguiu sem a varredura deterministica de segredo. O turno fica retido: num laco
 que commita sozinho, seguir sem esta camada e commitar credencial sem ninguem
 olhando.
@@ -71,6 +78,15 @@ def _avisa(texto: str) -> None:
     print(texto, file=sys.stderr)
 
 
+def binario(raiz: Path) -> str | None:
+    """O `gitleaks` que o portao roda: o da instalacao, ou o do caminho de busca."""
+    for nome in NOMES:
+        candidato = raiz / DA_INSTALACAO / nome
+        if candidato.is_file():
+            return candidato.as_posix()
+    return "gitleaks" if casca.existe("gitleaks") else None
+
+
 def varre(raiz: Path, ganchos: Path, exigida: bool) -> bool:
     """`True` quando o indice esta limpo, ou quando o perfil dispensa a varredura.
 
@@ -82,7 +98,8 @@ def varre(raiz: Path, ganchos: Path, exigida: bool) -> bool:
     if not exigida:
         return True
 
-    if not casca.existe("gitleaks"):
+    executavel = binario(raiz)
+    if executavel is None:
         pendente.write_text(_AUSENTE, encoding="utf-8", newline="\n")
         _avisa(
             "gitleaks: binario ausente no caminho de busca — turno retido (o portao exige)."
@@ -95,7 +112,7 @@ def varre(raiz: Path, ganchos: Path, exigida: bool) -> bool:
     # reprovaria todo turno de toda tarefa, sem que o turno tenha como sanea-la. `-v` traz
     # arquivo, linha e regra, que e o endereco que o proximo turno precisa; `--redact` troca o
     # valor por REDACTED, porque o marcador e lido para dentro do contexto do agente.
-    resultado = casca.roda("gitleaks git --staged . -v --redact", cwd=raiz)
+    resultado = casca.roda('"$1" git --staged . -v --redact', executavel, cwd=raiz)
 
     # 0 e limpo e 1 e achado. Qualquer outro status e a ferramenta falhando, e trata-lo como
     # limpo seria o modo silencioso de perder a camada inteira.

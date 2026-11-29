@@ -126,9 +126,19 @@ e o que já existe em bash só é portado com o fixture verde antes e depois da 
 
 **Dependência de ambiente não é artefato.** O instalador copia artefato; ele não instala binário
 na máquina de ninguém. Binário externo é exigido, documentado com o comando de instalação por
-sistema, e verificado em tempo de execução — nunca empacotado nem instalado por uma árvore de
-detecção de gerenciador de pacote, que é justamente a espécie de galho que cresce a cada
-consumidor novo.
+sistema, e verificado em tempo de execução — nunca instalado por uma árvore de detecção de
+gerenciador de pacote, que é justamente a espécie de galho que cresce a cada consumidor novo.
+Duas exceções estreitas, e só pela janela de quem instala:
+
+- **Binário estático pequeno pode ser baixado para dentro da instalação** (`.claude/harness/bin/`),
+  numa versão fixa declarada no harness e com o resumo de cada arquivo da release escrito no
+  código, conferido antes de gravar; resumo que não confere não grava nada. Não toca no sistema,
+  não pede administrador, e todo consumidor roda a mesma versão. Hoje é só o `gitleaks`, e o
+  portão procura ali antes do caminho de busca.
+- **O comando de instalação do sistema só roda num terminal que a pessoa vê e confirma.** O
+  harness nunca chama gerenciador de pacote por conta própria.
+
+Faltar continua retendo no portão, baixado ou não.
 
 A degradação escolhida é parte da declaração, e ela varia por **quem lê o aviso**, não por
 gosto. Onde há humano na frente do resultado, faltar pode degradar para aviso visível. Onde o
