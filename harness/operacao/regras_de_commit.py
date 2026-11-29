@@ -70,6 +70,41 @@ def mudancas(atual: Mensagem, escolhida: Mensagem) -> dict[str, Escolha]:
     return novas
 
 
+ROTULOS_DA_ASSINATURA = {
+    "herda": "Herda o git config",
+    "nunca": "Nunca assinar",
+    "exigir": "Exigir assinatura",
+}
+
+
+@dataclass(frozen=True)
+class Autoria:
+    nome: str
+    email: str
+    assinatura: str
+
+    @classmethod
+    def do_perfil(cls, perfil: Perfil) -> Autoria:
+        regras = perfil.commit
+        return cls(regras.autor_nome, regras.autor_email, regras.assinatura)
+
+
+def mudancas_de_autoria(atual: Autoria, escolhida: Autoria) -> dict[str, Escolha]:
+    """O nome e o e-mail vao juntos, os dois preenchidos ou os dois vazios."""
+    nome, email = escolhida.nome.strip(), escolhida.email.strip()
+    if bool(nome) != bool(email):
+        raise ValueError(
+            "preencha o nome e o e-mail juntos, ou deixe os dois vazios para herdar"
+        )
+    novas: dict[str, Escolha] = {}
+    if (nome, email) != (atual.nome, atual.email):
+        novas["PERFIL_COMMIT_AUTOR_NOME"] = nome
+        novas["PERFIL_COMMIT_AUTOR_EMAIL"] = email
+    if escolhida.assinatura != atual.assinatura:
+        novas["PERFIL_COMMIT_ASSINATURA"] = escolhida.assinatura
+    return novas
+
+
 def exemplo(mensagem: Mensagem) -> str:
     """Como sai a mensagem de uma tarefa de teste de exemplo, com os rodapes pedidos."""
     tarefa = le_fila(EXEMPLO_DE_FILA).tarefa("T003")

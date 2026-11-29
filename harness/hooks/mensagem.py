@@ -13,17 +13,24 @@ Tres formatos:
 
 Os rodapes vao num paragrafo proprio, no formato de trailer do git, para quem le o historico
 achar a tarefa e a sessao de cada commit.
+
+Alem da mensagem, a forma do commit: quem o assina como autor — o `git config` de quem roda,
+ou uma identidade propria do laco — e se ele sai assinado criptograficamente.
 """
 
 from __future__ import annotations
 
+import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 from tarefas import Tarefa
 
 FORMATOS = ("titulo", "conventional", "modelo")
 RODAPES = ("tarefa", "sessao")
+ASSINATURAS = ("herda", "nunca", "exigir")
+TETO_DA_PROVA_DE_ASSINATURA = 30
 RODAPE_SEM_PORTAO = "Portao: desligado"
 # A ordem conta: a primeira chave contida na secao ou na fase da tarefa da o tipo, e `*` vale
 # para todas. Tarefa de teste vive na secao "Tests for User Story N"; preparacao, na fase
@@ -45,6 +52,74 @@ class Regras:
     com_id: bool = False
     tipos: tuple[str, ...] = TIPOS_PADRAO
     rodapes: tuple[str, ...] = ()
+    # Vazio herda o `git config` de quem roda o laco.
+    autor_nome: str = ""
+    autor_email: str = ""
+    assinatura: str = "herda"
+
+
+def argumentos_do_commit(regras: Regras, paragrafos: list[str]) -> list[str]:
+    """O `git commit` inteiro, sem o `git`, com a identidade e a assinatura que o perfil pede.
+
+    A identidade vale para autor e para quem commita: separar no historico o que o laco
+    commitou e o motivo de declara-la. Assinatura `nunca` desliga a do `git config`, e
+    `exigir` a pede mesmo sem ela estar ligada.
+    """
+    globais: list[str] = []
+    if regras.autor_nome:
+        globais += ["-c", f"user.name={regras.autor_nome}"]
+        globais += ["-c", f"user.email={regras.autor_email}"]
+    if regras.assinatura == "nunca":
+        globais += ["-c", "commit.gpgsign=false"]
+    locais = ["-S"] if regras.assinatura == "exigir" else []
+    mensagem = [parte for paragrafo in paragrafos for parte in ("-m", paragrafo)]
+    return [*globais, "commit", *locais, *mensagem]
+
+
+def assina(regras: Regras, raiz: Path) -> bool:
+    """O commit do laco vai sair assinado: pedido pelo perfil, ou herdado do `git config`."""
+    if regras.assinatura != "herda":
+        return regras.assinatura == "exigir"
+    ligada = subprocess.run(
+        ["git", "-C", str(raiz), "config", "--bool", "--get", "commit.gpgsign"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return ligada.stdout.strip() == "true"
+
+
+def confere_assinatura(regras: Regras, raiz: Path) -> str | None:
+    """Por que a assinatura nao funcionaria sem pergunta; `None` quando funciona ou nao ha.
+
+    O portao commita de dentro de um gancho, sem terminal: uma assinatura que pede senha o
+    deixaria parado ate o teto de tempo. A prova assina um objeto solto, que nao entra em
+    branch nenhuma, com a entrada fechada e um teto proprio.
+    """
+    if not assina(regras, raiz):
+        return None
+    globais: list[str] = []
+    if regras.autor_nome:
+        globais += ["-c", f"user.name={regras.autor_nome}"]
+        globais += ["-c", f"user.email={regras.autor_email}"]
+    prova = ["git", "-C", str(raiz), *globais, "commit-tree", "-S", "HEAD^{tree}"]
+    try:
+        assinado = subprocess.run(
+            [*prova, "-m", "prova de assinatura do laco"],
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            timeout=TETO_DA_PROVA_DE_ASSINATURA,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "a assinatura do commit pediu interacao e nao respondeu a tempo"
+    if assinado.returncode != 0:
+        detalhe = assinado.stderr.strip().splitlines()
+        return "a assinatura do commit falhou: " + (
+            detalhe[0] if detalhe else "sem detalhe"
+        )
+    return None
 
 
 def tipo(tarefa: Tarefa, tipos: tuple[str, ...]) -> str:
@@ -114,6 +189,18 @@ def de_valores(
         raise ValueError(
             f"PERFIL_COMMIT_RODAPES tem {', '.join(estranhos)}: use {', '.join(RODAPES)}"
         )
+    nome = escalares.get("PERFIL_COMMIT_AUTOR_NOME", "").strip()
+    email = escalares.get("PERFIL_COMMIT_AUTOR_EMAIL", "").strip()
+    if bool(nome) != bool(email):
+        raise ValueError(
+            "PERFIL_COMMIT_AUTOR_NOME e PERFIL_COMMIT_AUTOR_EMAIL vao juntos: "
+            "declare os dois, ou nenhum para herdar o git config"
+        )
+    assinatura = escalares.get("PERFIL_COMMIT_ASSINATURA") or "herda"
+    if assinatura not in ASSINATURAS:
+        raise ValueError(
+            f"PERFIL_COMMIT_ASSINATURA={assinatura!r}: use {', '.join(ASSINATURAS)}"
+        )
     return Regras(
         formato=formato,
         modelo=escalares.get("PERFIL_COMMIT_MODELO") or "{titulo}",
@@ -121,4 +208,7 @@ def de_valores(
         tipos=tuple(t for t in listas.get("PERFIL_COMMIT_TIPOS", ()) if t)
         or TIPOS_PADRAO,
         rodapes=pedidos,
+        autor_nome=nome,
+        autor_email=email,
+        assinatura=assinatura,
     )

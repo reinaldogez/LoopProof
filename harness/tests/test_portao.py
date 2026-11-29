@@ -576,6 +576,24 @@ def test_o_commit_do_portao_segue_as_regras_de_mensagem_do_perfil(
     assert corpo == f"Tarefa: {TAREFA}\nSessao: {SESSAO}"
 
 
+def test_o_commit_do_portao_sai_com_a_identidade_do_laco_e_sem_assinar(
+    cenario: Cenario,
+) -> None:
+    _git(cenario.raiz, "config", "commit.gpgsign", "true")
+    _git(cenario.raiz, "config", "gpg.program", "false")
+    cenario.turno()
+    cenario.acrescenta()
+    cenario.marca()
+    regras = Regras(
+        autor_nome="Laco do harness", autor_email="laco@local", assinatura="nunca"
+    )
+
+    assert _roda(cenario, cenario.perfil(commit=regras)) == LIBERA
+
+    autor = _git(cenario.raiz, "log", "-1", "--pretty=%an <%ae>|%cn <%ce>").strip()
+    assert autor == "Laco do harness <laco@local>|Laco do harness <laco@local>"
+
+
 def test_x_em_outra_tarefa_recusa_o_turno(
     cenario: Cenario, capsys: pytest.CaptureFixture[str]
 ) -> None:

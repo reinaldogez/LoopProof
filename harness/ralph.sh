@@ -111,6 +111,15 @@ if ! por_fora="$(fila_commit_por_fora 2>"$rascunho/fila.err")"; then
   exit 1
 fi
 
+# Pré-condição de rodada: o commit que vai sair assinado assina sem pedir senha. O portão
+# commita de dentro de um gancho, sem terminal, e ficaria parado esperando até o teto de tempo.
+if ! fila_confere_assinatura 2>"$rascunho/fila.err"; then
+  echo "ralph: a rodada não começa — $(cat "$rascunho/fila.err")." >&2
+  echo "ralph: deixe a assinatura funcionando sem pergunta (agente de chaves com a senha em cache)," >&2
+  echo "ralph: ou declare PERFIL_COMMIT_ASSINATURA=nunca no perfil." >&2
+  exit 1
+fi
+
 # Pré-condição de rodada: árvore de trabalho limpa.
 #
 # O portão prepara para commit todos os rastreados modificados do repositório, e essa

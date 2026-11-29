@@ -141,7 +141,8 @@ Uma janela em PySide6 para quem opera, com quatro abas:
   (`claude --resume <sessão> --fork-session`), sem tocar na original.
 - **Modelos** — o modelo do agente do laço e dos dois revisores.
 - **Regras de commit** — como sai a mensagem do commit da tarefa (formato, id, tipo por seção
-  ou fase, rodapés), com a prévia numa tarefa de exemplo antes de gravar.
+  ou fase, rodapés), com a prévia numa tarefa de exemplo antes de gravar, e o autor e a
+  assinatura do commit.
 
 A tela só lê e grava o perfil instalado, num bloco próprio no fim dele, que a reinstalação
 conserva; editar o perfil à mão dá o mesmo resultado. O PySide6 vem declarado
@@ -186,6 +187,7 @@ O critério de aceite da portabilidade é **instalar num repositório novo sem e
 | `PERFIL_MODELO_LACO` / `PERFIL_MODELO_REVISOR_SEGURANCA` / `PERFIL_MODELO_REVISOR_TAREFA` | o modelo do agente que executa a tarefa e o de cada revisor, passados na linha de comando de cada sessão: editar vale na próxima iteração, sem reinstalar (o instalador também escreve o `model:` dos revisores, para quem os chama à mão). Padrão: Opus, Opus e Sonnet |
 | `PERFIL_SO_LACO` | `1` roda só o laço, sem o harness: o portão inteiro sai (build, estilo, testes, vermelho esperado, procedência, segredo, revisores, conferência do `[X]`), a sessão continua sem poder commitar, e o laço commita a tarefa que ganhou o `[X]` com o rodapé `Portao: desligado`; sessão sem o `[X]` conta tentativa. O laço anuncia o modo a cada rodada e grava `portao: desligado` em cada sessão. Padrão: `0` |
 | `PERFIL_COMMIT_FORMATO` / `PERFIL_COMMIT_MODELO` / `PERFIL_COMMIT_ID` / `PERFIL_COMMIT_TIPOS` / `PERFIL_COMMIT_RODAPES` | a mensagem do commit da tarefa: `titulo` (a descrição, o padrão), `conventional` (`tipo: descrição`, com o tipo pela primeira regra `chave=tipo` contida na seção ou na fase; padrão `Tests=test`, `Setup=chore`, `*=feat`) ou `modelo` (texto livre com `{id}`, `{titulo}`, `{feature}`, `{historia}`, `{fase}`); `PERFIL_COMMIT_ID=1` põe o id da tarefa no título; os rodapés `tarefa` e `sessao` entram como trailer (`Tarefa: T002`, `Sessao: <id>`). Formato ou rodapé desconhecido torna o perfil inválido |
+| `PERFIL_COMMIT_AUTOR_NOME` / `PERFIL_COMMIT_AUTOR_EMAIL` / `PERFIL_COMMIT_ASSINATURA` | quem assina o commit da tarefa: vazio herda o `git config` de quem roda; declarados (os dois juntos), separam no histórico o que o laço commitou, como autor e como quem commita. Assinatura `herda` (o padrão), `nunca` ou `exigir`; com assinatura, o laço confere antes da rodada que ela funciona sem pedir senha, e não começa se não funcionar |
 
 Se um `.sh` precisar de edição para instalar em algum repositório, o que forçou a edição ainda
 é perfil disfarçado de método, e vira item de trabalho.

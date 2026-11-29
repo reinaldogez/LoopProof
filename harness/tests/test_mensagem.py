@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
-from mensagem import Regras, de_valores, paragrafos, tipo, titulo
+from mensagem import (
+    Regras,
+    argumentos_do_commit,
+    confere_assinatura,
+    de_valores,
+    paragrafos,
+    tipo,
+    titulo,
+)
 from tarefas import Tarefa, le_fila
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -88,3 +97,75 @@ def test_formato_ou_rodape_desconhecido_e_erro_de_quem_declarou() -> None:
         de_valores({"PERFIL_COMMIT_FORMATO": "livre"}, {})
     with pytest.raises(ValueError, match="autor"):
         de_valores({}, {"PERFIL_COMMIT_RODAPES": ("autor",)})
+
+
+# ---- autor e assinatura -----------------------------------------------------------------
+
+
+def _repositorio(raiz: Path) -> Path:
+    raiz.mkdir()
+    for argumentos in (
+        ["init", "-q"],
+        ["config", "user.email", "t@l"],
+        ["config", "user.name", "t"],
+        ["commit", "-q", "--allow-empty", "-m", "inicial"],
+    ):
+        subprocess.run(["git", "-C", str(raiz), *argumentos], check=True)
+    return raiz
+
+
+def _assinatura_quebrada(raiz: Path, ligada: bool) -> None:
+    subprocess.run(
+        ["git", "-C", str(raiz), "config", "gpg.program", "false"], check=True
+    )
+    if ligada:
+        subprocess.run(
+            ["git", "-C", str(raiz), "config", "commit.gpgsign", "true"], check=True
+        )
+
+
+def test_a_linha_do_commit_leva_identidade_e_assinatura_pedidas() -> None:
+    regras = Regras(autor_nome="Laço", autor_email="laco@local", assinatura="nunca")
+    assert argumentos_do_commit(regras, ["titulo", "Tarefa: T002"]) == [
+        "-c",
+        "user.name=Laço",
+        "-c",
+        "user.email=laco@local",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-m",
+        "titulo",
+        "-m",
+        "Tarefa: T002",
+    ]
+    assert argumentos_do_commit(Regras(assinatura="exigir"), ["t"]) == [
+        "commit",
+        "-S",
+        "-m",
+        "t",
+    ]
+
+
+def test_autor_pela_metade_ou_assinatura_desconhecida_e_erro() -> None:
+    with pytest.raises(ValueError, match="vao juntos"):
+        de_valores({"PERFIL_COMMIT_AUTOR_NOME": "Laço"}, {})
+    with pytest.raises(ValueError, match="PERFIL_COMMIT_ASSINATURA"):
+        de_valores({"PERFIL_COMMIT_ASSINATURA": "talvez"}, {})
+
+
+def test_exigir_assinatura_que_nao_funciona_e_dito_antes_da_rodada(
+    tmp_path: Path,
+) -> None:
+    raiz = _repositorio(tmp_path / "repo")
+    _assinatura_quebrada(raiz, ligada=False)
+    motivo = confere_assinatura(Regras(assinatura="exigir"), raiz)
+    assert motivo is not None and "assinatura do commit falhou" in motivo
+    assert confere_assinatura(Regras(), raiz) is None
+
+
+def test_a_assinatura_herdada_do_git_config_tambem_e_conferida(tmp_path: Path) -> None:
+    raiz = _repositorio(tmp_path / "repo")
+    _assinatura_quebrada(raiz, ligada=True)
+    assert confere_assinatura(Regras(), raiz) is not None
+    assert confere_assinatura(Regras(assinatura="nunca"), raiz) is None

@@ -66,6 +66,13 @@ PERFIL_SO_LACO="${PERFIL_SO_LACO:-0}"
 PERFIL_COMMIT_FORMATO="${PERFIL_COMMIT_FORMATO:-titulo}"
 PERFIL_COMMIT_MODELO="${PERFIL_COMMIT_MODELO:-{titulo\}}"
 PERFIL_COMMIT_ID="${PERFIL_COMMIT_ID:-0}"
+# Quem assina o commit da tarefa: vazio herda o git config de quem roda; declarado, os dois
+# juntos, separa no historico o que o laco commitou. E a assinatura criptografica: "herda" (o
+# git config decide), "nunca" ou "exigir". O laco confere antes da rodada que a assinatura,
+# quando houver, funciona sem pedir senha.
+PERFIL_COMMIT_AUTOR_NOME="${PERFIL_COMMIT_AUTOR_NOME:-}"
+PERFIL_COMMIT_AUTOR_EMAIL="${PERFIL_COMMIT_AUTOR_EMAIL:-}"
+PERFIL_COMMIT_ASSINATURA="${PERFIL_COMMIT_ASSINATURA:-herda}"
 
 # Arrays so ganham valor padrao se o perfil nao os declarar; escrever conteudo aqui apagaria o
 # que o perfil declarou quando este lib for carregado duas vezes.

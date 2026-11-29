@@ -1,7 +1,12 @@
-"""A aba das regras de commit: cada regra e uma variavel de perfil, mostrada e gravada aqui."""
+"""A aba das regras de commit: cada regra e uma variavel de perfil, mostrada e gravada aqui.
+
+Cada grupo de regras e uma caixa propria, que sabe se mostrar a partir do perfil e dizer o que
+mudou; a aba so junta os grupos e grava o que todos mudaram de uma vez.
+"""
 
 from __future__ import annotations
 
+from perfil import Escolha, Perfil
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -19,14 +24,12 @@ from PySide6.QtWidgets import (
 
 from operacao import regras_de_commit
 from operacao.instalacao import Instalacao
-from operacao.regras_de_commit import Mensagem
+from operacao.regras_de_commit import Autoria, Mensagem
 
 
-class AbaRegras(QWidget):
-    def __init__(self, instalacao: Instalacao, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.instalacao = instalacao
-
+class GrupoMensagem(QGroupBox):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("Mensagem", parent)
         self.formato = QComboBox()
         for chave, rotulo in regras_de_commit.ROTULOS_DO_FORMATO.items():
             self.formato.addItem(rotulo, chave)
@@ -43,13 +46,10 @@ class AbaRegras(QWidget):
         }
         self.previa = QPlainTextEdit()
         self.previa.setReadOnly(True)
-        self.previa.setMaximumHeight(90)
+        self.previa.setMaximumHeight(80)
         self.previa.setFont(
             QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         )
-        self.situacao = QLabel()
-        self.situacao.setWordWrap(True)
-
         for sinal in (
             self.formato.currentIndexChanged,
             self.modelo.textChanged,
@@ -63,16 +63,89 @@ class AbaRegras(QWidget):
         for caixa in self.rodapes.values():
             rodapes.addWidget(caixa)
         rodapes.addStretch()
-
-        formulario = QFormLayout()
+        formulario = QFormLayout(self)
         formulario.addRow("Formato", self.formato)
         formulario.addRow("Modelo", self.modelo)
         formulario.addRow("", self.com_id)
         formulario.addRow("Tipo por seção ou fase", self.tipos)
         formulario.addRow("Rodapés", rodapes)
         formulario.addRow("Como sai", self.previa)
-        mensagem = QGroupBox("Mensagem")
-        mensagem.setLayout(formulario)
+
+    def escolhida(self) -> Mensagem:
+        return Mensagem(
+            formato=self.formato.currentData(),
+            modelo=self.modelo.text(),
+            com_id=self.com_id.isChecked(),
+            tipos=tuple(self.tipos.text().split()),
+            rodapes=tuple(c for c, caixa in self.rodapes.items() if caixa.isChecked()),
+        )
+
+    def mostra(self, perfil: Perfil) -> None:
+        atual = Mensagem.do_perfil(perfil)
+        self.formato.setCurrentIndex(self.formato.findData(atual.formato))
+        self.modelo.setText(atual.modelo)
+        self.com_id.setChecked(atual.com_id)
+        self.tipos.setText(" ".join(atual.tipos))
+        for chave, caixa in self.rodapes.items():
+            caixa.setChecked(chave in atual.rodapes)
+        self.atualiza_previa()
+
+    def mudancas(self, perfil: Perfil) -> dict[str, Escolha]:
+        return regras_de_commit.mudancas(Mensagem.do_perfil(perfil), self.escolhida())
+
+    def atualiza_previa(self) -> None:
+        escolhida = self.escolhida()
+        self.modelo.setEnabled(escolhida.formato == "modelo")
+        self.com_id.setEnabled(escolhida.formato != "modelo")
+        self.tipos.setEnabled(escolhida.formato == "conventional")
+        self.previa.setPlainText(regras_de_commit.exemplo(escolhida))
+
+
+class GrupoAutoria(QGroupBox):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("Autor e assinatura", parent)
+        self.nome = QLineEdit()
+        self.nome.setPlaceholderText("vazio herda o git config de quem roda")
+        self.email = QLineEdit()
+        self.email.setPlaceholderText("vazio herda o git config de quem roda")
+        self.assinatura = QComboBox()
+        for chave, rotulo in regras_de_commit.ROTULOS_DA_ASSINATURA.items():
+            self.assinatura.addItem(rotulo, chave)
+        aviso = QLabel(
+            "Com assinatura, o laço confere antes da rodada que ela funciona sem pedir "
+            "senha: o portão commita de dentro de um gancho, sem terminal."
+        )
+        aviso.setWordWrap(True)
+        formulario = QFormLayout(self)
+        formulario.addRow("Nome do autor", self.nome)
+        formulario.addRow("E-mail do autor", self.email)
+        formulario.addRow("Assinatura", self.assinatura)
+        formulario.addRow("", aviso)
+
+    def mostra(self, perfil: Perfil) -> None:
+        atual = Autoria.do_perfil(perfil)
+        self.nome.setText(atual.nome)
+        self.email.setText(atual.email)
+        self.assinatura.setCurrentIndex(self.assinatura.findData(atual.assinatura))
+
+    def mudancas(self, perfil: Perfil) -> dict[str, Escolha]:
+        escolhida = Autoria(
+            self.nome.text(), self.email.text(), self.assinatura.currentData()
+        )
+        return regras_de_commit.mudancas_de_autoria(
+            Autoria.do_perfil(perfil), escolhida
+        )
+
+
+class AbaRegras(QWidget):
+    def __init__(self, instalacao: Instalacao, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.instalacao = instalacao
+        self.mensagem = GrupoMensagem()
+        self.autoria = GrupoAutoria()
+        self.grupos = (self.mensagem, self.autoria)
+        self.situacao = QLabel()
+        self.situacao.setWordWrap(True)
 
         gravar = QPushButton("Gravar no perfil")
         gravar.clicked.connect(self.grava)
@@ -84,42 +157,30 @@ class AbaRegras(QWidget):
         aviso.setWordWrap(True)
 
         coluna = QVBoxLayout(self)
-        coluna.addWidget(mensagem)
+        for grupo in self.grupos:
+            coluna.addWidget(grupo)
         coluna.addWidget(gravar)
         coluna.addWidget(aviso)
         coluna.addWidget(self.situacao)
         coluna.addStretch()
         self.recarrega()
 
-    def escolhida(self) -> Mensagem:
-        return Mensagem(
-            formato=self.formato.currentData(),
-            modelo=self.modelo.text(),
-            com_id=self.com_id.isChecked(),
-            tipos=tuple(self.tipos.text().split()),
-            rodapes=tuple(c for c, caixa in self.rodapes.items() if caixa.isChecked()),
-        )
-
     def recarrega(self) -> None:
-        atual = Mensagem.do_perfil(self.instalacao.perfil())
-        self.formato.setCurrentIndex(self.formato.findData(atual.formato))
-        self.modelo.setText(atual.modelo)
-        self.com_id.setChecked(atual.com_id)
-        self.tipos.setText(" ".join(atual.tipos))
-        for chave, caixa in self.rodapes.items():
-            caixa.setChecked(chave in atual.rodapes)
-        self.atualiza_previa()
-
-    def atualiza_previa(self) -> None:
-        escolhida = self.escolhida()
-        self.modelo.setEnabled(escolhida.formato == "modelo")
-        self.com_id.setEnabled(escolhida.formato != "modelo")
-        self.tipos.setEnabled(escolhida.formato == "conventional")
-        self.previa.setPlainText(regras_de_commit.exemplo(escolhida))
+        perfil = self.instalacao.perfil()
+        for grupo in self.grupos:
+            grupo.mostra(perfil)
 
     def grava(self) -> None:
-        atual = Mensagem.do_perfil(self.instalacao.perfil())
-        novas = regras_de_commit.mudancas(atual, self.escolhida())
+        perfil = self.instalacao.perfil()
+        try:
+            novas = {
+                nome: valor
+                for grupo in self.grupos
+                for nome, valor in grupo.mudancas(perfil).items()
+            }
+        except ValueError as erro:
+            self.situacao.setText(f"Não gravado: {erro}.")
+            return
         if not novas:
             self.situacao.setText("Nada mudou.")
             return

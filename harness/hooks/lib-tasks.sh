@@ -112,3 +112,7 @@ turno_grava() {
 # com [X], pelas regras de mensagem do perfil, e imprime o commit; sem o [X], ou com o commit
 # recusado, conta tentativa e sai com 3, ou com 10 quando ela bloqueou.
 fila_fecha_sem_portao() { _fila fecha-sem-portao "$@"; }
+
+# fila_confere_assinatura — sai com 1, dizendo por que, quando o commit da tarefa vai sair
+# assinado e a assinatura nao funciona sem pedir senha.
+fila_confere_assinatura() { _fila confere-assinatura; }

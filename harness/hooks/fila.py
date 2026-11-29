@@ -26,6 +26,8 @@ Comandos:
     confere-marcas <id>        sai com 1, dizendo o que, se o tasks.md mudou fora da tarefa em
                                relacao ao HEAD; com 2 se nao ha HEAD com que comparar
     devolve <id>               a linha da tarefa volta para [ ] e ela fica em andamento
+    confere-assinatura         sai com 1, dizendo por que, quando o commit vai sair assinado e a
+                               assinatura nao funciona sem pedir senha
     fecha-sem-portao <id> [sessao]
                                com o portao desligado: commita a tarefa marcada com [X], com o
                                rodape "Portao: desligado", e imprime o commit; sem o [X], ou com
@@ -165,17 +167,19 @@ def _fecha_sem_portao(
             "a sessao terminou sem o [X] da tarefa, com o portao desligado",
         )
     arvore.prepara(contexto.raiz, ignoravel)
+    regras = _regras_de_commit()
     paragrafos = mensagem.paragrafos(
-        tarefa,
-        _regras_de_commit(),
-        contexto.feature.nome,
-        sessao,
-        sem_portao=True,
+        tarefa, regras, contexto.feature.nome, sessao, sem_portao=True
     )
-    argumentos = [a for p in paragrafos for a in ("-m", p)]
     commit = subprocess.run(
-        ["git", "-C", str(contexto.raiz), "commit", "-q", *argumentos],
+        [
+            "git",
+            "-C",
+            str(contexto.raiz),
+            *mensagem.argumentos_do_commit(regras, paragrafos),
+        ],
         capture_output=True,
+        stdin=subprocess.DEVNULL,
         check=False,
     )
     if commit.returncode != 0:
@@ -342,6 +346,11 @@ def _executa(argumentos: argparse.Namespace) -> int:
         return _confere_marcas(contexto, resto[0])
     elif nome == "devolve" and len(resto) == 1:
         _devolve(contexto, resto[0])
+    elif nome == "confere-assinatura":
+        motivo = mensagem.confere_assinatura(_regras_de_commit(), raiz)
+        if motivo:
+            print(motivo, file=sys.stderr)
+            return SAIDA_ERRO
     elif nome == "fecha-sem-portao" and len(resto) in (1, 2):
         return _fecha_sem_portao(contexto, argumentos.ignoravel, *resto)
     elif nome == "vermelho-esperado" and len(resto) == 2:

@@ -814,7 +814,8 @@ for perfil in "${perfis[@]}"; do
   # Um time com gancho `commit-msg` que exige um formato recusaria a descricao crua, e a
   # tarefa bloquearia sem defeito no codigo. O perfil escolhe o formato e os rodapes.
   rearma nenhum 'PERFIL_COMMIT_FORMATO=conventional' 'PERFIL_COMMIT_ID=1' \
-    'PERFIL_COMMIT_RODAPES=(tarefa sessao)'
+    'PERFIL_COMMIT_RODAPES=(tarefa sessao)' \
+    'PERFIL_COMMIT_AUTOR_NOME="Laco da travessia"' 'PERFIL_COMMIT_AUTOR_EMAIL="laco@travessia"'
   acrescenta Regras
   marca "$T_CODIGO"
   st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
@@ -829,6 +830,12 @@ for perfil in "${perfis[@]}"; do
     ok "os rodapes pedidos entram no commit"
   else
     nok "os rodapes pedidos entram no commit" "veio '$rodapes'"
+  fi
+  autor="$(git -C "$destino" log -1 --pretty='%an <%ae>|%cn <%ce>')"
+  if [ "$autor" = "Laco da travessia <laco@travessia>|Laco da travessia <laco@travessia>" ]; then
+    ok "o commit sai com a identidade do laco declarada no perfil"
+  else
+    nok "o commit sai com a identidade do laco declarada no perfil" "veio '$autor'"
   fi
 
   # ---- 14b. [X] em outra tarefa recusa o turno -----------------------------------------
@@ -1474,6 +1481,18 @@ EOF
   else
     nok "sem o [X] nada e commitado" "o HEAD andou"
   fi
+
+  # ---- 20b. assinatura que nao funciona sem pergunta impede a rodada --------------------
+  # O portao commita de dentro de um gancho, sem terminal; uma assinatura que pede senha o
+  # deixaria parado ate o teto. O programa de assinatura que falha simula a chave ausente
+  # sem depender das chaves desta maquina.
+  rearma nenhum 'PERFIL_COMMIT_ASSINATURA=exigir'
+  git -C "$destino" config gpg.program false
+  st="$(laco)"
+  git -C "$destino" config --unset gpg.program
+  espera_saida 1 "$st" "assinatura exigida que nao funciona impede a rodada"
+  nega_chamada "sem assinatura funcionando a rodada nao abre sessao"
+  espera_texto "$saida" "assinatura do commit falhou" "o laco diz que o motivo e a assinatura"
 
   rm -rf "$tmp_laco" "$registro_dir"
 done

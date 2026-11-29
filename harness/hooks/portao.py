@@ -71,11 +71,9 @@ MARCADOR_DE_CODIGO = ".build-pending"
 REENTRADAS = ".stop-reentradas"
 LEMBRETE_DO_X = ".lembrete-do-x"
 COMMIT_DO_PORTAO = ".commit-do-portao"
-# Um `-m` por paragrafo: o titulo e, quando ha, o paragrafo de rodapes.
-COMMIT_EM_PARAGRAFOS = (
-    'paragrafos=(); for p in "$@"; do paragrafos+=(-m "$p"); done\n'
-    'git commit "${paragrafos[@]}"\n'
-)
+# O `git` do commit roda pelo `bash`, com o caminho de busca e as variaveis dos comandos do
+# portao, e os argumentos vem inteiros das regras de commit do perfil.
+COMMIT_PELO_BASH = 'exec git "$@"\n'
 
 ERRO_DE_COMPILACAO = re.compile(r"error CS[0-9]")
 ASSERCAO = re.compile(r"Assert\.|Xunit\.Sdk")
@@ -708,7 +706,10 @@ class Portao:
         )
         mensagem = paragrafos[0]
         commit = casca.roda(
-            COMMIT_EM_PARAGRAFOS, *paragrafos, cwd=self.raiz, ambiente=self.comandos
+            COMMIT_PELO_BASH,
+            *mensagem_do_commit.argumentos_do_commit(self.perfil.commit, paragrafos),
+            cwd=self.raiz,
+            ambiente=self.comandos,
         )
         if not commit.ok:
             _diz(f"commit de {self.tarefa} falhou — a linha da tarefa volta para [ ].")

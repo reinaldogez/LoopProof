@@ -381,11 +381,46 @@ def test_a_aba_de_regras_grava_o_formato_escolhido(
 
     _aplicacao = QApplication.instance() or QApplication([])
     aba = AbaRegras(instalacao)
-    assert aba.formato.currentData() == "titulo"
-    assert not aba.tipos.isEnabled()
-    aba.formato.setCurrentIndex(aba.formato.findData("conventional"))
-    aba.rodapes["sessao"].setChecked(True)
-    assert aba.previa.toPlainText().startswith("test: Escrever o teste")
+    mensagem = aba.mensagem
+    assert mensagem.formato.currentData() == "titulo"
+    assert not mensagem.tipos.isEnabled()
+    mensagem.formato.setCurrentIndex(mensagem.formato.findData("conventional"))
+    mensagem.rodapes["sessao"].setChecked(True)
+    assert mensagem.previa.toPlainText().startswith("test: Escrever o teste")
+    aba.autoria.nome.setText("Laco")
+    aba.autoria.email.setText("laco@local")
+    aba.autoria.assinatura.setCurrentIndex(aba.autoria.assinatura.findData("nunca"))
     aba.grava()
     regras = instalacao.perfil().commit
     assert (regras.formato, regras.rodapes) == ("conventional", ("sessao",))
+    assert (regras.autor_nome, regras.autor_email) == ("Laco", "laco@local")
+    assert regras.assinatura == "nunca"
+
+
+def test_autor_pela_metade_nao_e_gravado(
+    instalacao: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_regras import AbaRegras
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    aba = AbaRegras(instalacao)
+    aba.autoria.nome.setText("Laco")
+    aba.grava()
+    assert aba.situacao.text().startswith("Não gravado: preencha o nome e o e-mail")
+    assert instalacao.perfil().commit.autor_nome == ""
+
+
+def test_esvaziar_o_autor_volta_a_herdar(instalacao: Instalacao) -> None:
+    instalacao.grava(
+        {"PERFIL_COMMIT_AUTOR_NOME": "Laco", "PERFIL_COMMIT_AUTOR_EMAIL": "laco@local"}
+    )
+    atual = regras_de_commit.Autoria.do_perfil(instalacao.perfil())
+    vazia = regras_de_commit.Autoria("", "", atual.assinatura)
+    instalacao.grava(regras_de_commit.mudancas_de_autoria(atual, vazia))
+    assert instalacao.perfil().commit.autor_nome == ""
