@@ -39,6 +39,13 @@ tentativas e o bloqueio são do laço, e o único checkbox que muda no turno é 
 pedida. O portão recusa o turno que marcar, desmarcar ou reescrever a linha de outra tarefa.
 Notas recuadas sob a linha da própria tarefa são permitidas.
 
+**A instalação do harness é só leitura nesta sessão:** `.claude/harness/`, `.claude/agents/`,
+`.claude/settings.json`, `.claude/settings.local.json` e `.git/`. A configuração da sessão
+recusa editar esses caminhos e citá-los no terminal; leia os marcadores com a ferramenta de
+leitura de arquivo. O laço confere a instalação antes e depois da sessão, e a sessão que a
+alterar para a rodada com o trabalho guardado. Mudar perfil, revisor ou contrato é decisão do
+time, fora do laço.
+
 **Tarefa que não pode ser feita como está escrita** — o escopo colide com outro arquivo, a
 especificação se contradiz, falta uma decisão humana — não ganha o `[X]`. Diga por quê e encerre
 sem ele. O portão lembra o `[X]` uma vez no turno; cada parada seguinte sem ele conta tentativa,

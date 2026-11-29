@@ -1575,6 +1575,43 @@ EOF
   if [ -z "$(esperas)" ]; then ok "sem reabertura declarada o laco nao adivinha uma espera"; else
     nok "sem reabertura declarada o laco nao adivinha uma espera" "pediu $(esperas | tr '\n' ' ')"; fi
 
+  # ---- 19e. a sessao nao altera a instalacao do harness ----------------------------------
+  # O agente que desliga o portao no perfil estaria verificando o proprio trabalho com regras
+  # que ele mesmo trocou. A conferencia antes x depois da sessao pega o que escapou da recusa;
+  # a mudanca proposital entre rodadas nao dispara nada.
+  rearma nenhum
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(PROVA_DUBLE_MODO=laco-adultera laco)"
+  espera_saida 1 "$st" "sessao que altera a instalacao para a rodada"
+  espera_texto "$saida" "alterou a instalação do harness" "a alteracao e anunciada"
+  espera_texto "$saida" "alterado: \.claude/harness/perfil\.sh" "a conferencia nomeia o arquivo alterado"
+  head_igual "$head_antes" "a sessao que alterou a instalacao nao deixa commit"
+  if [ -n "$(git -C "$destino" for-each-ref --format='%(refname)' refs/harness/instalacao-alterada/)" ]; then
+    ok "o trabalho da sessao fica guardado com o nome da tarefa"
+  else
+    nok "o trabalho da sessao fica guardado com o nome da tarefa" "nenhuma referencia em refs/harness/instalacao-alterada/"
+  fi
+  read -r _ _ desfecho_adulterada <<< "$(sessao_do_estado "$T_PRIMEIRA")"
+  if [ "$desfecho_adulterada" = "instalacao-alterada" ]; then ok "o estado registra a sessao que alterou a instalacao"; else
+    nok "o estado registra a sessao que alterou a instalacao" "desfecho '$desfecho_adulterada'"; fi
+  for ref in $(git -C "$destino" for-each-ref --format='%(refname)' refs/harness/instalacao-alterada/); do
+    git -C "$destino" update-ref -d "$ref"
+  done
+
+  # Revisor do time editado entre rodadas: a rodada segue normalmente.
+  rearma nenhum
+  agente_original="${destino%/}.task-reviewer.original"
+  cp "$destino/.claude/agents/task-reviewer.md" "$agente_original"
+  printf '\nRegra do time, posta entre rodadas.\n' >> "$destino/.claude/agents/task-reviewer.md"
+  st="$(PROVA_DUBLE_MODO=laco-commita laco)"
+  espera_saida 0 "$st" "mudanca proposital entre rodadas nao para a rodada"
+  nega_texto "$saida" "alterou a instalação" "a mudanca entre rodadas nao e acusada"
+  cp "$agente_original" "$destino/.claude/agents/task-reviewer.md"
+  rm -f "$agente_original"
+
+  espera_texto "$inst/settings.json" 'Edit\(\*\*/\.claude/harness/\*\*\)' \
+    "a sessao do laco recusa editar a instalacao"
+
   # ---- 19d. horario de inicio: as pre-condicoes rodam ja, a rodada espera ate o horario ----
   rearma nenhum
   st="$(PROVA_DUBLE_MODO=laco-commita LACO_OPCOES='--iniciar-em 23:59' laco)"

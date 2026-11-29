@@ -71,9 +71,9 @@ if [ "$so_laco" -eq 1 ]; then
   configuracao_da_sessao="$here/settings-so-laco.json"
 fi
 if [ "$pela_extensao" -eq 1 ]; then
-  cat > "$rascunho/settings.json" <<'CONFIGURACAO'
-{ "permissions": { "deny": ["Bash(git commit)", "Bash(git commit:*)", "Bash(*git commit*)"] } }
-CONFIGURACAO
+  # As mesmas recusas do modo só o laço, menos a do script de auto-commit. As duas linhas que
+  # saem ficam no meio da lista, e o arquivo continua sendo JSON válido sem elas.
+  grep -v 'auto-commit' "$here/settings-so-laco.json" > "$rascunho/settings.json"
   configuracao_da_sessao="$rascunho/settings.json"
 fi
 for necessario in "$configuracao_da_sessao" "$contrato_da_sessao"; do
@@ -132,6 +132,10 @@ if [ -n "$iniciar_em" ] && ! limite ate "$iniciar_em" >/dev/null 2>"$rascunho/li
   echo "ralph: --iniciar-em — $(cat "$rascunho/limite.err")" >&2
   exit 1
 fi
+# integridade foto|confere <raiz> <foto> — a instalação do harness antes e depois da sessão.
+integridade() {
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$here/hooks/integridade.py" "$@"
+}
 # O portão grava aqui o evento de limite quando um revisor não pôde rodar por ele: o commit
 # espera a reabertura como esperaria uma sessão cortada.
 limite_do_portao="$here/hooks/.limite-de-uso"
@@ -401,6 +405,14 @@ for i in $(seq 1 "$max"); do
   head_before="$(git -C "$repo_root" rev-parse HEAD)"
   echo; echo "═══ iteração $i · $tarefa ═══"
 
+  # A instalação do harness, fotografada antes de a sessão abrir; a conferência vem depois de
+  # todas as partes dela, inclusive as retomadas.
+  foto_da_instalacao="$rascunho/instalacao-$i.json"
+  if ! integridade foto "$repo_root" "$foto_da_instalacao" 2>"$rascunho/integridade.err"; then
+    echo "ralph: não consegui fotografar a instalação do harness — $(cat "$rascunho/integridade.err")" >&2
+    exit 1
+  fi
+
   partes=0
   roda_sessao "$modo_da_sessao"
 
@@ -450,6 +462,29 @@ for i in $(seq 1 "$max"); do
       *) break ;;
     esac
   done
+
+  # A sessão não altera a instalação do harness: perfil, código do portão, revisores, contrato,
+  # configurações e ganchos do git. A configuração da sessão recusa os caminhos, e a conferência
+  # pega o que escapou da recusa. Alterada, nada do que a sessão fez vale — o portão que a
+  # verificou pode ter sido o que ela mesma trocou: o trabalho e os commits dela são guardados
+  # com o nome da tarefa, a branch volta para onde estava e a rodada para. A instalação
+  # alterada fica como está, para quem for olhar; reinstalar a restaura.
+  if ! alterados="$(integridade confere "$repo_root" "$foto_da_instalacao" 2>&1)"; then
+    echo "ralph: a sessão de $tarefa alterou a instalação do harness — a rodada para:" >&2
+    printf '%s\n' "$alterados" | sed 's/^/  /' >&2
+    ref="refs/harness/instalacao-alterada/$(basename "$(dirname "$queue")")/$tarefa/$sid"
+    if fila_guarda "$ref" "trabalho de $tarefa, sessao $sid que alterou a instalacao do harness" \
+        "$head_before" >/dev/null 2>"$rascunho/guarda.err"; then
+      echo "ralph: o trabalho e os commits da sessão ficaram em $ref, e a branch voltou para $(git -C "$repo_root" rev-parse --short HEAD)." >&2
+      encerra_sessao instalacao-alterada "-" "trabalho_guardado=$ref"
+    else
+      echo "ralph: não consegui guardar o trabalho — a árvore ficou como a sessão deixou." >&2
+      cat "$rascunho/guarda.err" >&2
+      encerra_sessao instalacao-alterada "-"
+    fi
+    echo "ralph: veja o log da sessão em ${log#"$repo_root"/}.log e reinstale o harness antes de rodar de novo." >&2
+    exit 1
+  fi
 
   if [ "$so_laco" -eq 1 ]; then
     echo; echo "  ── portão desligado ──"

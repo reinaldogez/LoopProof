@@ -30,12 +30,15 @@ ainda e perfil disfarcado de metodo.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
@@ -61,6 +64,10 @@ MARCA_DO_PRE_COMMIT = "guarda de nao-vazamento"
 # A linha de modelo do cabecalho da definicao de agente, e so a primeira: o corpo pode citar
 # `model:` num exemplo.
 MODELO_DO_AGENTE = re.compile(r"^model: .*$", re.MULTILINE)
+# O resumo de cada agente que o instalador escreveu, e onde fica a copia editada a mao que uma
+# reinstalacao encontrou.
+REGISTRO_DOS_AGENTES = "agentes-instalados.json"
+AGENTES_EDITADOS = "agentes-editados"
 
 INSTRUCAO_GITLEAKS = """\
 instalar: AVISO — gitleaks nao esta no caminho de busca desta maquina.
@@ -132,6 +139,10 @@ def _copia(origem: Path, destino: Path) -> None:
     shutil.copyfile(origem, destino)
 
 
+def _resumo(arquivo: Path) -> str:
+    return hashlib.sha256(arquivo.read_bytes()).hexdigest()
+
+
 def _executavel(arquivo: Path) -> None:
     arquivo.chmod(arquivo.stat().st_mode | 0o111)
 
@@ -200,14 +211,6 @@ class Instalacao:
         # diretorio em que estao.
         for modulo in sorted((AQUI / "hooks").glob("*.py")):
             _copia(modulo, ganchos / modulo.name)
-        # Todas as definicoes de agente, e nao so as que o perfil invoca: definicao instalada e
-        # nao usada nao custa nada, e definicao ausente que o perfil nomeia deixaria todo commit
-        # de tarefa sem o veredito daquele revisor. Elas ficam fora de
-        # `.claude/harness/` porque o agente so acha subagente pelo nome em `.claude/agents/`, e
-        # sao excluidas uma a uma: o diretorio pode guardar agentes do time.
-        for agente in sorted((AQUI / "agents").glob("*.md")):
-            _copia(agente, self.destino / ".claude" / "agents" / agente.name)
-            self.excluir.append(f".claude/agents/{agente.name}")
         _copia(AQUI / "ralph.sh", self.alvo / "ralph.sh")
         _executavel(self.alvo / "ralph.sh")
         # A tela de quem opera vai junto, para ser aberta de dentro do repositorio consumidor.
@@ -349,27 +352,69 @@ class Instalacao:
                 f" (conhecidos: {' '.join(sorted(conhecidos))})"
             )
 
-    def escreve_os_modelos(self, perfil: perfil_do_repositorio.Perfil) -> None:
-        """O `model:` de cada revisor instalado passa a ser o do perfil.
+    def instala_os_agentes(self, perfil: perfil_do_repositorio.Perfil) -> None:
+        """As definicoes de agente do harness, com o `model:` que o perfil declara.
 
-        O portao passa o modelo na linha de comando de toda revisao, entao isto nao muda o que
-        ele roda. Muda o revisor que alguem do time chama a mao: sem isto, ele rodaria num
-        modelo e o portao em outro, e o veredito manual deixaria de prever o do portao.
+        Vao todas, e nao so as que o perfil invoca: definicao instalada e nao usada nao custa
+        nada, e definicao ausente que o perfil nomeia deixaria todo commit de tarefa sem o
+        veredito daquele revisor. Ficam fora de `.claude/harness/` porque o agente so acha
+        subagente pelo nome em `.claude/agents/`, e sao excluidas uma a uma: o diretorio pode
+        guardar agentes do time.
+
+        O modelo vale para o revisor que alguem do time chama a mao; o portao passa o dele na
+        linha de comando. Sem isto, o veredito manual rodaria num modelo e o do portao em outro.
+
+        A copia que o harness instalou e editada a mao nao e sobrescrita em silencio: o
+        resumo do que foi instalado fica registrado, e o arquivo que nao bate com ele e guardado
+        antes, com um aviso. O revisor proprio do time e um agente com outro nome.
         """
-        for agente, modelo in perfil.modelos_dos_revisores().items():
-            arquivo = self.destino / ".claude" / "agents" / f"{agente}.md"
-            if not modelo or not arquivo.is_file():
-                continue
-            texto = arquivo.read_text(encoding="utf-8")
-            novo = MODELO_DO_AGENTE.sub(f"model: {modelo}", texto, count=1)
-            arquivo.write_text(novo, encoding="utf-8", newline="\n")
+        registro_arquivo = self.alvo / REGISTRO_DOS_AGENTES
+        registro: dict[str, str] = (
+            json.loads(registro_arquivo.read_text(encoding="utf-8"))
+            if registro_arquivo.is_file()
+            else {}
+        )
+        modelos = perfil.modelos_dos_revisores()
+        instalados: dict[str, str] = {}
+        for origem in sorted((AQUI / "agents").glob("*.md")):
+            texto = origem.read_text(encoding="utf-8")
+            if modelos.get(origem.stem):
+                texto = MODELO_DO_AGENTE.sub(
+                    f"model: {modelos[origem.stem]}", texto, count=1
+                )
+            destino = self.destino / ".claude" / "agents" / origem.name
+            if destino.is_file():
+                self._guarda_se_editado(destino, texto, registro.get(origem.name))
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_text(texto, encoding="utf-8", newline="\n")
+            instalados[origem.name] = _resumo(destino)
+            self.excluir.append(f".claude/agents/{origem.name}")
+        registro_arquivo.write_text(
+            json.dumps(instalados, indent=2) + "\n", encoding="utf-8", newline="\n"
+        )
+
+    def _guarda_se_editado(
+        self, destino: Path, novo: str, instalado: str | None
+    ) -> None:
+        atual = destino.read_text(encoding="utf-8")
+        if atual == novo or _resumo(destino) == instalado:
+            return
+        carimbo = datetime.now().strftime("%Y%m%d-%H%M%S")
+        guardado = self.alvo / AGENTES_EDITADOS / f"{destino.stem}-{carimbo}.md"
+        _copia(destino, guardado)
+        _avisa(
+            f"instalar: aviso — {destino.name} foi editado depois da instalacao; a versao "
+            f"editada ficou em {guardado.relative_to(self.destino).as_posix()}.\n"
+            "instalar: o revisor proprio do time e um agente com outro nome em .claude/agents/, "
+            "apontado em PERFIL_REVISORES; a copia do harness volta a cada instalacao."
+        )
 
     def executa(self) -> None:
         self.confere()
         perfil = perfil_do_repositorio.carrega(self.perfil_de_origem)
         self.confere_os_revisores(perfil)
         self.copia_o_harness()
-        self.escreve_os_modelos(perfil_do_repositorio.carrega(self.alvo / "perfil.sh"))
+        self.instala_os_agentes(perfil_do_repositorio.carrega(self.alvo / "perfil.sh"))
         self.copia_as_skills()
         self.monta_o_contrato()
         self.instala_o_pre_commit(perfil)

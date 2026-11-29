@@ -5,7 +5,20 @@
       "Bash(git commit:*)",
       "Bash(*git commit*)",
       "Bash(*auto-commit.sh*)",
-      "Bash(*auto-commit.ps1*)"
+      "Bash(*auto-commit.ps1*)",
+      "Edit(**/.claude/harness/**)",
+      "Write(**/.claude/harness/**)",
+      "Edit(**/.claude/agents/**)",
+      "Write(**/.claude/agents/**)",
+      "Edit(**/.claude/settings.json)",
+      "Write(**/.claude/settings.json)",
+      "Edit(**/.claude/settings.local.json)",
+      "Write(**/.claude/settings.local.json)",
+      "Edit(**/.git/**)",
+      "Write(**/.git/**)",
+      "Bash(*.claude/harness*)",
+      "Bash(*.claude/agents*)",
+      "Bash(*.git/hooks*)"
     ]
   }
 }

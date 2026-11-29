@@ -140,6 +140,17 @@ revisar de novo. Revisor sem veredito por qualquer outro motivo — rede, teto d
 ausente, nome sem definição — também segura o commit, e a rodada para como ambiente, dizendo
 qual revisor faltou e por quê.
 
+**Permissões do agente do laço.** A sessão roda com `bypassPermissions`: o portão protege o
+histórico, não a máquina. O harness recusa sempre, nas sessões que abre, `git commit` e editar a
+própria instalação — `.claude/harness/`, `.claude/agents/`, `.claude/settings*.json`, `.git/`
+—, e o laço confere a instalação antes e depois de cada sessão: a que a alterar para a rodada
+com o trabalho guardado em `refs/harness/instalacao-alterada/`. O resto é do time: as recusas do
+`.claude/settings.json` do repositório valem também para o laço, e rodá-lo em container ou VM
+sem credencial montada é o que protege a máquina. Mudar perfil, revisor ou contrato de propósito,
+entre rodadas, não dispara nada; o revisor próprio do time é um agente com outro nome, apontado
+em `PERFIL_REVISORES`, e a reinstalação guarda em `.claude/harness/agentes-editados/` a cópia de
+um agente do harness editada à mão antes de restaurá-la.
+
 ### Tela de operação
 
 ```bash

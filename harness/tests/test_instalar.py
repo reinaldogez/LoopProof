@@ -152,6 +152,49 @@ def test_o_revisor_instalado_leva_o_modelo_do_perfil(
 
 
 @pytest.mark.usefixtures("ambiente")
+def test_agente_editado_a_mao_e_guardado_antes_de_reinstalar(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert instalar.main(["speckit", str(repo)]) == 0
+    agente = repo / ".claude" / "agents" / "task-reviewer.md"
+    original = agente.read_text(encoding="utf-8")
+    capsys.readouterr()
+
+    # Reinstalar sem edicao nao guarda nada.
+    assert instalar.main(["speckit", str(repo)]) == 0
+    editados = repo / ".claude" / "harness" / instalar.AGENTES_EDITADOS
+    assert not editados.exists()
+
+    agente.write_text(original + "\nRegra do time.\n", encoding="utf-8")
+    assert instalar.main(["speckit", str(repo)]) == 0
+    guardados = list(editados.glob("task-reviewer-*.md"))
+    assert len(guardados) == 1
+    assert "Regra do time." in guardados[0].read_text(encoding="utf-8")
+    assert agente.read_text(encoding="utf-8") == original
+    assert (
+        "task-reviewer.md foi editado depois da instalacao" in capsys.readouterr().err
+    )
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_trocar_o_modelo_pela_tela_e_reinstalar_nao_conta_como_edicao(
+    repo: Path,
+) -> None:
+    assert instalar.main(["speckit", str(repo)]) == 0
+    instalado = repo / ".claude" / "harness" / "perfil.sh"
+    perfil.grava_escolhas(
+        instalado, {"PERFIL_MODELO_REVISOR_TAREFA": "claude-haiku-5-5"}
+    )
+    assert instalar.main(["speckit", str(repo)]) == 0
+    assert instalar.main(["speckit", str(repo)]) == 0
+    agente = (repo / ".claude" / "agents" / "task-reviewer.md").read_text(
+        encoding="utf-8"
+    )
+    assert "\nmodel: claude-haiku-5-5\n" in agente
+    assert not (repo / ".claude" / "harness" / instalar.AGENTES_EDITADOS).exists()
+
+
+@pytest.mark.usefixtures("ambiente")
 def test_revisor_sem_definicao_no_perfil_recusa_a_instalacao(
     repo: Path,
     tmp_path: Path,

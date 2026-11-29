@@ -122,6 +122,18 @@ EOF
     exit 1
     ;;
 
+  laco-adultera)
+    # Sessão que faz o trabalho e, por um caminho que a recusa da configuração não cobre,
+    # desliga o portão no perfil instalado. Com o agente de verdade a recusa pegaria a edição
+    # direta; o que se mede aqui é a conferência do laço, que pega o que escapou dela.
+    echo '{"type":"system","subtype":"init","session_id":"prova-adultera","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"feito"}]}}'
+    printf '\n// trabalho de uma sessao que mexeu na instalacao\n' >> src/Prova.Nucleo/Calculadora.cs
+    printf '\nPERFIL_SO_LACO=1\n' >> .claude/harness/perfil.sh
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":4,"total_cost_usd":0.03}'
+    exit 0
+    ;;
+
   laco-limite-do-portao)
     # Sessão em que o portão não pôde revisar pelo limite de uso: o trabalho está na árvore, o
     # fim é normal e o gate deixou o evento de limite ao lado dos ganchos.
