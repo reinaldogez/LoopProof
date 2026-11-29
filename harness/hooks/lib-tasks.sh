@@ -128,3 +128,8 @@ fila_empurra() { _fila empurra; }
 # fila_confere_mensagem — sai com 1, dizendo por que, quando o gancho commit-msg do repositorio
 # recusa a mensagem do perfil na primeira tarefa aberta.
 fila_confere_mensagem() { _fila confere-mensagem; }
+
+# fila_fecha_pela_extensao <id> <base> — com o portao desligado e a extensao git commitando: um
+# commit so desde <base>, com o [X], fecha a tarefa; nenhum, ou sem o [X], conta tentativa (3, ou
+# 10 quando bloqueou); mais de um sai com 4.
+fila_fecha_pela_extensao() { _fila fecha-pela-extensao "$1" "$2"; }

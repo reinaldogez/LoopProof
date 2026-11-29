@@ -30,6 +30,8 @@ ETAPAS_PADRAO = (
     "dotnet format style {alvo} --verify-no-changes",
 )
 REVISORES_PADRAO = ("task-reviewer", "security-reviewer")
+# Quem commita a tarefa no modo so o laco.
+QUEM_COMMITA_SO_LACO = ("laco", "extensao-git")
 
 _ESCALARES = (
     "PERFIL_NOME",
@@ -45,6 +47,7 @@ _ESCALARES = (
     "PERFIL_MODELO_REVISOR_SEGURANCA",
     "PERFIL_MODELO_REVISOR_TAREFA",
     "PERFIL_SO_LACO",
+    "PERFIL_SO_LACO_COMMIT",
     "PERFIL_COMMIT_FORMATO",
     "PERFIL_COMMIT_MODELO",
     "PERFIL_COMMIT_ID",
@@ -118,6 +121,7 @@ class Perfil:
     modelo_revisor_seguranca: str = ""
     modelo_revisor_tarefa: str = ""
     so_laco: bool = False
+    so_laco_commit: str = "laco"
     commit: mensagem.Regras = field(default_factory=mensagem.Regras)
     branch: str = "atual"
     push: str = "nunca"
@@ -217,6 +221,9 @@ def de_valores(
         modelo_revisor_seguranca=escalares["PERFIL_MODELO_REVISOR_SEGURANCA"],
         modelo_revisor_tarefa=escalares["PERFIL_MODELO_REVISOR_TAREFA"],
         so_laco=escalares["PERFIL_SO_LACO"] == "1",
+        so_laco_commit=_escolha(
+            escalares, "PERFIL_SO_LACO_COMMIT", QUEM_COMMITA_SO_LACO
+        ),
         commit=regras_de_commit,
         branch=_escolha(escalares, "PERFIL_COMMIT_BRANCH", ramo.MODOS),
         push=_escolha(escalares, "PERFIL_PUSH", ramo.PUSHES),

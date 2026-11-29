@@ -462,3 +462,24 @@ def test_conferir_a_mensagem_sem_gancho_diz_que_qualquer_formato_serve(
     assert "não tem gancho commit-msg" in regras_de_commit.confere_com_o_gancho(
         instalacao.repositorio, mensagem
     )
+
+
+def test_o_que_nunca_entra_no_commit_e_gravado_como_lista(
+    instalacao: Instalacao,
+) -> None:
+    atual = regras_de_commit.ForaDoCommit.do_perfil(instalacao.perfil())
+    assert "*/bin/*" in atual.ignoravel
+    escolhido = regras_de_commit.ForaDoCommit(
+        (*atual.ignoravel, "*.log"), ("relatorios/*",)
+    )
+    instalacao.grava(regras_de_commit.mudancas_fora_do_commit(atual, escolhido))
+    lido = instalacao.perfil()
+    assert lido.ignoravel[-1] == "*.log"
+    assert lido.excluir == ("relatorios/*",)
+
+
+def test_quem_commita_no_so_o_laco_e_gravado(instalacao: Instalacao) -> None:
+    assert instalacao.perfil().so_laco_commit == "laco"
+    instalacao.grava(regras_de_commit.mudancas_de_quem_commita("laco", "extensao-git"))
+    assert instalacao.perfil().so_laco_commit == "extensao-git"
+    assert regras_de_commit.mudancas_de_quem_commita("laco", "laco") == {}

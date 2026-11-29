@@ -139,3 +139,41 @@ def test_a_sessao_vai_no_rodape_quando_o_perfil_pede(
         == 0
     )
     assert _git(repo, "log", "-1", "--format=%b") == "Sessao: abc\nPortao: desligado"
+
+
+# ---- a extensao git commita, e o laco so confere ----------------------------------------
+
+
+def _fecha_pela_extensao(raiz: Path, base: str) -> int:
+    return fila.main(["--raiz", str(raiz), "fecha-pela-extensao", TAREFA, base])
+
+
+def _commit_da_extensao(raiz: Path, mensagem: str) -> None:
+    _git(raiz, "add", "-A")
+    _git(raiz, "commit", "-q", "-m", mensagem)
+
+
+def test_um_commit_da_extensao_com_o_x_fecha_a_tarefa(repo: Path) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    (repo / "src" / "A.cs").write_text("dois\n", encoding="utf-8")
+    _marca(repo)
+    _commit_da_extensao(repo, "[Spec Kit] Auto-commit after implement")
+    assert _fecha_pela_extensao(repo, base) == 0
+    assert _estado(repo).estado_de(TAREFA) == CONCLUIDA
+
+
+def test_sem_commit_ou_sem_o_x_a_extensao_conta_tentativa(repo: Path) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    assert _fecha_pela_extensao(repo, base) == fila.SAIDA_SEM_X
+    (repo / "src" / "A.cs").write_text("dois\n", encoding="utf-8")
+    _commit_da_extensao(repo, "commit sem o [X]")
+    assert _fecha_pela_extensao(repo, base) == fila.SAIDA_SEM_X
+    assert _estado(repo).tentativas_de(TAREFA) == 2
+
+
+def test_mais_de_um_commit_da_extensao_e_commit_por_fora(repo: Path) -> None:
+    base = _git(repo, "rev-parse", "HEAD")
+    for numero in ("um", "dois"):
+        (repo / "src" / "A.cs").write_text(f"{numero}\n", encoding="utf-8")
+        _commit_da_extensao(repo, numero)
+    assert _fecha_pela_extensao(repo, base) == fila.SAIDA_MAIS_DE_UM_COMMIT

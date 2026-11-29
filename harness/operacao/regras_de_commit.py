@@ -162,6 +162,37 @@ def mudancas_de_tamanho(atual: Tamanho, escolhido: Tamanho) -> dict[str, Escolha
     return novas
 
 
+@dataclass(frozen=True)
+class ForaDoCommit:
+    ignoravel: tuple[str, ...]
+    excluir: tuple[str, ...]
+
+    @classmethod
+    def do_perfil(cls, perfil: Perfil) -> ForaDoCommit:
+        return cls(perfil.ignoravel, perfil.excluir)
+
+
+def mudancas_fora_do_commit(
+    atual: ForaDoCommit, escolhido: ForaDoCommit
+) -> dict[str, Escolha]:
+    novas: dict[str, Escolha] = {}
+    if escolhido.ignoravel != atual.ignoravel:
+        novas["PERFIL_IGNORAVEL"] = escolhido.ignoravel
+    if escolhido.excluir != atual.excluir:
+        novas["PERFIL_EXCLUIR"] = escolhido.excluir
+    return novas
+
+
+ROTULOS_DE_QUEM_COMMITA = {
+    "laco": "O laço (o padrão)",
+    "extensao-git": "A extensão git do Spec Kit",
+}
+
+
+def mudancas_de_quem_commita(atual: str, escolhido: str) -> dict[str, Escolha]:
+    return {} if escolhido == atual else {"PERFIL_SO_LACO_COMMIT": escolhido}
+
+
 def confere_com_o_gancho(raiz: Path, mensagem: Mensagem) -> str:
     """O que o `commit-msg` do repositorio diria da mensagem escolhida, na tarefa de exemplo."""
     if gancho_de_mensagem(raiz) is None:

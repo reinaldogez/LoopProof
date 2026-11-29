@@ -25,7 +25,13 @@ from PySide6.QtWidgets import (
 
 from operacao import regras_de_commit
 from operacao.instalacao import Instalacao
-from operacao.regras_de_commit import Autoria, Mensagem, Ramo, Tamanho
+from operacao.regras_de_commit import (
+    Autoria,
+    ForaDoCommit,
+    Mensagem,
+    Ramo,
+    Tamanho,
+)
 
 
 class GrupoMensagem(QGroupBox):
@@ -206,6 +212,63 @@ class GrupoTamanho(QGroupBox):
         )
 
 
+class GrupoForaDoCommit(QGroupBox):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("O que nunca entra no commit", parent)
+        self.ignoravel = QLineEdit()
+        self.excluir = QLineEdit()
+        aviso = QLabel(
+            "Ignorável: saída de compilação e afins, que nunca entra no commit de uma tarefa "
+            "nem suja a árvore para o laço; o estado do harness e do Spec Kit já fica de fora "
+            "sempre. Exclusão local: linhas a mais no .git/info/exclude, que escondem o "
+            "arquivo do git nesta máquina — nunca esconda o que o time versiona. A exclusão "
+            "só vale depois de reinstalar o harness, que é quem a escreve."
+        )
+        aviso.setWordWrap(True)
+        formulario = QFormLayout(self)
+        formulario.addRow("Ignorável", self.ignoravel)
+        formulario.addRow("Exclusão local", self.excluir)
+        formulario.addRow("", aviso)
+
+    def mostra(self, perfil: Perfil) -> None:
+        atual = ForaDoCommit.do_perfil(perfil)
+        self.ignoravel.setText(" ".join(atual.ignoravel))
+        self.excluir.setText(" ".join(atual.excluir))
+
+    def mudancas(self, perfil: Perfil) -> dict[str, Escolha]:
+        escolhido = ForaDoCommit(
+            tuple(self.ignoravel.text().split()), tuple(self.excluir.text().split())
+        )
+        return regras_de_commit.mudancas_fora_do_commit(
+            ForaDoCommit.do_perfil(perfil), escolhido
+        )
+
+
+class GrupoSoLaco(QGroupBox):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("Quem commita no modo só o laço", parent)
+        self.quem = QComboBox()
+        for chave, rotulo in regras_de_commit.ROTULOS_DE_QUEM_COMMITA.items():
+            self.quem.addItem(rotulo, chave)
+        aviso = QLabel(
+            "Com a extensão, o laço deixa de exigir o auto-commit dela desligado e confere "
+            "que cada sessão deixou um commit só, com o [X] da tarefa. Só vale com o portão "
+            "desligado, na aba Rodar."
+        )
+        aviso.setWordWrap(True)
+        formulario = QFormLayout(self)
+        formulario.addRow("Quem commita", self.quem)
+        formulario.addRow("", aviso)
+
+    def mostra(self, perfil: Perfil) -> None:
+        self.quem.setCurrentIndex(self.quem.findData(perfil.so_laco_commit))
+
+    def mudancas(self, perfil: Perfil) -> dict[str, Escolha]:
+        return regras_de_commit.mudancas_de_quem_commita(
+            perfil.so_laco_commit, self.quem.currentData()
+        )
+
+
 def _teto() -> QSpinBox:
     campo = QSpinBox()
     campo.setRange(0, 100000)
@@ -221,7 +284,16 @@ class AbaRegras(QWidget):
         self.autoria = GrupoAutoria()
         self.ramo = GrupoRamo()
         self.tamanho = GrupoTamanho()
-        self.grupos = (self.mensagem, self.autoria, self.ramo, self.tamanho)
+        self.fora = GrupoForaDoCommit()
+        self.so_laco = GrupoSoLaco()
+        self.grupos = (
+            self.mensagem,
+            self.autoria,
+            self.ramo,
+            self.tamanho,
+            self.fora,
+            self.so_laco,
+        )
         self.situacao = QLabel()
         self.situacao.setWordWrap(True)
 

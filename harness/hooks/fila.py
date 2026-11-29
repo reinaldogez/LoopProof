@@ -39,6 +39,10 @@ Comandos:
                                rodape "Portao: desligado", e imprime o commit; sem o [X], ou com
                                o commit recusado, conta tentativa e sai com 3, ou com 10 quando
                                ela bloqueou a tarefa
+    fecha-pela-extensao <id> <base>
+                               com o portao desligado e a extensao git commitando: um commit so
+                               desde <base>, com o [X], fecha a tarefa; nenhum, ou sem o [X],
+                               conta tentativa (3, ou 10 quando bloqueou); mais de um sai com 4
     vermelho-esperado <id> <saida-do-teste>
                                sai com 0 quando o vermelho e so dos testes novos da tarefa
     arvore-suja                o que a arvore tem fora do ignoravel, em `git status --porcelain`;
@@ -84,6 +88,7 @@ from vermelho import vermelho_esperado
 SAIDA_ERRO = 1
 SAIDA_SEM_BASE = 2
 SAIDA_SEM_X = 3
+SAIDA_MAIS_DE_UM_COMMIT = 4
 SAIDA_BLOQUEOU = 10
 
 
@@ -248,6 +253,46 @@ def _empurra(raiz: Path) -> int:
     return 0
 
 
+def _fecha_pela_extensao(contexto: Contexto, id_tarefa: str, base: str) -> int:
+    """Com o portao desligado e a extensao `git` do Spec Kit commitando, o laco so confere.
+
+    Um commit so, com o `[X]` da tarefa, fecha a tarefa. Nenhum commit, ou um commit sem o
+    `[X]`, e sessao que nao fechou a tarefa e conta tentativa. Mais de um nao e um commit por
+    tarefa, e o laco o trata como commit por fora: sai com 4 para ele guardar e parar.
+    """
+    contados = subprocess.run(
+        ["git", "-C", str(contexto.raiz), "rev-list", "--count", f"{base}..HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    novos = int(contados) if contados.isdigit() else 0
+    if novos > 1:
+        print(
+            f"a extensao git fez {novos} commits na sessao de {id_tarefa}; "
+            "o laco espera um so por tarefa",
+            file=sys.stderr,
+        )
+        return SAIDA_MAIS_DE_UM_COMMIT
+    tarefa = contexto.fila().tarefa(id_tarefa)
+    if novos == 0 or tarefa is None or not tarefa.marcada:
+        resumo = (
+            "a extensao git nao commitou nada na sessao"
+            if novos == 0
+            else "o commit da extensao git nao traz o [X] da tarefa"
+        )
+        return _tentativa_sem_portao(contexto, id_tarefa, resumo)
+    contexto.estado.grava(id_tarefa, estado=estado_do_laco.CONCLUIDA)
+    cabeca = subprocess.run(
+        ["git", "-C", str(contexto.raiz), "rev-parse", "--short", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    print(cabeca.stdout.strip())
+    return 0
+
+
 def _tentativa_sem_portao(contexto: Contexto, id_tarefa: str, resumo: str) -> int:
     bloqueou = contexto.estado.registra_tentativa(id_tarefa, resumo, contexto.teto)
     tentativas = contexto.estado.tentativas_de(id_tarefa)
@@ -407,6 +452,8 @@ def _executa(argumentos: argparse.Namespace) -> int:
             return SAIDA_ERRO
     elif nome == "fecha-sem-portao" and len(resto) in (1, 2):
         return _fecha_sem_portao(contexto, argumentos.ignoravel, *resto)
+    elif nome == "fecha-pela-extensao" and len(resto) == 2:
+        return _fecha_pela_extensao(contexto, *resto)
     elif nome == "vermelho-esperado" and len(resto) == 2:
         tarefa = contexto.fila().tarefa(resto[0])
         if tarefa is None or not tarefa.de_teste:

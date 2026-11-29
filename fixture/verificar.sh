@@ -1494,6 +1494,24 @@ EOF
     nok "sem o [X] nada e commitado" "o HEAD andou"
   fi
 
+  # ---- 20e. so o laco com a extensao git commitando: o laco so confere ------------------
+  rearma nenhum 'PERFIL_SO_LACO=1' 'PERFIL_SO_LACO_COMMIT=extensao-git'
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(PROVA_DUBLE_MODO=laco-extensao laco)"
+  espera_saida 0 "$st" "com a extensao commitando, um commit so fecha a tarefa"
+  espera_texto "$saida" "commit da extensão git, sem portão" "o laco diz que o commit e da extensao"
+  if [ "$(git -C "$destino" rev-list --count "$head_antes..HEAD")" = "1" ]; then
+    ok "o commit da extensao fica, sem ser guardado como por fora"
+  else
+    nok "o commit da extensao fica, sem ser guardado como por fora" \
+      "$(git -C "$destino" log --oneline "$head_antes..HEAD" | tr '\n' ' ')"
+  fi
+  config_argv="$(grep -A1 -x -- '--settings' "$registro_dir/argv" 2>/dev/null | sed -n '2p' | tr -d '\r')"
+  case "$config_argv" in
+    *settings-so-laco.json) nok "a sessao pode rodar o script da extensao" "veio $config_argv" ;;
+    *) ok "a sessao pode rodar o script da extensao" ;;
+  esac
+
   # ---- 20b. assinatura que nao funciona sem pergunta impede a rodada --------------------
   # O portao commita de dentro de um gancho, sem terminal; uma assinatura que pede senha o
   # deixaria parado ate o teto. O programa de assinatura que falha simula a chave ausente

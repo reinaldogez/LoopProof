@@ -149,6 +149,21 @@ EOF
     exit 0
     ;;
 
+  laco-extensao)
+    # Sessão em que a extensão git do Spec Kit commita sozinha depois do implement: trabalho,
+    # `[X]` e um commit, sem o marcador do portão. É o modo "só o laço" em que o time escolheu
+    # que a extensão commite, e o laço só confere o que saiu.
+    tarefa="$(printf '%s\n' "$@" | grep -o 'Execute somente a tarefa T[0-9]*' | head -n1 | awk '{print $NF}')"
+    echo '{"type":"system","subtype":"init","session_id":"prova-extensao","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"feito"}]}}'
+    printf '\n// trabalho de %s, commitado pela extensao\n' "$tarefa" >> src/Prova.Nucleo/Calculadora.cs
+    sed -i "s/^- \[ \] $tarefa /- [X] $tarefa /" "$PROVA_DUBLE_FILA"
+    git add -A >/dev/null 2>&1
+    git commit -q -m "[Spec Kit] Auto-commit after implement" >/dev/null 2>&1
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":4,"total_cost_usd":0.03}'
+    exit 0
+    ;;
+
   laco-commita)
     # Sessão que termina com commit. O portão é quem commita numa sessão de verdade; aqui o
     # dublê faz o commit sozinho, porque o que se mede é o que o laço registra quando o HEAD

@@ -34,8 +34,18 @@ commit_do_portao="$here/hooks/.commit-do-portao"
 # por tarefa — agora do laço —, e o contrato ganha um aviso de que ninguém confere nada depois.
 so_laco=0
 [ "${PERFIL_SO_LACO:-0}" = "1" ] && so_laco=1
+# No modo só o laço, o time que já usa o auto-commit da extensão git do Spec Kit pode deixá-la
+# commitar. A sessão então pode rodar o script dela, e o laço só confere o que saiu.
+pela_extensao=0
+[ "$so_laco" -eq 1 ] && [ "${PERFIL_SO_LACO_COMMIT:-laco}" = "extensao-git" ] && pela_extensao=1
 if [ "$so_laco" -eq 1 ]; then
   configuracao_da_sessao="$here/settings-so-laco.json"
+fi
+if [ "$pela_extensao" -eq 1 ]; then
+  cat > "$rascunho/settings.json" <<'CONFIGURACAO'
+{ "permissions": { "deny": ["Bash(git commit)", "Bash(git commit:*)", "Bash(*git commit*)"] } }
+CONFIGURACAO
+  configuracao_da_sessao="$rascunho/settings.json"
 fi
 for necessario in "$configuracao_da_sessao" "$contrato_da_sessao"; do
   if [ ! -s "$necessario" ]; then
@@ -49,8 +59,13 @@ if [ "$so_laco" -eq 1 ]; then
     printf '\n## Nesta rodada o portão está desligado\n\n'
     printf 'O time escolheu rodar só o laço. Ninguém executa build, testes, estilo, revisão nem\n'
     printf 'varredura de segredo depois de você, e as regras do contrato que dependem do portão\n'
-    printf 'não têm quem as cobre. Verifique você mesmo antes de marcar o `[X]`: quando a linha da\n'
-    printf 'tarefa ganha o `[X]`, o laço commita a árvore como está.\n'
+    printf 'não têm quem as cobre. Verifique você mesmo antes de marcar o `[X]`.\n'
+    if [ "$pela_extensao" -eq 1 ]; then
+      printf 'Quem commita é a extensão git do Spec Kit, pelo auto-commit do implement; o laço\n'
+      printf 'só confere que a sessão deixou um commit, com o `[X]` da tarefa.\n'
+    else
+      printf 'Quando a linha da tarefa ganha o `[X]`, o laço commita a árvore como está.\n'
+    fi
   } > "$rascunho/contrato.md"
   contrato_da_sessao="$rascunho/contrato.md"
 fi
@@ -100,11 +115,17 @@ fi
 # Pré-condição de rodada: o Spec Kit não commita por conta própria durante o implement. A
 # extensão `git` dele faz isso por um script, e a recusa de `git commit` ao agente não o
 # alcança: o commit sairia antes do portão, com tudo o que a árvore tivesse.
-if ! por_fora="$(fila_commit_por_fora 2>"$rascunho/fila.err")"; then
-  if [ -z "$por_fora" ]; then
-    echo "ralph: $(cat "$rascunho/fila.err")" >&2
-    exit 1
+#
+# Quando o time escolheu que a extensão commite no modo só o laço, a pergunta se inverte: sem
+# auto-commit ligado, nenhuma sessão deixaria commit e toda tarefa contaria tentativa.
+if por_fora="$(fila_commit_por_fora 2>"$rascunho/fila.err")"; then
+  if [ "$pela_extensao" -eq 1 ]; then
+    echo "ralph: aviso — o perfil pede que a extensão git commite, mas o auto-commit dela não está ligado em nenhum evento do implement; cada sessão contará tentativa." >&2
   fi
+elif [ -z "$por_fora" ]; then
+  echo "ralph: $(cat "$rascunho/fila.err")" >&2
+  exit 1
+elif [ "$pela_extensao" -eq 0 ]; then
   echo "ralph: a rodada não começa — a extensão git do Spec Kit commitaria durante o implement, por fora do portão:" >&2
   printf '%s\n' "$por_fora" | sed 's/^/  /' >&2
   echo "ralph: ponha 'enabled: false' nesses eventos; quem commita a tarefa no laço é o portão." >&2
@@ -297,7 +318,20 @@ for i in $(seq 1 "$max"); do
   # recusa não pegou — não passou pela verificação e não pode contar como a tarefa feita. Ele é
   # guardado com o nome da tarefa, a branch volta para onde estava, e a rodada para: é defeito
   # de configuração, não da tarefa, e repetir só produziria outro igual.
-  if ! por_fora="$(fila_commits_por_fora "$head_before" "$commit_do_portao")" && [ -n "$por_fora" ]; then
+  #
+  # Quando a extensão git commita por escolha do perfil, o commit dela é o esperado; só mais de
+  # um por tarefa vira commit por fora.
+  por_fora=""
+  if [ "$pela_extensao" -eq 1 ]; then
+    fecho="$(fila_fecha_pela_extensao "$tarefa" "$head_before" 2>"$rascunho/fecho.err")"
+    fecho_st=$?
+    if [ "$fecho_st" -eq 4 ]; then
+      por_fora="$(git -C "$repo_root" log --oneline "$head_before..HEAD")"
+    fi
+  else
+    por_fora="$(fila_commits_por_fora "$head_before" "$commit_do_portao")" || true
+  fi
+  if [ -n "$por_fora" ]; then
     echo "ralph: a sessão de $tarefa produziu commit que não passou pelo portão — a rodada para:" >&2
     printf '%s\n' "$por_fora" | sed 's/^/  /' >&2
     ref="refs/harness/fora-do-portao/$(basename "$(dirname "$queue")")/$tarefa/$sid"
@@ -318,8 +352,11 @@ for i in $(seq 1 "$max"); do
   # uma tentativa, e a próxima iteração retoma a tarefa com o que ficou na árvore. A terceira
   # tentativa bloqueia, e o bloqueio segue o caminho de sempre, logo abaixo.
   if [ "$so_laco" -eq 1 ]; then
-    fecho="$(fila_fecha_sem_portao "$tarefa" "$sid" 2>"$rascunho/fecho.err")"
-    case $? in
+    if [ "$pela_extensao" -eq 0 ]; then
+      fecho="$(fila_fecha_sem_portao "$tarefa" "$sid" 2>"$rascunho/fecho.err")"
+      fecho_st=$?
+    fi
+    case $fecho_st in
       0) ;;
       3)
         echo "ralph: $(cat "$rascunho/fecho.err")"
@@ -335,7 +372,13 @@ for i in $(seq 1 "$max"); do
         exit 1
         ;;
     esac
-    [ -n "$fecho" ] && echo "  · commit do laço, sem portão: $fecho"
+    if [ -n "$fecho" ]; then
+      if [ "$pela_extensao" -eq 1 ]; then
+        echo "  · commit da extensão git, sem portão: $fecho"
+      else
+        echo "  · commit do laço, sem portão: $fecho"
+      fi
+    fi
   fi
 
   # Tarefa bloqueada nesta iteração não é iteração sem commit: o portão chegou ao teto e

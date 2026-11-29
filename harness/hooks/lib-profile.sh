@@ -59,6 +59,10 @@ PERFIL_MODELO_REVISOR_TAREFA="${PERFIL_MODELO_REVISOR_TAREFA:-claude-sonnet-5-5}
 # tarefa que ganhou o `[X]`, com um rodape que diz que ela nao passou pelo portao. Desligado por
 # omissao: e escolha explicita do time, anunciada a cada rodada e gravada em cada sessao.
 PERFIL_SO_LACO="${PERFIL_SO_LACO:-0}"
+# Quem commita no modo so o laco: "laco" (o padrao) ou "extensao-git", para o time que ja usa o
+# auto-commit da extensao git do Spec Kit. No segundo, o laco deixa de exigir o auto-commit
+# desligado e confere que a sessao deixou um commit so, com o [X] da tarefa.
+PERFIL_SO_LACO_COMMIT="${PERFIL_SO_LACO_COMMIT:-laco}"
 # A mensagem do commit da tarefa: "titulo" (a descricao da tarefa), "conventional" (tipo pela
 # tabela PERFIL_COMMIT_TIPOS) ou "modelo" (PERFIL_COMMIT_MODELO, com {id}, {titulo}, {feature},
 # {historia} e {fase}). PERFIL_COMMIT_ID=1 poe o id da tarefa no titulo. O padrao e o de sempre:
