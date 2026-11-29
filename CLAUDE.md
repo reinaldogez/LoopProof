@@ -117,7 +117,9 @@ e o que já existe em bash só é portado com o fixture verde antes e depois da 
   que faz, e a biblioteca padrão antes de qualquer pacote. Formatação e lint por `ruff`
   (`uvx ruff format` e `uvx ruff check`), sem exceção desligada sem a razão escrita ao lado.
 - **Testes de Python são `pytest`, em `harness/tests/`.** Eles não substituem o fixture: o
-  fixture continua sendo a prova de ponta a ponta.
+  fixture continua sendo a prova de ponta a ponta. A travessia do fixture também é `pytest`,
+  em `fixture/travessia/`, um teste por cenário, e dirige o portão e o laço por fora, pelos
+  scripts instalados, como um consumidor os chamaria.
 - **Faltar `uv` segue a mesma regra das outras dependências:** o portão retém, porque o laço
   commita sozinho; o instalador e as ferramentas de quem opera avisam.
 

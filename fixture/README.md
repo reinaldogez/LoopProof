@@ -15,29 +15,36 @@ existe. O harness se adapta a isso e não altera nada do Spec Kit.
 fixture/materializar.sh speckit                         # ou: speckit-sem-testes
 fixture/materializar.sh speckit /c/tmp/prova --injetar corrigivel
 
-# atravessa os ramos de decisão do harness, sob os dois perfis ao mesmo tempo
+# atravessa os ramos de decisão do harness, sob os dois perfis
 fixture/verificar.sh
 fixture/verificar.sh speckit /c/tmp/prova-verificacao   # só um perfil
-VERIFICAR_SEQUENCIAL=1 fixture/verificar.sh              # um perfil depois do outro
+fixture/verificar.sh "" "" -k limite                    # só os cenários com "limite" no nome
+VERIFICAR_SEQUENCIAL=1 fixture/verificar.sh              # num processo só
 ```
 
-Sem perfil, cada perfil roda numa travessia própria, em paralelo e em diretório próprio; a
-saída de cada uma fica em `<destino>-<perfil>.log` e é mostrada em ordem no fim, com o total
-somado. Os perfis não compartilham nada, então em paralelo o tempo é o do perfil mais lento, e
-não a soma.
+A travessia é um teste do `pytest` por cenário, em [travessia/](travessia/), e `verificar.sh` só
+a chama pelo `uv`. Com o `pytest-xdist`, roda um processo por núcleo físico. Cada processo
+materializa cada perfil uma vez, no próprio diretório, e devolve a cópia ao estado recém-instalado
+no começo de cada cenário — o `.claude/` e os ganchos do git voltam de uma fotografia tirada
+depois da instalação, a árvore volta ao commit inicial. O que vem depois do destino vai para o
+`pytest`: `-k` escolhe cenários pelo nome, `-x` para no primeiro que falha.
+
+Cada asserção tem um rótulo, e o cenário não para na primeira que falha: o teste falha no fim,
+listando todas. O resumo conta os rótulos de todos os processos, por perfil — `verificar: N ok,
+M falha(s)`.
 
 O custo de um turno do portão é o .NET: cada etapa leva segundos mesmo sem nada a compilar
-(`dotnet format style` uns 8 s). Por isso o `dotnet` de verdade roda só nos ramos cujo assunto
-é o build, o estilo ou o teste, e num commit de ponta a ponta; nos outros — o `[X]`, a mensagem
-do commit, o revisor, a varredura de segredo — o build verde é premissa, e o
-[duble-dotnet.sh](duble-dotnet.sh) responde verde na hora. Cada ramo declara qual dos dois usa,
-com `usa_dotnet`.
+(`dotnet format style` uns 8 s). Por isso o `dotnet` de verdade roda só nos cenários cujo
+assunto é o build, o estilo ou o teste, e num commit de ponta a ponta; nos outros — o `[X]`, a
+mensagem do commit, o revisor, a varredura de segredo — o build verde é premissa, e o
+[duble-dotnet.sh](duble-dotnet.sh) responde verde na hora. Cada cenário declara qual dos dois
+usa, com `usa_dotnet`, e os que usam o de verdade levam a marca `dotnet_real`: os de um perfil
+caem todos no mesmo processo, um de cada vez, com o build incremental, porque vários
+`dotnet build` ao mesmo tempo disputam a máquina e cada um leva várias vezes o que levaria
+sozinho.
 
-No Windows, o destino vai no formato do Git Bash (`/c/...`). Com `C:/...`, o `:` do drive
-quebra o caminho de busca dos dublês e a travessia acusa binário ausente onde não há.
-
-A travessia exige `uv`: o estado do laço é JSON e ela o lê e o semeia por
-[estado.py](estado.py).
+A travessia exige `uv`: ela roda em Python por ele, e o estado do laço é JSON, lido e semeado
+por [estado.py](estado.py).
 
 Descartar é apagar o diretório. Materializar duas vezes seguidas produz árvores idênticas.
 
@@ -195,7 +202,7 @@ levaria os dois juntos.
 ## O que a verificação automática não cobre
 
 O agente faz parte do cenário: a máquina só se move quando ele reage ao vermelho.
-`verificar.sh` dirige o portão e o laço diretamente e cobre o que eles decidem. O ciclo completo
+A travessia dirige o portão e o laço diretamente e cobre o que eles decidem. O ciclo completo
 — vermelho, correção do agente, verde, commit — exige uma rodada de verdade com o laço, e o
 julgamento dos revisores tem prova própria em [provar-revisor.sh](provar-revisor.sh), que chama
 o modelo.

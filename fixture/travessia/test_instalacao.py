@@ -1,0 +1,229 @@
+"""A instalacao: nao toca em nada versionado, poe o pre-commit so com a regra, e se confere."""
+
+from __future__ import annotations
+
+import subprocess
+
+from apoio import (
+    FIXTURE,
+    RAIZ,
+    Prova,
+    acrescenta_texto,
+    apaga,
+    git,
+    le_bruto,
+    para_bash,
+    roda_bash,
+)
+
+
+def test_a_instalacao_nao_toca_em_nada_versionado(prova: Prova) -> None:
+    # O planejamento e versionado no consumidor Spec Kit, e o time trabalha nele sem saber que
+    # o laco existe. Instalar o harness nao pode sujar a arvore, reescrever o contrato do time,
+    # registrar o portao para a sessao interativa de ninguem, nem esconder do git o que o time
+    # versiona.
+    sujeira = prova.arvore_limpa()
+    prova.confere(
+        not sujeira,
+        "a arvore continua limpa depois da instalacao",
+        " ".join(sujeira.split("\n")[:3]),
+    )
+    rastreado = (
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(prova.destino),
+                "ls-files",
+                "--error-unmatch",
+                "CLAUDE.md",
+            ],
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+    )
+    if rastreado:
+        igual = (
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(prova.destino),
+                    "diff",
+                    "--quiet",
+                    "HEAD",
+                    "--",
+                    "CLAUDE.md",
+                ],
+                capture_output=True,
+                check=False,
+            ).returncode
+            == 0
+        )
+        prova.confere(
+            igual,
+            "o contrato versionado do time nao e reescrito",
+            "CLAUDE.md difere do commit",
+        )
+    else:
+        prova.nega_arquivo(
+            prova.destino / "CLAUDE.md", "a instalacao nao cria contrato na raiz"
+        )
+    configuracoes = le_bruto(prova.destino / ".claude" / "settings.json") + le_bruto(
+        prova.destino / ".claude" / "settings.local.json"
+    )
+    prova.confere(
+        "build-gate" not in configuracoes,
+        "nenhuma configuracao de sessao registra o portao",
+        "uma sessao interativa aberta no repositorio dispararia o portao no Stop",
+    )
+    for caminho in (".specify/memory/novo.md", "CLAUDE.md", "specs/003-x/spec.md"):
+        ignorado = _ignorado(prova, caminho)
+        prova.confere(
+            not ignorado,
+            f"a exclusao local nao esconde {caminho}",
+            "o git passaria a ignorar o que o time versiona",
+        )
+    prova.confere(
+        _ignorado(prova, ".claude/harness/qualquer"),
+        "a instalacao do harness fica excluida do controle de versao",
+        ".claude/harness/ nao e ignorado",
+    )
+    prova.espera_arquivo(
+        prova.hooks / "build-gate.sh", "os ganchos ficam dentro de .claude/harness/"
+    )
+
+
+def _ignorado(prova: Prova, caminho: str) -> bool:
+    return (
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(prova.destino),
+                "check-ignore",
+                "-q",
+                "--no-index",
+                caminho,
+            ],
+            capture_output=True,
+            check=False,
+        ).returncode
+        == 0
+    )
+
+
+def test_o_pre_commit_so_entra_com_a_regra_e_nunca_por_cima(prova: Prova) -> None:
+    # Sem a regra nao ha o que ele verificar, e instala-lo tomaria o lugar do gancho que a
+    # pessoa talvez ja tenha. Com ela, ele entra — mas nao sobrescreve gancho alheio. A prova
+    # usa um repositorio vazio a parte, com um perfil que liga a regra.
+    prova.nega_arquivo(
+        prova.repo.ganchos_do_git / "pre-commit",
+        "sem a regra de nao-vazamento a instalacao nao poe gancho de pre-commit",
+    )
+    avulso = prova.repo.irmao("instalacao-avulsa")
+    apaga(avulso)
+    for pasta in ("perfis", "contratos", "repo"):
+        (avulso / pasta).mkdir(parents=True)
+    (avulso / "perfis" / "avulso.perfil.sh").write_text(
+        'PERFIL_NOME="avulso"\nPERFIL_NAO_VAZAMENTO=1\n', encoding="utf-8", newline="\n"
+    )
+    (avulso / "contratos" / "contrato-avulso.md").write_text(
+        "# contrato avulso\n", encoding="utf-8", newline="\n"
+    )
+    git(avulso / "repo", "init", "-q")
+
+    def instala_avulso() -> int:
+        feito = roda_bash(
+            RAIZ / "harness" / "instalar.sh",
+            "avulso",
+            para_bash(avulso / "repo"),
+            cwd=prova.destino,
+            ambiente=prova.ambiente.com(
+                HARNESS_PERFIS_DIR=para_bash(avulso / "perfis"),
+                HARNESS_CONTRATOS_DIR=para_bash(avulso / "contratos"),
+            ),
+        )
+        prova.saida = feito.texto
+        return feito.codigo
+
+    gancho = avulso / "repo" / ".git" / "hooks" / "pre-commit"
+    instala_avulso()
+    prova.confere(
+        "guarda de nao-vazamento" in le_bruto(gancho),
+        "com a regra ligada a instalacao poe o gancho de pre-commit",
+        (prova.saida.rstrip("\n").split("\n") or [""])[-1],
+    )
+    gancho.write_text(
+        "#!/bin/sh\necho gancho da pessoa\n", encoding="utf-8", newline="\n"
+    )
+    st = instala_avulso()
+    prova.espera_saida(1, st, "gancho de pre-commit alheio faz a instalacao parar")
+    prova.confere(
+        "gancho da pessoa" in le_bruto(gancho),
+        "o gancho de pre-commit alheio nao e sobrescrito",
+        "o gancho foi trocado",
+    )
+
+
+def test_conferencia_de_integridade_da_instalacao(prova: Prova) -> None:
+    def confere() -> int:
+        feito = roda_bash(
+            FIXTURE / "integridade.sh",
+            "conferir",
+            para_bash(prova.destino),
+            cwd=prova.destino,
+            ambiente=prova.ambiente.com(),
+        )
+        prova.saida = feito.texto
+        return feito.codigo
+
+    st = confere()
+    prova.espera_saida(
+        0, st, "a conferencia de integridade passa logo apos materializar"
+    )
+    prova.confere(
+        not prova.saida,
+        "a conferencia fica silenciosa quando nada mudou",
+        f"imprimiu: {prova.saida.split(chr(10))[0]}",
+    )
+    acrescenta_texto(
+        prova.repo.perfil_inst,
+        "\n# edicao a mao, para provar que a conferencia acusa\n",
+    )
+    st = confere()
+    prova.espera_saida(1, st, "a conferencia acusa edicao a mao no perfil")
+    prova.espera_texto(
+        prova.saida, r"ALTERADO .*perfil\.sh", "a conferencia nomeia o arquivo alterado"
+    )
+
+
+def test_o_marcador_de_codigo_le_o_caminho_do_objeto_certo(prova: Prova) -> None:
+    # A carga traz `file_path` em mais de um objeto; o que vale e o da ferramenta.
+    marcador = prova.hooks / ".build-pending"
+    marcador.unlink(missing_ok=True)
+
+    def marca(carga: str) -> None:
+        roda_bash(
+            prova.hooks / "mark-build-pending.sh",
+            cwd=prova.destino,
+            ambiente=prova.ambiente.com(),
+            entrada=carga,
+        )
+
+    marca(
+        '{"outro":{"file_path":"/nao/e/esse.cs"},"tool_input":{"file_path":"/e/esse.cs"}}'
+    )
+    obtido = le_bruto(marcador).replace("\r", "").rstrip("\n")
+    prova.confere(
+        obtido == "/e/esse.cs",
+        "o marcador de codigo le o caminho do objeto da ferramenta",
+        f"veio '{obtido}'",
+    )
+    marca('{"tool_input":{"file_path":"/e/esse.md"}}')
+    prova.confere(
+        le_bruto(marcador).count("\n") == 1,
+        "arquivo que nao e codigo nao entra no marcador",
+        le_bruto(marcador).replace("\n", " "),
+    )
