@@ -23,9 +23,15 @@ VERIFICAR_SEQUENCIAL=1 fixture/verificar.sh              # um perfil depois do o
 
 Sem perfil, cada perfil roda numa travessia própria, em paralelo e em diretório próprio; a
 saída de cada uma fica em `<destino>-<perfil>.log` e é mostrada em ordem no fim, com o total
-somado. Quase todo o tempo da travessia é o .NET — `dotnet format style` sozinho leva uns 11 s
-por turno —, e os perfis não compartilham nada, então em paralelo o tempo é o do perfil mais
-lento, e não a soma.
+somado. Os perfis não compartilham nada, então em paralelo o tempo é o do perfil mais lento, e
+não a soma.
+
+O custo de um turno do portão é o .NET: cada etapa leva segundos mesmo sem nada a compilar
+(`dotnet format style` uns 8 s). Por isso o `dotnet` de verdade roda só nos ramos cujo assunto
+é o build, o estilo ou o teste, e num commit de ponta a ponta; nos outros — o `[X]`, a mensagem
+do commit, o revisor, a varredura de segredo — o build verde é premissa, e o
+[duble-dotnet.sh](duble-dotnet.sh) responde verde na hora. Cada ramo declara qual dos dois usa,
+com `usa_dotnet`.
 
 No Windows, o destino vai no formato do Git Bash (`/c/...`). Com `C:/...`, o `:` do drive
 quebra o caminho de busca dos dublês e a travessia acusa binário ausente onde não há.
@@ -175,7 +181,7 @@ busca no início da travessia e voltam dubladas só onde a asserção as quer.
 
 | binário | quem usa | ausência no portão | dublê |
 |---|---|---|---|
-| `claude` | laço e segunda passada de revisão | **fail-open** na revisão — libera sem veredito | [duble-agente.sh](duble-agente.sh) |
+| `claude` | laço e segunda passada de revisão | **fail-closed** — sem o veredito de todos os revisores, o commit espera | [duble-agente.sh](duble-agente.sh) |
 | `gitleaks` | varredura determinística de segredo | **fail-closed** — retém o turno | [duble-gitleaks.sh](duble-gitleaks.sh) |
 
 O dublê do agente também registra a chamada: os argumentos com que o laço abriu a sessão, o

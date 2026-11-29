@@ -162,6 +162,14 @@ mkdir -p "$agente_dir"
 cp "$here/duble-agente.sh" "$agente_dir/claude"
 chmod +x "$agente_dir/claude"
 
+# O `dotnet` dublado, num diretorio so dele, que `roda` poe na frente de qualquer caminho de
+# busca quando o ramo pede. Os outros caminhos de busca continuam com o `dotnet` de verdade.
+dotnet_dir="${destino_base}-${chave_auxiliar}-duble-dotnet"
+rm -rf "$dotnet_dir"
+mkdir -p "$dotnet_dir"
+cp "$here/duble-dotnet.sh" "$dotnet_dir/dotnet"
+chmod +x "$dotnet_dir/dotnet"
+
 # Tres caminhos de busca, e a diferenca entre eles e o que cada assercao quer medir:
 #   PATH_SEM_AGENTE  — nenhum dos dois. So quem mede a AUSENCIA passa este.
 #   PATH_SO_GITLEAKS — a varredura dublada, o agente fora: revisao sem veredito.
@@ -318,12 +326,19 @@ for perfil in "${perfis[@]}"; do
 
   sessao_propria="sessao-da-travessia"
 
+  # usa_dotnet real|duble — de que `dotnet` sao as etapas do portao daqui em diante. Cada ramo
+  # declara o seu: o real onde o assunto e o build, o estilo ou o teste, e um commit de ponta a
+  # ponta; o dublado onde o build verde e so a premissa da decisao que o ramo mede.
+  dotnet_da_travessia=real
+  usa_dotnet() { dotnet_da_travessia="$1"; }
+
   # roda <tarefa> <arquivo tocado> [stop_hook_active] [caminho de busca] [sessao] — dirige um
   # turno do portao como o laco o deixaria: a tarefa em andamento no estado, o marcador de
   # turno com a sessao dona, o caminho editado no marcador de codigo.
   roda() {
     local tarefa="$1" tocado="$2" reentrada="${3:-false}" busca="${4:-$PATH_COM_DUBLE}"
     local sessao="${5:-$sessao_propria}"
+    [ "$dotnet_da_travessia" = duble ] && busca="$dotnet_dir:$busca"
     estado_inicia "$tarefa"
     [ -n "$tocado" ] && printf '%s\n' "$destino/$tocado" > "$hooks/.build-pending"
     uv run --no-project --quiet "$hooks/turno.py" grava "$hooks/.turn-task" "$tarefa" "$sessao"
@@ -497,6 +512,7 @@ print(len(sessoes), sessoes[-1]["sessao"], sessoes[-1].get("desfecho", "-"))
   # O implement do Spec Kit marca o `[X]` da tarefa que concluiu. Portao verde com a linha da
   # tarefa ainda aberta e turno que nao terminou: o portao retem e diz qual linha falta, sem
   # contar tentativa — nao houve reprovacao, houve trabalho por fechar.
+  usa_dotnet duble
   rearma nenhum
   acrescenta Aberta
   st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
@@ -514,6 +530,7 @@ print(len(sessoes), sessoes[-1]["sessao"], sessoes[-1].get("desfecho", "-"))
   espera_estado "$T_CODIGO" tentativas 1 "parar de novo sem [X] conta tentativa"
 
   # ---- 2. build vermelho conta tentativa, e a contagem nao vai para a fila ---------------
+  usa_dotnet real
   rearma build
   st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
   espera_saida 2 "$st" "build vermelho retem o turno"
@@ -656,6 +673,7 @@ print(len(sessoes), sessoes[-1]["sessao"], sessoes[-1].get("desfecho", "-"))
   espera_texto "$saida" "teto atingido" "o teto de reverificacoes e anunciado"
 
   # ---- 9b. o marcador de turno e de uma sessao ------------------------------------------
+  usa_dotnet duble
   rearma nenhum
   acrescenta Alheia
   st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_SO_GITLEAKS" "sessao-alheia")"
@@ -691,6 +709,7 @@ print(len(sessoes), sessoes[-1]["sessao"], sessoes[-1].get("desfecho", "-"))
 
   # O orcamento de reverificacao e do turno. Portao vermelho de proposito, para que a saida 2
   # venha da reprovacao e nao dependa de nenhuma outra regra.
+  usa_dotnet real
   rearma build
   printf '%s' "9" > "$hooks/.stop-reentradas"
   st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false)"
@@ -752,6 +771,7 @@ print(len(sessoes), sessoes[-1]["sessao"], sessoes[-1].get("desfecho", "-"))
   # O planejamento e versionado, entao nenhum arquivo de planejamento e vazamento. O que
   # continua proibido e o comentario de codigo que cita de onde a decisao veio — requisito,
   # criterio, tarefa, historia, documento — em vez da razao tecnica.
+  usa_dotnet duble
   rearma nenhum
   printf '// per FR-003, a metade arredonda em direcao a zero\nnamespace Prova.Nucleo;\n\npublic static class Vaza\n{\n    public static int Um() => 1;\n}\n' \
     > "$destino/src/Prova.Nucleo/Vaza.cs"
@@ -809,6 +829,8 @@ print(len(sessoes), sessoes[-1]["sessao"], sessoes[-1].get("desfecho", "-"))
   rm -f "$gancho_pre_commit"
 
   # ---- 14. tarefa marcada e limpa vira commit, com o [X] dentro -------------------------
+  # O commit de ponta a ponta: as etapas com o `dotnet` de verdade, sobre codigo honesto.
+  usa_dotnet real
   rearma nenhum
   acrescenta Extra
   marca "$T_CODIGO"
@@ -839,6 +861,7 @@ print(len(sessoes), sessoes[-1]["sessao"], sessoes[-1].get("desfecho", "-"))
   # ---- 14a. a mensagem do commit segue as regras do perfil -----------------------------
   # Um time com gancho `commit-msg` que exige um formato recusaria a descricao crua, e a
   # tarefa bloquearia sem defeito no codigo. O perfil escolhe o formato e os rodapes.
+  usa_dotnet duble
   rearma nenhum 'PERFIL_COMMIT_FORMATO=conventional' 'PERFIL_COMMIT_ID=1' \
     'PERFIL_COMMIT_RODAPES=(tarefa sessao)' \
     'PERFIL_COMMIT_AUTOR_NOME="Laco da travessia"' 'PERFIL_COMMIT_AUTOR_EMAIL="laco@travessia"'
@@ -1126,6 +1149,7 @@ EOF
   fi
 
   # ---- 16. o laco recusa comecar com a arvore suja --------------------------------------
+  usa_dotnet real
   # O planejamento e versionado: uma edicao pendente na memoria do projeto entraria no commit
   # da tarefa tanto quanto uma de codigo.
   rearma nenhum
