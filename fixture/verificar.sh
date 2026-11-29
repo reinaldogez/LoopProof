@@ -1324,7 +1324,9 @@ EOF
   espera_saida 1 "$st" "fim limpo sem commit continua sendo falha de tarefa"
   espera_texto "$saida" "não produziu commit" "fim limpo sem commit mantem a mensagem indistinta"
 
-  # ---- 19b. a classificacao degrada sem jq ---------------------------------------------
+  # ---- 19b. a classificacao nao depende do jq -------------------------------------------
+  # O laco classifica o fim pela mesma leitura com ou sem `jq` na maquina: quem decide se a
+  # rodada morreu por ambiente ou por tarefa e o `desfecho.py`, e o `jq` so renderiza o fluxo.
   fluxo_sem_inicio="${destino%/}.fluxo-sem-inicio.jsonl"
   fluxo_cortada="${destino%/}.fluxo-cortada.jsonl"
   PROVA_DUBLE_MODO=laco-api-sem-inicio "$duble_dir/claude" < /dev/null > "$fluxo_sem_inicio" 2>/dev/null
@@ -1348,17 +1350,15 @@ EOF
 
   for ambiente in com-jq sem-jq; do
     caminho="$PATH"
-    [ "$ambiente" = "sem-jq" ] && caminho="$caminho_sem_jq"
+    [ "$ambiente" = "sem-jq" ] && caminho="$caminho_sem_jq:$uv_dir"
     resultado="$(
       PATH="$caminho"
-      # shellcheck disable=SC1090
-      . "$hooks/lib-desfecho.sh"
-      sessao_produziu_trabalho "$fluxo_sem_inicio" && a=sim || a=nao
-      fim_foi_erro "$fluxo_cortada" && b=sim || b=nao
-      printf '%s %s %s' "$a" "$b" "$(detalhe_do_erro "$fluxo_cortada" | tr '\t' ' ')"
+      a="$(uv run --no-project --quiet "$hooks/desfecho.py" "$fluxo_sem_inicio" | sed -n '1p')"
+      b="$(uv run --no-project --quiet "$hooks/desfecho.py" "$fluxo_cortada" | tr '\t\r' ' ' | tr '\n' ' ')"
+      printf '%s %s' "$a" "$b"
     )"
     case "$resultado" in
-      "nao sim 429 rate_limit api_error "*)
+      "sem-inicio cortada 429 rate_limit api_error "*)
         ok "a classificacao do fim concorda $ambiente" ;;
       *)
         nok "a classificacao do fim concorda $ambiente" "veio '$resultado'" ;;

@@ -73,7 +73,7 @@ não há gate automático. O que existe é o produto (`harness/`), o lugar onde 
 | `bash`, `git`, `awk`, `sed` | sim | nada roda |
 | `dotnet` | sim | o portão não tem o que executar |
 | `claude` no `PATH` | sim | o laço não roda, e a revisão degrada para "indisponível" **sem veredito** |
-| `jq` | não | o laço roda igual; a renderização legível do fluxo fica desligada e a classificação do fim da iteração passa a extração textual |
+| `jq` | não | o laço roda igual; a renderização legível do fluxo fica desligada |
 | `gitleaks` | sim, por omissão | o portão **retém o turno**: nenhum commit fecha. Dispensá-lo é ato explícito, `PERFIL_GITLEAKS=0` com a razão escrita ao lado |
 | `timeout` | recomendada | sem ela a revisão fica sem teto próprio e pode consumir o teto do portão |
 
@@ -428,8 +428,8 @@ caminhos editados na árvore.
 `api_error_status` nem por texto de mensagem: a lista de falhas de API cresce do lado de fora,
 e todo tipo novo cairia no ramo de "a tarefa falhou" sem ninguém descobrir. Os dois
 discriminantes não leem nem status nem texto — um pergunta se houve evento de assistente
-([lib-desfecho.sh:29](harness/hooks/lib-desfecho.sh#L29)), o outro se o próprio evento de fim
-se declarou erro ([lib-desfecho.sh:44](harness/hooks/lib-desfecho.sh#L44)). `subtype` não
+([desfecho.py:74](harness/hooks/desfecho.py#L74)), o outro se o próprio evento de fim
+se declarou erro ([desfecho.py:79](harness/hooks/desfecho.py#L79)). `subtype` não
 serve: vale `success` mesmo quando a sessão morreu por erro de API, e era o único campo que a
 renderização lia. Um limite de gasto, uma sobrecarga e um tipo que ainda não existe caem todos
 do mesmo lado — verificado com um `terminal_reason` inventado, que a travessia classifica
@@ -459,9 +459,9 @@ conhecer. Isso importa porque o `.jsonl` bruto da iteração vive em diretório 
 primeiro a ser apagado — foi assim que a evidência das duas rodadas que motivaram esta
 distinção se perdeu entre o diagnóstico e o conserto.
 
-A classificação degrada sem `jq`, por extração textual, e a travessia verifica que os dois
-caminhos concordam com o binário removido do caminho de busca de verdade. Ela decide se a
-rodada morreu por ambiente ou por tarefa; ficar indisponível justamente em quem não tem `jq`
+A classificação lê o fluxo em Python e não depende de `jq`; a travessia confere que ela dá o
+mesmo resultado com o binário removido do caminho de busca de verdade. Ela decide se a rodada
+morreu por ambiente ou por tarefa; ficar indisponível justamente em quem não tem `jq`
 devolveria o defeito que ela conserta.
 
 ### O `task-reviewer` tem a fronteira medida

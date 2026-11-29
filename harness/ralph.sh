@@ -5,9 +5,8 @@
 # do laço; sem ele o laço não começa, porque não teria como escolher tarefa nem contar
 # tentativa. `jq` é opcional — sem ele o laço roda igual, mas a
 # renderização legível do fluxo de eventos é substituída por um aviso, e o transcript fica
-# só no arquivo de log da iteração. A classificação do fim da iteração também degrada, por
-# extração textual: ela decide se a rodada morreu por ambiente ou por tarefa, e ficar
-# indisponível justamente em quem não tem `jq` devolveria o defeito que ela conserta.
+# só no arquivo de log da iteração. A classificação do fim da iteração não depende dele: ela
+# lê o fluxo em Python e decide se a rodada morreu por ambiente ou por tarefa.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,8 +16,6 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 perfil_exige "$here"
 # shellcheck source=hooks/lib-tasks.sh
 . "$here/hooks/lib-tasks.sh"
-# shellcheck source=hooks/lib-desfecho.sh
-. "$here/hooks/lib-desfecho.sh"
 # shellcheck source=hooks/lib-turno.sh
 . "$here/hooks/lib-turno.sh"
 
@@ -132,6 +129,20 @@ fi
 
 
 tem_jq() { command -v jq >/dev/null 2>&1; }
+
+# registra_sessao <rotulo> <sid> <desfecho> <detalhe> — uma linha no índice da rodada.
+#
+# Toda saída escreve, e não só a que commitou: a iteração que morre é a que alguém vai querer
+# analisar depois, e o `.jsonl` bruto dela pode sumir antes disso.
+registra_sessao() {
+  printf '%s  %s  %s  %s\n' "$1" "${2:--}" "$3" "$4" >> "$sessions"
+}
+
+# classifica_fim <fluxo.jsonl> — duas linhas: `sem-inicio`, `cortada` ou `indistinto`, e os
+# campos do evento de fim separados por tabulação. A regra está em `desfecho.py`.
+classifica_fim() {
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$here/hooks/desfecho.py" "$1"
+}
 
 # Traduz o fluxo de eventos para texto legível.
 #   -R  lê linha crua;  fromjson? descarta linha que não seja JSON válido
@@ -369,8 +380,10 @@ for i in $(seq 1 "$max"); do
     # infraestrutura acima, e por isso o mesmo código de saída. O que muda é a mensagem:
     # nos dois casos o trabalho pode estar íntegro na árvore, e anunciar isso como tarefa
     # que falhou é o que leva alguém a refazer o que já está no disco.
-    detalhe="$(detalhe_do_erro "$log.jsonl")"
-    if ! sessao_produziu_trabalho "$log.jsonl"; then
+    fim="$(classifica_fim "$log.jsonl" 2>/dev/null)"
+    classe="$(printf '%s\n' "$fim" | sed -n '1p')"
+    detalhe="$(printf '%s\n' "$fim" | sed -n '2p')"
+    if [ "$classe" = "sem-inicio" ]; then
       echo "ralph: iteração $i — a sessão não chegou a começar (API), nada foi executado."
       # Sessão que morreu antes de começar não chega a emitir evento de fim, então não há
       # detalhe a mostrar; a contagem de novas tentativas fica no log da iteração.
@@ -381,7 +394,7 @@ for i in $(seq 1 "$max"); do
       encerra_sessao api-sem-inicio "$detalhe"
       exit 2
     fi
-    if fim_foi_erro "$log.jsonl"; then
+    if [ "$classe" = "cortada" ]; then
       echo "ralph: iteração $i — a sessão foi cortada no meio (API), sem chegar ao portão."
       printf '  · motivo registrado: %s\n' "$(printf '%s' "$detalhe" | tr '\t' ' ')"
       echo "  · o trabalho pode estar íntegro na árvore — confira antes de refazer."
