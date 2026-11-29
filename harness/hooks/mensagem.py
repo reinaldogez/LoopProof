@@ -21,10 +21,12 @@ ou uma identidade propria do laco — e se ele sai assinado criptograficamente.
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+import casca
 from tarefas import Tarefa
 
 FORMATOS = ("titulo", "conventional", "modelo")
@@ -172,6 +174,62 @@ def paragrafos(
     finais = rodapes(tarefa, regras, sessao, sem_portao)
     cabeca = titulo(tarefa, regras, feature)
     return [cabeca, "\n".join(finais)] if finais else [cabeca]
+
+
+SESSAO_DE_EXEMPLO = "00000000-0000-0000-0000-000000000000"
+TETO_DO_GANCHO = 30
+
+
+def gancho_de_mensagem(raiz: Path) -> Path | None:
+    """O `commit-msg` que o repositorio roda, onde quer que os ganchos dele morem."""
+    resolvido = subprocess.run(
+        ["git", "-C", str(raiz), "rev-parse", "--git-path", "hooks/commit-msg"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    if not resolvido:
+        return None
+    caminho = Path(casca.caminho_nativo(resolvido))
+    caminho = caminho if caminho.is_absolute() else raiz / caminho
+    return caminho if caminho.is_file() else None
+
+
+def confere_com_o_gancho(
+    regras: Regras, raiz: Path, tarefa: Tarefa, feature: str
+) -> str | None:
+    """Por que o `commit-msg` do time recusaria a mensagem do laco; `None` quando aceita.
+
+    Os ganchos do time sao sempre respeitados — o portao nunca usa `--no-verify` —, e por
+    isso a mensagem e conferida antes da rodada, numa tarefa de verdade da fila.
+    """
+    gancho = gancho_de_mensagem(raiz)
+    if gancho is None:
+        return None
+    texto = "\n\n".join(paragrafos(tarefa, regras, feature, SESSAO_DE_EXEMPLO)) + "\n"
+    with tempfile.TemporaryDirectory() as rascunho:
+        arquivo = Path(rascunho) / "COMMIT_EDITMSG"
+        arquivo.write_text(texto, encoding="utf-8", newline="\n")
+        try:
+            conferido = subprocess.run(
+                [casca.interpretador(), gancho.as_posix(), arquivo.as_posix()],
+                cwd=raiz,
+                capture_output=True,
+                text=True,
+                stdin=subprocess.DEVNULL,
+                timeout=TETO_DO_GANCHO,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return "o gancho commit-msg do repositorio nao respondeu a tempo"
+    if conferido.returncode == 0:
+        return None
+    detalhe = (conferido.stderr or conferido.stdout).strip().splitlines()
+    return (
+        "o gancho commit-msg do repositorio recusa a mensagem no formato do perfil"
+        + (f": {detalhe[0]}" if detalhe else "")
+        + f" (mensagem: {texto.splitlines()[0]!r})"
+    )
 
 
 def de_valores(

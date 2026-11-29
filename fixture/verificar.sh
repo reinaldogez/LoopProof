@@ -1542,6 +1542,30 @@ EOF
   git -C "$destino" remote remove origin
   rm -rf "$remoto"
 
+  # ---- 20d. o gancho commit-msg do time confere a mensagem antes da rodada ---------------
+  # O portao nunca pula os ganchos do time. Mensagem fora do formato que o gancho exige faria
+  # todo commit de tarefa ser recusado; o laco confere antes de abrir sessao.
+  gancho_msg="$(git -C "$destino" rev-parse --git-path hooks/commit-msg)"
+  case "$gancho_msg" in /*|[A-Za-z]:*) ;; *) gancho_msg="$destino/$gancho_msg" ;; esac
+  cat > "$gancho_msg" <<'GANCHO'
+#!/bin/sh
+case "$(head -n1 "$1")" in
+  feat:*|fix:*|chore:*|test:*) exit 0 ;;
+esac
+echo "mensagem fora do Conventional Commits" >&2
+exit 1
+GANCHO
+  chmod +x "$gancho_msg"
+  rearma nenhum
+  st="$(laco)"
+  espera_saida 1 "$st" "mensagem que o commit-msg do time recusa impede a rodada"
+  nega_chamada "com a mensagem recusada a rodada nao abre sessao"
+  espera_texto "$saida" "fora do Conventional Commits" "o laco traz o motivo do gancho do time"
+  rearma nenhum 'PERFIL_COMMIT_FORMATO=conventional'
+  st="$(laco)"
+  espera_chamada "no formato que o gancho aceita, a rodada abre sessao"
+  rm -f "$gancho_msg"
+
   rm -rf "$tmp_laco" "$registro_dir"
 done
 

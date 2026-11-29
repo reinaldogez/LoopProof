@@ -30,6 +30,8 @@ Comandos:
                                sai com 1, dizendo por que, em branch protegida ou HEAD solto
     empurra                    com PERFIL_PUSH=fim-da-rodada, envia a branch atual ao remoto e
                                diz o que enviou; sai com 1 quando nao pode
+    confere-mensagem           sai com 1, dizendo por que, quando o gancho commit-msg do
+                               repositorio recusa a mensagem do perfil na primeira tarefa aberta
     confere-assinatura         sai com 1, dizendo por que, quando o commit vai sair assinado e a
                                assinatura nao funciona sem pedir senha
     fecha-sem-portao <id> [sessao]
@@ -388,6 +390,16 @@ def _executa(argumentos: argparse.Namespace) -> int:
         return _branch(contexto, resto[0])
     elif nome == "empurra":
         return _empurra(raiz)
+    elif nome == "confere-mensagem":
+        abertas = contexto.fila().abertas()
+        if not abertas:
+            return 0
+        motivo = mensagem.confere_com_o_gancho(
+            _regras_de_commit(), raiz, abertas[0], contexto.feature.nome
+        )
+        if motivo:
+            print(motivo, file=sys.stderr)
+            return SAIDA_ERRO
     elif nome == "confere-assinatura":
         motivo = mensagem.confere_assinatura(_regras_de_commit(), raiz)
         if motivo:

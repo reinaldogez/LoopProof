@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
-from mensagem import FORMATOS, Regras, paragrafos
+import mensagem as mensagem_do_commit
+from mensagem import FORMATOS, Regras, gancho_de_mensagem, paragrafos
 from perfil import Escolha, Perfil
 from tarefas import le_fila
 
@@ -158,6 +160,20 @@ def mudancas_de_tamanho(atual: Tamanho, escolhido: Tamanho) -> dict[str, Escolha
     if escolhido.linhas != atual.linhas:
         novas["PERFIL_COMMIT_MAX_LINHAS"] = str(escolhido.linhas)
     return novas
+
+
+def confere_com_o_gancho(raiz: Path, mensagem: Mensagem) -> str:
+    """O que o `commit-msg` do repositorio diria da mensagem escolhida, na tarefa de exemplo."""
+    if gancho_de_mensagem(raiz) is None:
+        return "O repositório não tem gancho commit-msg: qualquer formato é aceito."
+    tarefa = le_fila(EXEMPLO_DE_FILA).tarefa("T003")
+    assert tarefa is not None
+    motivo = mensagem_do_commit.confere_com_o_gancho(
+        mensagem.regras(), raiz, tarefa, "001-exemplo"
+    )
+    return (
+        f"Recusada: {motivo}." if motivo else "O gancho commit-msg aceita este formato."
+    )
 
 
 def exemplo(mensagem: Mensagem) -> str:

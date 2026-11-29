@@ -450,3 +450,15 @@ def test_o_tamanho_maximo_grava_zero_como_sem_teto(instalacao: Instalacao) -> No
     assert novas == {"PERFIL_COMMIT_MAX_ARQUIVOS": "5"}
     instalacao.grava(novas)
     assert instalacao.perfil().commit_max_arquivos == 5
+
+
+def test_conferir_a_mensagem_sem_gancho_diz_que_qualquer_formato_serve(
+    instalacao: Instalacao,
+) -> None:
+    import subprocess
+
+    subprocess.run(["git", "init", "-q", str(instalacao.repositorio)], check=True)
+    mensagem = regras_de_commit.Mensagem("titulo", "{titulo}", False, (), ())
+    assert "não tem gancho commit-msg" in regras_de_commit.confere_com_o_gancho(
+        instalacao.repositorio, mensagem
+    )

@@ -124,3 +124,7 @@ fila_branch() { _fila branch "$1"; }
 # fila_empurra — com PERFIL_PUSH=fim-da-rodada, envia a branch atual ao remoto; sai com 1 quando
 # nao pode, dizendo por que.
 fila_empurra() { _fila empurra; }
+
+# fila_confere_mensagem — sai com 1, dizendo por que, quando o gancho commit-msg do repositorio
+# recusa a mensagem do perfil na primeira tarefa aberta.
+fila_confere_mensagem() { _fila confere-mensagem; }

@@ -10,6 +10,7 @@ from mensagem import (
     Regras,
     argumentos_do_commit,
     confere_assinatura,
+    confere_com_o_gancho,
     de_valores,
     paragrafos,
     tipo,
@@ -169,3 +170,49 @@ def test_a_assinatura_herdada_do_git_config_tambem_e_conferida(tmp_path: Path) -
     _assinatura_quebrada(raiz, ligada=True)
     assert confere_assinatura(Regras(), raiz) is not None
     assert confere_assinatura(Regras(assinatura="nunca"), raiz) is None
+
+
+# ---- o gancho commit-msg do time --------------------------------------------------------
+
+SO_CONVENTIONAL = (
+    "#!/bin/sh\n"
+    "grep -qE '^(feat|fix|chore|test)(\\(.+\\))?: ' \"$1\" && exit 0\n"
+    "echo 'mensagem fora do Conventional Commits' >&2\n"
+    "exit 1\n"
+)
+
+
+def _gancho(raiz: Path, texto: str) -> None:
+    gancho = raiz / ".git" / "hooks" / "commit-msg"
+    gancho.parent.mkdir(parents=True, exist_ok=True)
+    gancho.write_text(texto, encoding="utf-8", newline="\n")
+    gancho.chmod(0o755)
+
+
+def test_sem_gancho_commit_msg_nao_ha_o_que_conferir(tmp_path: Path) -> None:
+    raiz = _repositorio(tmp_path / "repo")
+    assert confere_com_o_gancho(Regras(), raiz, _tarefa("T002"), FEATURE) is None
+
+
+def test_o_gancho_do_time_recusa_a_mensagem_fora_do_formato_dele(
+    tmp_path: Path,
+) -> None:
+    raiz = _repositorio(tmp_path / "repo")
+    _gancho(raiz, SO_CONVENTIONAL)
+    motivo = confere_com_o_gancho(Regras(), raiz, _tarefa("T002"), FEATURE)
+    assert motivo is not None
+    assert "fora do Conventional Commits" in motivo
+    assert "Acrescentar `Calculadora.Metade`" in motivo
+    conventional = Regras(formato="conventional")
+    assert confere_com_o_gancho(conventional, raiz, _tarefa("T002"), FEATURE) is None
+
+
+def test_o_gancho_mora_onde_o_core_hooks_path_aponta(tmp_path: Path) -> None:
+    raiz = _repositorio(tmp_path / "repo")
+    ganchos = raiz / ".husky"
+    ganchos.mkdir()
+    (ganchos / "commit-msg").write_text(SO_CONVENTIONAL, encoding="utf-8", newline="\n")
+    subprocess.run(
+        ["git", "-C", str(raiz), "config", "core.hooksPath", ".husky"], check=True
+    )
+    assert confere_com_o_gancho(Regras(), raiz, _tarefa("T002"), FEATURE) is not None

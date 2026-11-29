@@ -227,6 +227,10 @@ class AbaRegras(QWidget):
 
         gravar = QPushButton("Gravar no perfil")
         gravar.clicked.connect(self.grava)
+        conferir = QPushButton(
+            "Conferir a mensagem com o gancho commit-msg do repositório"
+        )
+        conferir.clicked.connect(self.confere_com_o_gancho)
         aviso = QLabel(
             "Quem commita é sempre o portão, ou o laço com o portão desligado: as regras dizem "
             "como, nunca abrem outro caminho de commit. Com o portão desligado, o rodapé "
@@ -237,6 +241,7 @@ class AbaRegras(QWidget):
         coluna = QVBoxLayout(self)
         for grupo in self.grupos:
             coluna.addWidget(grupo)
+        coluna.addWidget(conferir)
         coluna.addWidget(gravar)
         coluna.addWidget(aviso)
         coluna.addWidget(self.situacao)
@@ -247,6 +252,14 @@ class AbaRegras(QWidget):
         perfil = self.instalacao.perfil()
         for grupo in self.grupos:
             grupo.mostra(perfil)
+
+    def confere_com_o_gancho(self) -> None:
+        """A mensagem escolhida, antes de gravar, contra o gancho do repositorio."""
+        self.situacao.setText(
+            regras_de_commit.confere_com_o_gancho(
+                self.instalacao.repositorio, self.mensagem.escolhida()
+            )
+        )
 
     def grava(self) -> None:
         perfil = self.instalacao.perfil()

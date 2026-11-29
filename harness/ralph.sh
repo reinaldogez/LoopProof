@@ -120,6 +120,15 @@ if ! fila_confere_assinatura 2>"$rascunho/fila.err"; then
   exit 1
 fi
 
+# Pré-condição de rodada: o gancho commit-msg do time aceita a mensagem no formato do perfil.
+# O portão nunca pula os ganchos do time; uma mensagem fora do formato faria todo commit de
+# tarefa ser recusado, e a tarefa bloquearia em três tentativas sem defeito no código.
+if ! fila_confere_mensagem 2>"$rascunho/fila.err"; then
+  echo "ralph: a rodada não começa — $(cat "$rascunho/fila.err")." >&2
+  echo "ralph: escolha no perfil o formato que o gancho aceita (PERFIL_COMMIT_FORMATO e vizinhas)." >&2
+  exit 1
+fi
+
 # Pré-condição de rodada: árvore de trabalho limpa.
 #
 # O portão prepara para commit todos os rastreados modificados do repositório, e essa
