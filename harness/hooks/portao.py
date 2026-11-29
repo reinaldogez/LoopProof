@@ -606,6 +606,34 @@ class Portao:
         self.devolve_tarefa()
         self.reter_ou_bloquear(resumo)
 
+    def confere_o_tamanho(self, preparados: list[str]) -> None:
+        """O commit de uma tarefa nao passa do tamanho que o perfil declara.
+
+        E a trava contra o agente que sai reescrevendo o repositorio numa tarefa pequena: o
+        build e os testes podem ficar verdes, e o revisor ve um diff grande demais para julgar.
+        Conta tentativa como qualquer reprovacao, com a lista do que entrou logo acima.
+        """
+        teto_arquivos = self.perfil.commit_max_arquivos
+        teto_linhas = self.perfil.commit_max_linhas
+        if not teto_arquivos and not teto_linhas:
+            return
+        linhas = arvore.linhas_preparadas(self.raiz)
+        passou_arquivos = bool(teto_arquivos) and len(preparados) > teto_arquivos
+        passou_linhas = bool(teto_linhas) and linhas > teto_linhas
+        if not passou_arquivos and not passou_linhas:
+            return
+        medida = (
+            f"{len(preparados)} arquivos (teto {teto_arquivos or 'livre'}), "
+            f"{linhas} linhas (teto {teto_linhas or 'livre'})"
+        )
+        self.recusa_commit(
+            f"o commit de {self.tarefa} passa do tamanho maximo do perfil: {medida} — "
+            "commit abortado, a linha da tarefa volta para [ ].",
+            "reduza a mudanca ao que a tarefa pede; o que entrou esta listado acima.",
+            resumo=f"commit acima do tamanho maximo: {medida}",
+            limpa_revisao=True,
+        )
+
     def fecha_e_commita(self) -> None:
         self.confere_a_fila()
 
@@ -639,6 +667,7 @@ class Portao:
         _diz(f"preparado para commit de {self.tarefa}:")
         for preparado in preparados:
             _despeja(f"  {preparado}")
+        self.confere_o_tamanho(preparados)
 
         # A regra de arquivo de planejamento no commit nao roda aqui: e o gancho nativo de
         # pre-commit, que dispara tambem para o commit abaixo. O comentario que cita procedencia

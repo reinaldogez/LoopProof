@@ -141,6 +141,25 @@ def mudancas_de_ramo(atual: Ramo, escolhido: Ramo) -> dict[str, Escolha]:
     return novas
 
 
+@dataclass(frozen=True)
+class Tamanho:
+    arquivos: int
+    linhas: int
+
+    @classmethod
+    def do_perfil(cls, perfil: Perfil) -> Tamanho:
+        return cls(perfil.commit_max_arquivos, perfil.commit_max_linhas)
+
+
+def mudancas_de_tamanho(atual: Tamanho, escolhido: Tamanho) -> dict[str, Escolha]:
+    novas: dict[str, Escolha] = {}
+    if escolhido.arquivos != atual.arquivos:
+        novas["PERFIL_COMMIT_MAX_ARQUIVOS"] = str(escolhido.arquivos)
+    if escolhido.linhas != atual.linhas:
+        novas["PERFIL_COMMIT_MAX_LINHAS"] = str(escolhido.linhas)
+    return novas
+
+
 def exemplo(mensagem: Mensagem) -> str:
     """Como sai a mensagem de uma tarefa de teste de exemplo, com os rodapes pedidos."""
     tarefa = le_fila(EXEMPLO_DE_FILA).tarefa("T003")

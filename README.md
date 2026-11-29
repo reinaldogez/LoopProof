@@ -142,7 +142,8 @@ Uma janela em PySide6 para quem opera, com quatro abas:
 - **Modelos** — o modelo do agente do laço e dos dois revisores.
 - **Regras de commit** — como sai a mensagem do commit da tarefa (formato, id, tipo por seção
   ou fase, rodapés), com a prévia numa tarefa de exemplo antes de gravar; o autor e a
-  assinatura; a branch dos commits, as branches protegidas e o push.
+  assinatura; a branch dos commits, as branches protegidas e o push; o tamanho máximo do
+  commit de uma tarefa.
 
 A tela só lê e grava o perfil instalado, num bloco próprio no fim dele, que a reinstalação
 conserva; editar o perfil à mão dá o mesmo resultado. O PySide6 vem declarado
@@ -189,6 +190,7 @@ O critério de aceite da portabilidade é **instalar num repositório novo sem e
 | `PERFIL_COMMIT_FORMATO` / `PERFIL_COMMIT_MODELO` / `PERFIL_COMMIT_ID` / `PERFIL_COMMIT_TIPOS` / `PERFIL_COMMIT_RODAPES` | a mensagem do commit da tarefa: `titulo` (a descrição, o padrão), `conventional` (`tipo: descrição`, com o tipo pela primeira regra `chave=tipo` contida na seção ou na fase; padrão `Tests=test`, `Setup=chore`, `*=feat`) ou `modelo` (texto livre com `{id}`, `{titulo}`, `{feature}`, `{historia}`, `{fase}`); `PERFIL_COMMIT_ID=1` põe o id da tarefa no título; os rodapés `tarefa` e `sessao` entram como trailer (`Tarefa: T002`, `Sessao: <id>`). Formato ou rodapé desconhecido torna o perfil inválido |
 | `PERFIL_COMMIT_AUTOR_NOME` / `PERFIL_COMMIT_AUTOR_EMAIL` / `PERFIL_COMMIT_ASSINATURA` | quem assina o commit da tarefa: vazio herda o `git config` de quem roda; declarados (os dois juntos), separam no histórico o que o laço commitou, como autor e como quem commita. Assinatura `herda` (o padrão), `nunca` ou `exigir`; com assinatura, o laço confere antes da rodada que ela funciona sem pedir senha, e não começa se não funcionar |
 | `PERFIL_COMMIT_BRANCH` / `PERFIL_BRANCHES_PROTEGIDAS` / `PERFIL_PUSH` / `PERFIL_PUSH_REMOTO` | em que branch o laço commita: `atual` (o padrão), `feature` (`laco/<feature>`, retomada nas rodadas seguintes) ou `rodada` (`laco/<feature>/<carimbo>`); em branch protegida (padrões de nome, como `main` ou `release/*`; vazio por omissão) a rodada não começa. O push é `nunca` (o padrão) ou `fim-da-rodada`, para o remoto declarado (`origin`), qualquer que seja o fim da rodada, e nunca para branch protegida |
+| `PERFIL_COMMIT_MAX_ARQUIVOS` / `PERFIL_COMMIT_MAX_LINHAS` | tamanho máximo do commit de uma tarefa, em arquivos e em linhas acrescentadas mais removidas; acima disso o portão retém e conta tentativa, com a lista do que entrou. `0` é sem teto, o padrão |
 
 Se um `.sh` precisar de edição para instalar em algum repositório, o que forçou a edição ainda
 é perfil disfarçado de método, e vira item de trabalho.

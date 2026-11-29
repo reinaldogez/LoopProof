@@ -6,7 +6,14 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from arvore import commits_por_fora, guarda, ignoravel, prepara, sujeira
+from arvore import (
+    commits_por_fora,
+    guarda,
+    ignoravel,
+    linhas_preparadas,
+    prepara,
+    sujeira,
+)
 
 PADROES = ("bin", "bin/*", "*/bin", "*/bin/*", "obj", "obj/*", "*/obj", "*/obj/*")
 
@@ -140,3 +147,10 @@ def test_guarda_com_base_antiga_leva_os_commits_e_volta_a_branch(repo: Path) -> 
 
     assert guardado == por_fora
     assert _git(repo, "rev-parse", "HEAD") == base
+
+
+def test_as_linhas_preparadas_somam_acrescimo_e_remocao(repo: Path) -> None:
+    (repo / "a.cs").write_text("dois\ntres\n", encoding="utf-8")
+    (repo / "b.bin").write_bytes(b"\x00\x01\x02")
+    _git(repo, "add", "-A")
+    assert linhas_preparadas(repo) == 3

@@ -87,6 +87,16 @@ def prepara(raiz: Path, padroes: Sequence[str]) -> list[str]:
     return [n for n in _git(raiz, "diff", "--cached", "--name-only").splitlines() if n]
 
 
+def linhas_preparadas(raiz: Path) -> int:
+    """Linhas acrescentadas mais removidas no indice; arquivo binario nao tem linha e conta zero."""
+    total = 0
+    for linha in _git(raiz, "diff", "--cached", "--numstat").splitlines():
+        acrescentadas, removidas, *_ = [*linha.split("\t"), "", ""]
+        if acrescentadas.isdigit() and removidas.isdigit():
+            total += int(acrescentadas) + int(removidas)
+    return total
+
+
 def commits_por_fora(raiz: Path, base: str, marcador: Path) -> list[str]:
     """Os commits entre `base` e o HEAD que nao sao o do portao, em `git log --oneline`.
 

@@ -838,6 +838,18 @@ for perfil in "${perfis[@]}"; do
     nok "o commit sai com a identidade do laco declarada no perfil" "veio '$autor'"
   fi
 
+  # ---- 14e. commit acima do tamanho maximo do perfil retem e conta tentativa ------------
+  # O codigo da tarefa e o [X] sao dois arquivos; com teto de um, o commit nao sai.
+  rearma nenhum 'PERFIL_COMMIT_MAX_ARQUIVOS=1'
+  acrescenta Grande
+  marca "$T_CODIGO"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 2 "$st" "commit acima do tamanho maximo retem o turno"
+  espera_texto "$saida" "passa do tamanho maximo do perfil" "o portao diz que o commit e grande demais"
+  head_igual "$head_antes" "o commit grande demais nao sai"
+  espera_estado "$T_CODIGO" tentativas 1 "o commit grande demais conta tentativa"
+
   # ---- 14b. [X] em outra tarefa recusa o turno -----------------------------------------
   # O implement foi restrito a uma tarefa. Se ele invadir a seguinte, o turno nao e o que o
   # laco pediu, e o commit levaria o checkbox de uma tarefa que ninguem conferiu.

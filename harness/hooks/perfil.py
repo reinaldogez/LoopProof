@@ -54,6 +54,8 @@ _ESCALARES = (
     "PERFIL_COMMIT_BRANCH",
     "PERFIL_PUSH",
     "PERFIL_PUSH_REMOTO",
+    "PERFIL_COMMIT_MAX_ARQUIVOS",
+    "PERFIL_COMMIT_MAX_LINHAS",
 )
 _LISTAS = (
     "PERFIL_PORTAO",
@@ -121,6 +123,8 @@ class Perfil:
     push: str = "nunca"
     push_remoto: str = "origin"
     branches_protegidas: tuple[str, ...] = ()
+    commit_max_arquivos: int = 0
+    commit_max_linhas: int = 0
     portao: tuple[str, ...] = ()
     suites: tuple[str, ...] = ()
     env: tuple[str, ...] = ()
@@ -218,6 +222,8 @@ def de_valores(
         push=_escolha(escalares, "PERFIL_PUSH", ramo.PUSHES),
         push_remoto=escalares["PERFIL_PUSH_REMOTO"] or "origin",
         branches_protegidas=listas["PERFIL_BRANCHES_PROTEGIDAS"],
+        commit_max_arquivos=_inteiro(escalares, "PERFIL_COMMIT_MAX_ARQUIVOS"),
+        commit_max_linhas=_inteiro(escalares, "PERFIL_COMMIT_MAX_LINHAS"),
         portao=listas["PERFIL_PORTAO"],
         suites=listas["PERFIL_SUITES"],
         env=listas["PERFIL_ENV"],

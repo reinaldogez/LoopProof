@@ -139,8 +139,12 @@ class Cenario:
 
     def marca(self, tarefa: str = TAREFA) -> None:
         texto = self.fila.read_text(encoding="utf-8")
+        # O fim de linha fica o do arquivo: trocar o `\n` pelo do Windows mudaria todas as
+        # linhas do diff, e nao so a da tarefa, como o implement faz.
         self.fila.write_text(
-            texto.replace(f"- [ ] {tarefa} ", f"- [X] {tarefa} ", 1), encoding="utf-8"
+            texto.replace(f"- [ ] {tarefa} ", f"- [X] {tarefa} ", 1),
+            encoding="utf-8",
+            newline="\n",
         )
 
     def teste_vermelho(self, saida: str) -> None:
@@ -592,6 +596,32 @@ def test_o_commit_do_portao_sai_com_a_identidade_do_laco_e_sem_assinar(
 
     autor = _git(cenario.raiz, "log", "-1", "--pretty=%an <%ae>|%cn <%ce>").strip()
     assert autor == "Laco do harness <laco@local>|Laco do harness <laco@local>"
+
+
+def test_commit_acima_do_tamanho_maximo_retem_e_conta_tentativa(
+    cenario: Cenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cenario.turno()
+    cenario.acrescenta("public static class A { }\npublic static class B { }\n")
+    cenario.marca()
+    antes = cenario.head()
+
+    assert _roda(cenario, cenario.perfil(commit_max_linhas=2)) == RETEM
+
+    erro = capsys.readouterr().err
+    assert "passa do tamanho maximo do perfil" in erro
+    assert "linhas (teto 2)" in erro
+    assert cenario.head() == antes
+    assert cenario.estado().tentativas_de(TAREFA) == 1
+    assert f"- [ ] {TAREFA} " in cenario.fila.read_text(encoding="utf-8")
+
+
+def test_commit_dentro_do_tamanho_maximo_segue(cenario: Cenario) -> None:
+    cenario.turno()
+    cenario.acrescenta()
+    cenario.marca()
+    perfil = cenario.perfil(commit_max_arquivos=2, commit_max_linhas=10)
+    assert _roda(cenario, perfil) == LIBERA
 
 
 def test_x_em_outra_tarefa_recusa_o_turno(

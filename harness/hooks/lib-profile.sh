@@ -80,6 +80,10 @@ PERFIL_COMMIT_ASSINATURA="${PERFIL_COMMIT_ASSINATURA:-herda}"
 PERFIL_COMMIT_BRANCH="${PERFIL_COMMIT_BRANCH:-atual}"
 PERFIL_PUSH="${PERFIL_PUSH:-nunca}"
 PERFIL_PUSH_REMOTO="${PERFIL_PUSH_REMOTO:-origin}"
+# Tamanho maximo do commit de uma tarefa, em arquivos e em linhas acrescentadas mais removidas.
+# Acima disso o portao retem e conta tentativa. Zero e sem teto, o padrao.
+PERFIL_COMMIT_MAX_ARQUIVOS="${PERFIL_COMMIT_MAX_ARQUIVOS:-0}"
+PERFIL_COMMIT_MAX_LINHAS="${PERFIL_COMMIT_MAX_LINHAS:-0}"
 
 # Arrays so ganham valor padrao se o perfil nao os declarar; escrever conteudo aqui apagaria o
 # que o perfil declarou quando este lib for carregado duas vezes.

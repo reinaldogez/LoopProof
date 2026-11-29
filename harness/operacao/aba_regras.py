@@ -18,13 +18,14 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from operacao import regras_de_commit
 from operacao.instalacao import Instalacao
-from operacao.regras_de_commit import Autoria, Mensagem, Ramo
+from operacao.regras_de_commit import Autoria, Mensagem, Ramo, Tamanho
 
 
 class GrupoMensagem(QGroupBox):
@@ -178,6 +179,40 @@ class GrupoRamo(QGroupBox):
         return regras_de_commit.mudancas_de_ramo(Ramo.do_perfil(perfil), escolhido)
 
 
+class GrupoTamanho(QGroupBox):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("Tamanho máximo do commit de uma tarefa", parent)
+        self.arquivos = _teto()
+        self.linhas = _teto()
+        aviso = QLabel(
+            "Acima disso o portão retém e conta tentativa, com a lista do que entrou: é a "
+            "trava contra o agente que reescreve o repositório numa tarefa pequena."
+        )
+        aviso.setWordWrap(True)
+        formulario = QFormLayout(self)
+        formulario.addRow("Arquivos", self.arquivos)
+        formulario.addRow("Linhas acrescentadas e removidas", self.linhas)
+        formulario.addRow("", aviso)
+
+    def mostra(self, perfil: Perfil) -> None:
+        atual = Tamanho.do_perfil(perfil)
+        self.arquivos.setValue(atual.arquivos)
+        self.linhas.setValue(atual.linhas)
+
+    def mudancas(self, perfil: Perfil) -> dict[str, Escolha]:
+        escolhido = Tamanho(self.arquivos.value(), self.linhas.value())
+        return regras_de_commit.mudancas_de_tamanho(
+            Tamanho.do_perfil(perfil), escolhido
+        )
+
+
+def _teto() -> QSpinBox:
+    campo = QSpinBox()
+    campo.setRange(0, 100000)
+    campo.setSpecialValueText("sem teto")
+    return campo
+
+
 class AbaRegras(QWidget):
     def __init__(self, instalacao: Instalacao, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -185,7 +220,8 @@ class AbaRegras(QWidget):
         self.mensagem = GrupoMensagem()
         self.autoria = GrupoAutoria()
         self.ramo = GrupoRamo()
-        self.grupos = (self.mensagem, self.autoria, self.ramo)
+        self.tamanho = GrupoTamanho()
+        self.grupos = (self.mensagem, self.autoria, self.ramo, self.tamanho)
         self.situacao = QLabel()
         self.situacao.setWordWrap(True)
 

@@ -441,3 +441,12 @@ def test_branch_e_push_so_gravam_o_que_mudou(instalacao: Instalacao) -> None:
         "feature",
         ("main", "release/*"),
     )
+
+
+def test_o_tamanho_maximo_grava_zero_como_sem_teto(instalacao: Instalacao) -> None:
+    atual = regras_de_commit.Tamanho.do_perfil(instalacao.perfil())
+    assert atual == regras_de_commit.Tamanho(0, 0)
+    novas = regras_de_commit.mudancas_de_tamanho(atual, regras_de_commit.Tamanho(5, 0))
+    assert novas == {"PERFIL_COMMIT_MAX_ARQUIVOS": "5"}
+    instalacao.grava(novas)
+    assert instalacao.perfil().commit_max_arquivos == 5
