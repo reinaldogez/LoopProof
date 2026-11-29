@@ -89,7 +89,8 @@ junto, no mesmo commit.
   `{"tarefas": {"T002": {"estado": "bloqueada", "tentativas": 3, "bloqueio": "..."}}}`. O
   `tasks.md` só ganha o `[X]` que o Spec Kit escreve.
 - **O `[X]` é conferido pelo portão.** Verde sem o `[X]` da tarefa do turno retém sem contar
-  tentativa; `[X]` em outra tarefa retém e conta; nota indentada sob a própria tarefa passa.
+  tentativa na primeira vez do turno, como lembrete; cada parada seguinte sem ele conta, até
+  o bloqueio. `[X]` em outra tarefa retém e conta; nota indentada sob a própria tarefa passa.
   Commit recusado devolve a linha para `[ ]`. O `[X]` entra no mesmo commit do código.
 - **Tarefa manual** é declarada no perfil, qualificada pela feature —
   `PERFIL_MANUAL=("001-calculadora/T007")` —, porque os ids recomeçam em `T001` a cada

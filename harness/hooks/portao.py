@@ -68,6 +68,7 @@ INFRA = "infra"
 
 MARCADOR_DE_CODIGO = ".build-pending"
 REENTRADAS = ".stop-reentradas"
+LEMBRETE_DO_X = ".lembrete-do-x"
 COMMIT_DO_PORTAO = ".commit-do-portao"
 
 ERRO_DE_COMPILACAO = re.compile(r"error CS[0-9]")
@@ -272,17 +273,26 @@ class Portao:
     def reentradas(self) -> Path:
         return self.ganchos / REENTRADAS
 
+    @property
+    def lembrete_do_x(self) -> Path:
+        return self.ganchos / LEMBRETE_DO_X
+
     # ---- limpeza --------------------------------------------------------------------------
+
+    def zera_orcamento_do_turno(self) -> None:
+        """O contador de reverificacoes e o lembrete do `[X]` valem so para o turno corrente."""
+        self.reentradas.unlink(missing_ok=True)
+        self.lembrete_do_x.unlink(missing_ok=True)
 
     def limpa_marcadores(self) -> None:
         """Apaga o que pertence a este turno, e so isso.
 
-        `.stop-reentradas` e o orcamento de reverificacao deste processo e some sempre; os
+        `.stop-reentradas` e `.lembrete-do-x` sao o orcamento deste processo e somem sempre; os
         outros dois sao do turno registrado. A sessao que estourasse o proprio teto de
         reentradas se libertaria destruindo o marcador de outra, e com ele a selecao de escopo e
         a contagem de tentativas da tarefa que aquela outra estava executando.
         """
-        self.reentradas.unlink(missing_ok=True)
+        self.zera_orcamento_do_turno()
         if self.proprio:
             self.marcador_de_codigo.unlink(missing_ok=True)
             self.marcador_de_turno.unlink(missing_ok=True)
@@ -290,7 +300,7 @@ class Portao:
     def limpa_codigo(self) -> None:
         """Apaga so o marcador de codigo, e so se for deste turno, largando o de turno de
         proposito para o proximo `Stop` reencontrar a tarefa a fechar."""
-        self.reentradas.unlink(missing_ok=True)
+        self.zera_orcamento_do_turno()
         if self.proprio:
             self.marcador_de_codigo.unlink(missing_ok=True)
 
@@ -382,7 +392,7 @@ class Portao:
                 f"{self.marcador_de_turno.as_posix()} "
                 "(tarefa na primeira linha, sessao na segunda)."
             )
-            self.reentradas.unlink(missing_ok=True)
+            self.zera_orcamento_do_turno()
             raise Saida(LIBERA)
 
         # A segunda parada do mesmo turno reverifica, em vez de liberar sem rodar nada: sem
@@ -407,10 +417,10 @@ class Portao:
             )
         else:
             # O contador e do turno, e o unico lugar que sabe que um turno comecou e este.
-            self.reentradas.unlink(missing_ok=True)
+            self.zera_orcamento_do_turno()
 
         if not self.marcador_de_codigo.exists() and not self.marcador_de_turno.exists():
-            self.reentradas.unlink(missing_ok=True)
+            self.zera_orcamento_do_turno()
             raise Saida(LIBERA)
 
     def le_fila(self) -> None:
@@ -495,13 +505,13 @@ class Portao:
                 "declare PERFIL_SUITES, ou PERFIL_SUITES_MODO=nenhuma se o repositorio"
             )
             _diz("realmente ainda nao tem suite. Seguir sem teste nao e uma opcao.")
-            self.reentradas.unlink(missing_ok=True)
+            self.zera_orcamento_do_turno()
             raise Saida(AMBIENTE)
         declaradas = []
         for suite in self.perfil.suites:
             if not (self.raiz / suite).is_file():
                 _diz(f"suite declarada no perfil nao existe no disco: {suite}")
-                self.reentradas.unlink(missing_ok=True)
+                self.zera_orcamento_do_turno()
                 raise Saida(AMBIENTE)
             declaradas.append(canonico(self.raiz / suite))
 
@@ -595,11 +605,26 @@ class Portao:
     def fecha_e_commita(self) -> None:
         self.confere_a_fila()
 
-        # Portao verde e a linha da tarefa sem o `[X]` que o implement escreve ao concluir. Nao
-        # conta tentativa: nao houve reprovacao, houve trabalho por fechar.
+        # Portao verde e a linha da tarefa sem o `[X]` que o implement escreve ao concluir. A
+        # primeira vez no turno e lembrete e nao conta tentativa: o trabalho pode estar feito e
+        # so faltar fechar. Parar de novo sem o `[X]` depois do lembrete e decisao de nao fechar
+        # — a tarefa que o agente julga impossivel como escrita, com ou sem nota sob ela — e
+        # conta como qualquer reprovacao. Sem a contagem, essa recusa so terminava no teto de
+        # reentradas, sem bloquear e com a nota deixando a arvore suja para a rodada seguinte.
         if self.estado_da_tarefa() != estado_do_laco.CONCLUIDA:
             _diz(f"{self.tarefa} continua sem o [X] no tasks.md com o portao verde.")
+            if self.lembrete_do_x.exists():
+                _diz("o turno ja foi lembrado do [X] e parou de novo sem ele.")
+                self.reter_ou_bloquear(
+                    f"portao verde e {self.tarefa} sem o [X] depois do lembrete; "
+                    "o turno nao fechou a tarefa"
+                )
+            self.lembrete_do_x.write_text("", encoding="utf-8")
             _diz("marque a linha da tarefa com [X] antes de encerrar o turno.")
+            _diz(
+                "se a tarefa nao pode ser feita como esta escrita, encerre de novo sem o [X]:"
+            )
+            _diz("cada parada seguinte sem ele conta tentativa, ate o bloqueio.")
             raise Saida(RETEM)
 
         preparados = arvore.prepara(self.raiz, self.perfil.ignoravel)

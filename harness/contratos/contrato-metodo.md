@@ -39,6 +39,12 @@ tentativas e o bloqueio são do laço, e o único checkbox que muda no turno é 
 pedida. O portão recusa o turno que marcar, desmarcar ou reescrever a linha de outra tarefa.
 Notas recuadas sob a linha da própria tarefa são permitidas.
 
+**Tarefa que não pode ser feita como está escrita** — o escopo colide com outro arquivo, a
+especificação se contradiz, falta uma decisão humana — não ganha o `[X]`. Diga por quê e encerre
+sem ele. O portão lembra o `[X]` uma vez no turno; cada parada seguinte sem ele conta tentativa,
+e no teto a tarefa bloqueia e o desbloqueio é humano. Não tente apressar nem evitar a contagem:
+ela é do laço.
+
 ## Invariantes de todo código versionado
 
 Estas duas regras valem para todo arquivo de código — código-fonte, infraestrutura declarada,

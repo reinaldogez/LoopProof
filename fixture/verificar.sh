@@ -302,7 +302,8 @@ for perfil in "${perfis[@]}"; do
     for extra in "$@"; do printf '%s\n' "$extra" >> "$perfil_inst"; done
     rm -f "$estado_dir"/*.json
     rm -f "$hooks/.build-pending" "$hooks/.turn-task" "$hooks/.stop-reentradas" \
-      "$hooks/.review-pending" "$hooks/.gitleaks-pending" "$hooks/.commit-do-portao"
+      "$hooks/.review-pending" "$hooks/.gitleaks-pending" "$hooks/.commit-do-portao" \
+      "$hooks/.lembrete-do-x"
   }
 
   sessao_propria="sessao-da-travessia"
@@ -475,6 +476,15 @@ for perfil in "${perfis[@]}"; do
   espera_saida 2 "$st" "verde com a tarefa sem [X] retem o turno"
   espera_texto "$saida" "$T_CODIGO.*\[X\]|\[X\].*$T_CODIGO" "o portao cobra o [X] da tarefa do turno"
   espera_estado "$T_CODIGO" tentativas 0 "cobrar o [X] nao conta tentativa"
+
+  # ---- 1b. parar de novo sem o [X] depois do lembrete conta tentativa -------------------
+  # O lembrete vale uma vez por turno. O agente que ouviu e parou de novo sem o `[X]` decidiu
+  # nao fechar a tarefa, e isso conta como reprovacao: sem a contagem, a recusa so terminava no
+  # teto de reentradas, sem bloquear.
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs true)"
+  espera_saida 2 "$st" "a segunda parada sem [X] continua retendo"
+  espera_texto "$saida" "lembrado do \[X\]" "o portao diz que o lembrete ja foi dado"
+  espera_estado "$T_CODIGO" tentativas 1 "parar de novo sem [X] conta tentativa"
 
   # ---- 2. build vermelho conta tentativa, e a contagem nao vai para a fila ---------------
   rearma build

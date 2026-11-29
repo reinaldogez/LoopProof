@@ -355,6 +355,45 @@ def test_verde_com_a_tarefa_sem_o_x_retem_sem_contar_tentativa(
     assert cenario.estado().tentativas_de(TAREFA) == 0
 
 
+def test_parar_de_novo_sem_o_x_depois_do_lembrete_conta_ate_bloquear(
+    cenario: Cenario, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cenario.turno()
+    cenario.acrescenta()
+    assert _roda(cenario) == RETEM
+    assert cenario.estado().tentativas_de(TAREFA) == 0
+    assert _roda(cenario, reentrada=True) == RETEM
+    assert "ja foi lembrado do [X]" in capsys.readouterr().err
+    assert cenario.estado().tentativas_de(TAREFA) == 1
+    assert _roda(cenario, reentrada=True) == RETEM
+    assert _roda(cenario, reentrada=True) == LIBERA
+    assert cenario.estado().estado_de(TAREFA) == BLOQUEADA
+    assert "sem o [X] depois do lembrete" in cenario.estado().bloqueio_de(TAREFA)
+
+
+def test_recusa_que_so_deixa_nota_na_fila_bloqueia_em_vez_de_esgotar_o_turno(
+    cenario: Cenario,
+) -> None:
+    cenario.turno(editado=None)
+    texto = cenario.fila.read_text(encoding="utf-8")
+    linha = next(x for x in texto.splitlines() if x.startswith(f"- [ ] {TAREFA} "))
+    nota = f"{linha}\n  - Nota: nao implementada, falta decisao humana."
+    cenario.fila.write_text(texto.replace(linha, nota), encoding="utf-8")
+    assert _roda(cenario) == RETEM
+    for _ in range(2):
+        assert _roda(cenario, reentrada=True) == RETEM
+    assert _roda(cenario, reentrada=True) == LIBERA
+    assert cenario.estado().estado_de(TAREFA) == BLOQUEADA
+
+
+def test_turno_novo_nao_herda_o_lembrete_do_anterior(cenario: Cenario) -> None:
+    cenario.turno()
+    cenario.acrescenta()
+    assert _roda(cenario) == RETEM
+    assert _roda(cenario) == RETEM
+    assert cenario.estado().tentativas_de(TAREFA) == 0
+
+
 def test_build_vermelho_conta_tentativa_fora_da_fila(cenario: Cenario) -> None:
     cenario.turno()
     cenario.acrescenta()
