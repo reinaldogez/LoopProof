@@ -22,10 +22,10 @@
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-hooks="$root/.claude/hooks"
+hooks="$root/.claude/harness/hooks"
 
 if [ ! -f "$hooks/lib-tasks.sh" ]; then
-  echo "pre-commit: harness ausente em .claude/hooks — nada a verificar." >&2
+  echo "pre-commit: harness ausente em .claude/harness/hooks — nada a verificar." >&2
   exit 0
 fi
 

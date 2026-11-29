@@ -101,11 +101,11 @@ fi
 # script PARA em vez de seguir sem eles. Seguir transformaria a rodada "com" numa segunda
 # rodada "sem", e a comparacao reportaria a lista como funcionando quando ela nunca foi
 # carregada — o pior desfecho possivel para uma calibracao.
-if [ -z "$precedentes" ] && [ -f "$repo/.claude/perfil.sh" ]; then
+if [ -z "$precedentes" ] && [ -f "$repo/.claude/harness/perfil.sh" ]; then
   precedentes="$(
     # shellcheck source=/dev/null
-    . "$repo/.claude/perfil.sh" >/dev/null 2>&1
-    [ -n "${PERFIL_PRECEDENTES:-}" ] && printf '%s/.claude/%s' "$repo" "$PERFIL_PRECEDENTES"
+    . "$repo/.claude/harness/perfil.sh" >/dev/null 2>&1
+    [ -n "${PERFIL_PRECEDENTES:-}" ] && printf '%s/.claude/harness/%s' "$repo" "$PERFIL_PRECEDENTES"
   )"
 fi
 if [ -z "$precedentes" ] || [ ! -s "$precedentes" ]; then

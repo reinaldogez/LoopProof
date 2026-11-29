@@ -176,7 +176,6 @@ HARNESS_CONTRATOS_DIR="$here/contratos" \
 
 # O perfil instalado, onde quer que a instalacao o tenha posto.
 perfil_instalado="$destino/.claude/harness/perfil.sh"
-[ -f "$perfil_instalado" ] || perfil_instalado="$destino/.claude/perfil.sh"
 
 # A tarefa do cenario sai da lista manual. A lista e redeclarada inteira no fim do perfil, e
 # nao editada no lugar: o perfil instalado e copia do declarado, e a diferenca entre os dois

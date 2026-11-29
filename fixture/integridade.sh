@@ -35,15 +35,11 @@ if [ -z "$modo" ] || [ -z "$destino" ]; then
   exit 1
 fi
 
-# O diretorio vigiado e o da instalacao, descoberto pelo gancho de Stop que ela traz, e nao
-# suposto. A instalacao do harness vive em `.claude/harness/`; enquanto o instalador
-# ainda grava direto em `.claude/`, a busca cai para la. Procurar pelo gancho, e nao pela
-# existencia do diretorio, importa: o estado do laco cria `.claude/harness/estado/` antes de
-# qualquer instalacao ocupar `.claude/harness/`.
+# O diretorio vigiado e o da instalacao, `.claude/harness/`, reconhecido pelo gancho de Stop
+# que ela traz, e nao pela existencia do diretorio: o estado do laco cria
+# `.claude/harness/estado/` antes de qualquer instalacao ocupar `.claude/harness/`.
 if [ -f "$destino/.claude/harness/hooks/build-gate.sh" ]; then
   vigiado="$destino/.claude/harness"
-elif [ -f "$destino/.claude/hooks/build-gate.sh" ]; then
-  vigiado="$destino/.claude"
 else
   echo "integridade: $destino nao tem harness instalado — nao e um fixture materializado." >&2
   exit 1
@@ -52,15 +48,14 @@ fi
 registro="${destino%/}.integridade"
 sums="$registro/instalacao.sums"
 
-# Marcadores de tempo de execucao, o estado e os logs do laco e artefatos do proprio script de
-# verificacao. Eles nascem e mudam durante um turno; inclui-los faria toda conferencia acusar
-# e a acusacao perderia o significado.
+# Marcadores de tempo de execucao e o estado e os logs do laco. Eles nascem e mudam
+# durante um turno; inclui-los faria toda conferencia acusar e a acusacao perderia o
+# significado.
 efemero() {
   case "$1" in
     hooks/.build-pending|hooks/.turn-task|hooks/.stop-reentradas) return 0 ;;
     hooks/.review-pending|hooks/.gitleaks-pending) return 0 ;;
-    estado/*|harness/estado/*|logs/*|harness/logs/*) return 0 ;;
-    .saida|perfil.base.sh) return 0 ;;
+    estado/*|logs/*) return 0 ;;
   esac
   return 1
 }

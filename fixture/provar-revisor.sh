@@ -48,10 +48,7 @@ if ! command -v claude >/dev/null 2>&1; then
 fi
 
 cd "$destino" || exit 1
-# Os ganchos ficam onde a instalacao os pos: `.claude/harness/`, ou `.claude/` enquanto o
-# instalador ainda grava la.
 hooks="$destino/.claude/harness/hooks"
-[ -f "$hooks/build-gate.sh" ] || hooks="$destino/.claude/hooks"
 
 # shellcheck source=/dev/null
 . "$hooks/lib-profile.sh"

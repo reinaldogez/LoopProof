@@ -271,11 +271,7 @@ for perfil in "${perfis[@]}"; do
   cd "$destino" || exit 1
   base="$(git -C "$destino" rev-parse HEAD)"
 
-  # Onde a instalacao poe o harness. O lugar proprio e `.claude/harness/`; enquanto o
-  # instalador ainda grava em `.claude/`, a travessia o acha la — e o ramo 0a acusa a
-  # diferenca, para que ela nao passe despercebida.
   inst="$destino/.claude/harness"
-  [ -f "$inst/hooks/build-gate.sh" ] || inst="$destino/.claude"
   hooks="$inst/hooks"
   ralph="$inst/ralph.sh"
   perfil_inst="$inst/perfil.sh"
@@ -401,6 +397,37 @@ for perfil in "${perfis[@]}"; do
   fi
   espera_arquivo "$destino/.claude/harness/hooks/build-gate.sh" \
     "os ganchos ficam dentro de .claude/harness/"
+
+  # ---- 0b. o gancho de pre-commit so entra com a regra ligada, e nunca por cima ---------
+  # Sem a regra nao ha o que ele verificar, e instala-lo tomaria o lugar do gancho que a
+  # pessoa talvez ja tenha. Com ela, ele entra — mas nao sobrescreve gancho alheio. A prova
+  # usa um repositorio vazio a parte, com um perfil que liga a regra.
+  nega_arquivo "$(git -C "$destino" rev-parse --absolute-git-dir)/hooks/pre-commit" \
+    "sem a regra de nao-vazamento a instalacao nao poe gancho de pre-commit"
+  avulso="${destino%/}.instalacao-avulsa"
+  rm -rf "$avulso"
+  mkdir -p "$avulso/perfis" "$avulso/contratos" "$avulso/repo"
+  printf 'PERFIL_NOME="avulso"\nPERFIL_NAO_VAZAMENTO=1\n' > "$avulso/perfis/avulso.perfil.sh"
+  printf '# contrato avulso\n' > "$avulso/contratos/contrato-avulso.md"
+  git -C "$avulso/repo" init -q
+  instala_avulso() {
+    HARNESS_PERFIS_DIR="$avulso/perfis" HARNESS_CONTRATOS_DIR="$avulso/contratos" \
+      bash "$here/../harness/instalar.sh" avulso "$avulso/repo" > "$saida" 2>&1
+  }
+  instala_avulso
+  if grep -qs 'guarda de nao-vazamento' "$avulso/repo/.git/hooks/pre-commit"; then
+    ok "com a regra ligada a instalacao poe o gancho de pre-commit"
+  else
+    nok "com a regra ligada a instalacao poe o gancho de pre-commit" "$(tail -n1 "$saida")"
+  fi
+  printf '#!/bin/sh\necho gancho da pessoa\n' > "$avulso/repo/.git/hooks/pre-commit"
+  instala_avulso
+  espera_saida 1 "$?" "gancho de pre-commit alheio faz a instalacao parar"
+  if grep -qs 'gancho da pessoa' "$avulso/repo/.git/hooks/pre-commit"; then
+    ok "o gancho de pre-commit alheio nao e sobrescrito"
+  else
+    nok "o gancho de pre-commit alheio nao e sobrescrito" "o gancho foi trocado"
+  fi
 
   # ---- 0. conferencia de integridade da instalacao --------------------------------------
   bash "$here/integridade.sh" conferir "$destino" > "$saida" 2>&1
@@ -696,7 +723,11 @@ for perfil in "${perfis[@]}"; do
   # Desligada nos dois perfis, como em todo consumidor Spec Kit. Ligada, ela recusa o commit
   # pelo pre-commit, e o portao devolve a tarefa e conta a tentativa — o unico caminho em que
   # quem recusa e o gancho do git, e nao o proprio portao. Os nomes procurados vem do perfil.
+  # O gancho entra como a instalacao o poe quando o perfil liga a regra (ramo 0b); sem ela,
+  # a instalacao nao o instala.
+  gancho_pre_commit="$(git -C "$destino" rev-parse --absolute-git-dir)/hooks/pre-commit"
   rearma nenhum 'PERFIL_NAO_VAZAMENTO=1'
+  cp "$here/../harness/hooks/pre-commit-nao-vazamento.sh" "$gancho_pre_commit"
   acrescenta NaoVazamento
   marca "$T_CODIGO"
   head_antes="$(git -C "$destino" rev-parse HEAD)"
@@ -711,11 +742,12 @@ for perfil in "${perfis[@]}"; do
   rearma nenhum 'PERFIL_NAO_VAZAMENTO=1' 'PERFIL_NOMES_PLANEJAMENTO=("nome-que-nao-aparece")'
   printf '\n// prova\n' >> "$destino/src/Prova.Nucleo/Calculadora.cs"
   git -C "$destino" add -A
-  if (cd "$destino" && bash "$(git rev-parse --git-path hooks)/pre-commit") > "$saida" 2>&1; then
+  if (cd "$destino" && bash "$gancho_pre_commit") > "$saida" 2>&1; then
     ok "os nomes de planejamento vem do perfil"
   else
     nok "os nomes de planejamento vem do perfil" "$(head -n2 "$saida" | tr '\n' ' ')"
   fi
+  rm -f "$gancho_pre_commit"
 
   # ---- 14. tarefa marcada e limpa vira commit, com o [X] dentro -------------------------
   rearma nenhum

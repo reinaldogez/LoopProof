@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
 # Instala o harness num repositorio consumidor.
 #
-# Uso: harness/instalar.sh <perfil> <caminho-do-repositorio> [--forcar]
+# Uso: harness/instalar.sh <perfil> <caminho-do-repositorio>
 #      harness/instalar.sh --listar
 #
 # O que a instalacao faz, e por que cada parte:
-#   * copia os ganchos, o laco, os revisores e as skills para `<repo>/.claude/`;
-#   * escreve `<repo>/.claude/perfil.sh` a partir do perfil escolhido — este arquivo e o
-#     unico lugar onde vive o que muda de repositorio para repositorio;
-#   * monta `<repo>/CLAUDE.md` juntando o contrato de metodo, identico em todo repositorio,
-#     ao contrato daquele repositorio;
-#   * instala o gancho nativo de pre-commit, que e a camada unica de nao-vazamento;
+#   * copia os ganchos, o laco, o perfil e a configuracao de sessao para `<repo>/.claude/harness/`;
+#   * copia os revisores para `<repo>/.claude/agents/`, que e onde o agente os acha pelo nome;
+#   * monta o contrato do laco em `<repo>/.claude/harness/contrato.md`, juntando o contrato de
+#     metodo, identico em todo repositorio, ao contrato daquele repositorio;
+#   * instala o gancho nativo de pre-commit so quando o perfil liga a regra de nao-vazamento;
 #   * exclui do controle de versao, localmente, exatamente os arquivos que gravou.
+#
+# O que ela nao faz e tao importante quanto: nao escreve no `CLAUDE.md` nem no
+# `.claude/settings.json`. Os dois sao do time, versionados, e lidos por toda sessao aberta no
+# repositorio. Contrato e ganchos chegam so as sessoes do laco, pela linha de comando que o
+# `ralph.sh` monta; quem abre uma conversa no repositorio nao ganha portao no `Stop`.
 #
 # A exclusao e sempre local, nunca por arquivo de ignore rastreado: o time nao precisa saber
 # que o laco existe, e um `.gitignore` alterado seria o harness no historico dele. E ela e
@@ -45,11 +49,9 @@ if [ "${1:-}" = "--listar" ]; then listar; exit 0; fi
 
 perfil="${1:-}"
 destino="${2:-}"
-forcar=""
-[ "${3:-}" = "--forcar" ] && forcar=1
 
 if [ -z "$perfil" ] || [ -z "$destino" ]; then
-  echo "uso: instalar.sh <perfil> <caminho-do-repositorio> [--forcar]" >&2
+  echo "uso: instalar.sh <perfil> <caminho-do-repositorio>" >&2
   listar >&2
   exit 1
 fi
@@ -72,16 +74,28 @@ if [ ! -d "$destino/.git" ]; then
   exit 1
 fi
 
-alvo="$destino/.claude"
-mkdir -p "$alvo/hooks" "$alvo/agents" "$alvo/skills"
+# Instalacao no lugar antigo, direto em `.claude/`: ela registrou o portao no
+# `.claude/settings.json` e escreveu o contrato no `CLAUDE.md`, e instalar por cima deixaria o
+# portao rodando duas vezes em cada sessao do laco e uma vez em toda conversa do time. Os
+# arquivos dela nao sao apagados daqui, porque dois deles podem ser do time.
+if [ -f "$destino/.claude/hooks/build-gate.sh" ] || [ -f "$destino/.claude/ralph.sh" ]; then
+  echo "instalar: ha uma instalacao antiga do harness direto em .claude/ — remova-a antes:" >&2
+  echo "  .claude/hooks/, .claude/ralph.sh, .claude/perfil.sh, .claude/precedentes.md e" >&2
+  echo "  .claude/ralph-como-achar-a-conversa.md;" >&2
+  echo "  o .claude/settings.json, se foi o harness que o criou (git checkout dele, se e do time);" >&2
+  echo "  o CLAUDE.md, se foi o harness que o criou (o original pode estar em CLAUDE.md.anterior)." >&2
+  exit 1
+fi
 
-# O que a instalacao grava, relativo a raiz, para a exclusao local. O diretorio do harness e a
-# configuracao local do agente entram sempre: o laco escreve estado e logs no primeiro, e o
-# segundo e local por definicao do proprio agente.
-excluir=('.claude/harness/' '.claude/settings.local.json' '.claude/hooks/')
+alvo="$destino/.claude/harness"
+mkdir -p "$alvo/hooks" "$destino/.claude/agents"
 
-# Ganchos e bibliotecas. O gancho nativo de pre-commit nao vai para `.claude/`: ele e
-# instalado direto no diretorio de ganchos do controle de versao, mais abaixo.
+# O que a instalacao grava, relativo a raiz, para a exclusao local. A configuracao local do
+# agente entra sempre: ela e local por definicao do proprio agente.
+excluir=('.claude/harness/' '.claude/settings.local.json')
+
+# Ganchos e bibliotecas. O gancho nativo de pre-commit nao vai para ca: quando o perfil o
+# pede, ele e instalado no diretorio de ganchos do controle de versao, mais abaixo.
 for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh lib-gitleaks.sh lib-turno.sh lib-desfecho.sh mark-build-pending.sh; do
   cp "$here/hooks/$f" "$alvo/hooks/$f"
 done
@@ -94,28 +108,26 @@ done
 # Todas as definicoes de agente, e nao so as que o perfil deste repositorio invoca. Definicao
 # instalada e nao usada nao custa nada; definicao ausente que o perfil nomeia custa silencio —
 # a invocacao falha e o portao classifica como indisponibilidade, liberando o turno sem
-# veredito. Instalar de mais e o lado barato do erro.
+# veredito. Instalar de mais e o lado barato do erro. Elas ficam fora de `.claude/harness/`
+# porque o agente so acha subagente pelo nome em `.claude/agents/`, e sao excluidas uma a uma:
+# o diretorio pode guardar agentes do time.
 for f in "$here/agents/"*.md; do
   [ -e "$f" ] || continue
-  cp "$f" "$alvo/agents/$(basename "$f")"
+  cp "$f" "$destino/.claude/agents/$(basename "$f")"
   excluir+=(".claude/agents/$(basename "$f")")
 done
 cp "$here/ralph.sh" "$alvo/ralph.sh"
 cp "$here/ralph-como-achar-a-conversa.md" "$alvo/ralph-como-achar-a-conversa.md"
-excluir+=('.claude/ralph.sh' '.claude/ralph-como-achar-a-conversa.md')
 chmod +x "$alvo/ralph.sh" "$alvo/hooks/"*.sh 2>/dev/null || true
 
-# Configuracao de ganchos. Preserva a configuracao local do repositorio, que costuma
-# guardar permissoes e nao pertence ao harness.
+# Configuracao de sessao do laco: os ganchos e a recusa de `git commit`. O `ralph.sh` a passa
+# por `--settings`, e ela se soma a do projeto so nas sessoes que ele abre.
 cp "$here/settings.json" "$alvo/settings.json"
-excluir+=('.claude/settings.json')
 
 # Perfil e precedentes.
 cp "$perfil_src" "$alvo/perfil.sh"
-excluir+=('.claude/perfil.sh')
 if [ -f "$precedentes_src" ]; then
   cp "$precedentes_src" "$alvo/precedentes.md"
-  excluir+=('.claude/precedentes.md')
 else
   echo "instalar: aviso — nao ha arquivo de precedentes para $perfil; o revisor rodara sem." >&2
 fi
@@ -128,51 +140,58 @@ fi
 # o texto novo, e quem le a skill le sempre a velha. Reinstalar e rotina, e uma referencia que
 # nao acompanha o harness e pior do que nenhuma.
 if [ -d "$here/skills" ]; then
+  mkdir -p "$destino/.claude/skills"
   for d in "$here/skills"/*/; do
     [ -d "$d" ] || continue
     nome="$(basename "$d")"
     case "$nome" in
       "$perfil"-*)
-        rm -rf "$alvo/skills/$nome"
-        cp -r "$d" "$alvo/skills/$nome"
+        rm -rf "$destino/.claude/skills/$nome"
+        cp -r "$d" "$destino/.claude/skills/$nome"
         excluir+=(".claude/skills/$nome/")
         ;;
     esac
   done
 fi
 
-# Contrato = metodo + repositorio. O metodo e identico em todo repositorio; o que varia
-# fica na segunda metade.
-contrato_destino="$destino/CLAUDE.md"
-# A copia de preservacao e escrita uma vez so. Numa reinstalacao o contrato que esta no lugar
-# ja e o gerado por esta instalacao, e copia-lo por cima destruiria o unico registro do que o
-# repositorio tinha antes do harness — que nao esta no controle de versao, porque o contrato
-# e excluido dele. Reinstalar e rotina; perder o original e irreversivel.
-if [ -f "$contrato_destino" ] && [ -z "$forcar" ]; then
-  if [ -f "$contrato_destino.anterior" ]; then
-    echo "instalar: $(basename "$contrato_destino").anterior ja existe; preservado como estava." >&2
-  else
-    cp "$contrato_destino" "$contrato_destino.anterior"
-    echo "instalar: contrato anterior preservado em $(basename "$contrato_destino").anterior" >&2
-  fi
-fi
+# Contrato do laco = metodo + repositorio. O metodo e identico em todo repositorio; o que
+# varia fica na segunda metade. O `ralph.sh` o acrescenta ao prompt de sistema da sessao; o
+# `CLAUDE.md` do time, se houver, continua sendo lido como em qualquer sessao.
 {
   cat "$here/contratos/contrato-metodo.md"
   printf '\n\n---\n\n'
   cat "$contrato_src"
-} > "$contrato_destino"
-excluir+=('CLAUDE.md' 'CLAUDE.md.anterior')
+} > "$alvo/contrato.md"
 
-# Camada unica de nao-vazamento: o gancho nativo de pre-commit. Nao rastreado por
-# construcao — vive no diretorio de ganchos do controle de versao.
-hooks_dir="$(git -C "$destino" rev-parse --git-path hooks 2>/dev/null || echo "$destino/.git/hooks")"
-case "$hooks_dir" in
-  /*|?:*) ;;
-  *) hooks_dir="$destino/$hooks_dir" ;;
-esac
-mkdir -p "$hooks_dir"
-cp "$here/hooks/pre-commit-nao-vazamento.sh" "$hooks_dir/pre-commit"
-chmod +x "$hooks_dir/pre-commit" 2>/dev/null || true
+# Gancho nativo de pre-commit, so com a regra de nao-vazamento ligada. Sem ela nao ha o que
+# ele verificar, e instala-lo seria tomar o lugar de um gancho que a pessoa talvez ja tenha.
+# Com ela, ele nunca sobrescreve gancho alheio nem escreve num diretorio de ganchos
+# configurado pelo repositorio, que costuma ser versionado.
+nao_vazamento="$(
+  # shellcheck disable=SC1090
+  . "$perfil_src" >/dev/null 2>&1
+  printf '%s' "${PERFIL_NAO_VAZAMENTO:-0}"
+)"
+if [ "$nao_vazamento" = "1" ]; then
+  if [ -n "$(git -C "$destino" config --get core.hooksPath 2>/dev/null)" ]; then
+    echo "instalar: o repositorio aponta core.hooksPath; o gancho de nao-vazamento nao foi instalado." >&2
+    echo "instalar: encadeie harness/hooks/pre-commit-nao-vazamento.sh no pre-commit de la." >&2
+    exit 1
+  fi
+  hooks_dir="$(git -C "$destino" rev-parse --git-path hooks 2>/dev/null || echo "$destino/.git/hooks")"
+  case "$hooks_dir" in
+    /*|?:*) ;;
+    *) hooks_dir="$destino/$hooks_dir" ;;
+  esac
+  mkdir -p "$hooks_dir"
+  if [ -f "$hooks_dir/pre-commit" ] && ! grep -q 'guarda de nao-vazamento' "$hooks_dir/pre-commit"; then
+    echo "instalar: ja existe um gancho de pre-commit que nao e do harness — nao foi sobrescrito." >&2
+    echo "instalar: encadeie harness/hooks/pre-commit-nao-vazamento.sh nele, ou desligue a regra no perfil." >&2
+    exit 1
+  fi
+  cp "$here/hooks/pre-commit-nao-vazamento.sh" "$hooks_dir/pre-commit"
+  chmod +x "$hooks_dir/pre-commit" 2>/dev/null || true
+fi
 
 # Exclusao local: um bloco proprio no `info/exclude`, reescrito inteiro a cada instalacao.
 # Reescrever, e nao so acrescentar, e o que deixa a exclusao acompanhar o que o instalador

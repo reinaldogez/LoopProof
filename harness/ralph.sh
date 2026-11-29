@@ -28,6 +28,19 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 rascunho="${TMPDIR:-/tmp}/ralph-$stamp"; mkdir -p "$rascunho"
 sessions="${TMPDIR:-/tmp}/ralph-sessoes.log"
 
+# Os ganchos do portão, a recusa de `git commit` e o contrato chegam à sessão pela linha de
+# comando, e só às sessões que o laço abre: nada disso está no `.claude/settings.json` nem no
+# `CLAUDE.md` do time. Sem um dos dois arquivos, a sessão rodaria sem portão ou sem contrato,
+# e commitaria sozinha mesmo assim.
+configuracao_da_sessao="$here/settings.json"
+contrato_da_sessao="$here/contrato.md"
+for necessario in "$configuracao_da_sessao" "$contrato_da_sessao"; do
+  if [ ! -s "$necessario" ]; then
+    echo "ralph: falta $necessario — a instalação do harness está incompleta; reinstale." >&2
+    exit 1
+  fi
+done
+
 # A fila é o tasks.md da feature que o Spec Kit aponta, lido pelo `uv`. Sem ele o laço não tem
 # como escolher tarefa nem contar tentativa, e não começa.
 if ! fila_disponivel; then
@@ -230,6 +243,8 @@ for i in $(seq 1 "$max"); do
   prompt="$implement Execute somente a tarefa $tarefa. Não execute nenhuma outra tarefa."
   claude -p "$prompt (ralph $stamp · iteração $i)" \
       --session-id "$sid" \
+      --settings "$configuracao_da_sessao" \
+      --append-system-prompt-file "$contrato_da_sessao" \
       --permission-mode bypassPermissions \
       --model claude-opus-5-5 \
       --output-format stream-json --verbose --include-partial-messages \

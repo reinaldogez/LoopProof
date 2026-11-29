@@ -12,7 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/mark-build-pending.sh\""
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/harness/hooks/mark-build-pending.sh\""
           }
         ]
       }
@@ -22,7 +22,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/hooks/build-gate.sh\"",
+            "command": "bash \"${CLAUDE_PROJECT_DIR}/.claude/harness/hooks/build-gate.sh\"",
             "timeout": 1800
           }
         ]

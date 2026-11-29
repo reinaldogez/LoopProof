@@ -21,14 +21,14 @@ if [ ! -d "$destino/.git" ]; then
 fi
 cd "$destino" || exit 1
 
-if [ ! -f ".claude/perfil.sh" ]; then
-  echo "medir: nenhum perfil instalado em .claude/perfil.sh." >&2
+if [ ! -f ".claude/harness/perfil.sh" ]; then
+  echo "medir: nenhum perfil instalado em .claude/harness/perfil.sh." >&2
   exit 1
 fi
 # shellcheck source=/dev/null
-. ".claude/hooks/lib-profile.sh"
+. ".claude/harness/hooks/lib-profile.sh"
 # shellcheck source=/dev/null
-. ".claude/perfil.sh"
+. ".claude/harness/perfil.sh"
 
 alvo="${PERFIL_ALVO:-}"
 if [ -z "$alvo" ]; then

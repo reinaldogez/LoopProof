@@ -10,9 +10,9 @@
 # desses e variavel por repositorio, e instalar num repositorio novo exigia editar `.sh`.
 # Agora eles sao declarados num unico arquivo, e nenhum `.sh` cita nome de repositorio.
 #
-# O arquivo instalado e `<repo>/.claude/perfil.sh`. Este lib e carregado tanto de
-# `.claude/` (o laco) quanto de `.claude/hooks/` (os ganchos), entao a busca sobe um nivel
-# quando preciso.
+# O arquivo instalado e `<repo>/.claude/harness/perfil.sh`. Este lib e carregado tanto de
+# `.claude/harness/` (o laco) quanto de `.claude/harness/hooks/` (os ganchos), entao a busca
+# sobe um nivel quando preciso.
 
 # ---- Valores padrao -------------------------------------------------------------------
 # Todo padrao aqui e conservador: o que nao for declarado ou nao tem efeito, ou falha alto.
@@ -37,7 +37,8 @@ PERFIL_NAO_VAZAMENTO="${PERFIL_NAO_VAZAMENTO:-0}"
 # e dano em qualquer repositorio, e um perfil que omite a linha quer o check — quem nao
 # quer declara 0, e a decisao fica escrita onde se le.
 PERFIL_GITLEAKS="${PERFIL_GITLEAKS:-1}"
-# Arquivo de precedentes do revisor, relativo a `.claude/`. Vazio = revisor sem precedentes.
+# Arquivo de precedentes do revisor, relativo a `.claude/harness/`. Vazio = revisor sem
+# precedentes.
 PERFIL_PRECEDENTES="${PERFIL_PRECEDENTES:-}"
 # Teto de tentativas antes de bloquear a tarefa, e teto de reverificacao dentro do turno.
 PERFIL_TENTATIVAS_TETO="${PERFIL_TENTATIVAS_TETO:-3}"
