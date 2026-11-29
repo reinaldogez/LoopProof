@@ -17,6 +17,9 @@
 # acrescenta, entao o que ja esta no HEAD nao trava rodada nenhuma; o achado aqui e
 # informativo. Mas o invariante vale para o repositorio, e o comentario antigo e o modelo que
 # o agente imita ao escrever o proximo.
+#
+# As duas regras estao em Python e sao lidas pelo `uv`; sem ele nada e conferido, e o script
+# diz isso em vez de aprovar o HEAD.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,31 +31,38 @@ fi
 cd "$destino" || exit 1
 destino="$(pwd)"
 
-# shellcheck source=hooks/lib-profile.sh
-. "$here/hooks/lib-profile.sh"
-if ! carrega_perfil "$destino/.claude/harness" && ! carrega_perfil "$destino/.claude"; then
+perfil="$destino/.claude/harness/perfil.sh"
+if [ ! -f "$perfil" ]; then
   echo "verificar: nenhum perfil instalado em $destino — instale o harness antes." >&2
   exit 1
 fi
-# shellcheck source=hooks/lib-tasks.sh
-. "$here/hooks/lib-tasks.sh"
+if ! command -v uv >/dev/null 2>&1; then
+  echo "verificar: uv nao esta no caminho de busca — nada foi conferido." >&2
+  echo "verificar: instale com 'winget install astral-sh.uv', 'brew install uv' ou o" >&2
+  echo "verificar: instalador de https://docs.astral.sh/uv/." >&2
+  exit 1
+fi
+
+python_do_harness() { PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$@"; }
 
 falhou=0
 
 echo "== arquivo de planejamento rastreado (nao-vazamento) =="
-if [ "${PERFIL_NAO_VAZAMENTO:-0}" != "1" ]; then
+ligada="$(
+  # shellcheck source=/dev/null
+  . "$perfil" >/dev/null 2>&1
+  printf '%s' "${PERFIL_NAO_VAZAMENTO:-0}"
+)"
+if [ "$ligada" != "1" ]; then
   echo "  desligada no perfil: o planejamento e versionado."
-elif leak_scan_staged; then
+elif python_do_harness "$here/hooks/nao_vazamento.py" --raiz "$destino" --perfil "$perfil"; then
   echo "  (vazio)"
 else
   falhou=1
 fi
 
 echo "== comentario que cita procedencia de planejamento (informativo) =="
-if ! fila_disponivel; then
-  echo "  uv ausente — nao conferido."
-elif achados="$(PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet \
-  "$here/hooks/procedencia.py" --raiz "$destino" arvore)"; then
+if achados="$(python_do_harness "$here/hooks/procedencia.py" --raiz "$destino" arvore)"; then
   echo "  (vazio)"
 else
   printf '%s\n' "$achados" | sed 's/^/  /'
