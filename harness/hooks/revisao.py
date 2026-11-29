@@ -8,7 +8,8 @@ Uso:
     uv run --no-project --quiet revisao.py conta <relatorio>
 
 `portao` sai com 0 quando o turno segue (revisao limpa, ou revisor indisponivel) e com 1
-quando ha finding, escrito em `.review-pending` ao lado dos ganchos. `invoca` imprime o
+quando ha finding, escrito em `.review-pending` ao lado dos ganchos; sem `--revisor` ele roda os
+do perfil instalado, e sem `--precedentes` usa os do perfil. `invoca` imprime o
 relatorio de um revisor, e sai com 3 quando ele esta indisponivel. `conta` imprime quantos
 findings o relatorio traz.
 
@@ -33,12 +34,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import casca
+import perfil as perfil_do_repositorio
 import turno
 from feature import FeatureNaoApontada, resolve
+from perfil import REVISORES_PADRAO
 from tarefas import ForaDoTemplate, le_fila
 
 PENDENTE = ".review-pending"
-REVISORES_PADRAO = ("task-reviewer", "security-reviewer")
 TETO_DE_TEMPO = 300
 SAIDA_INDISPONIVEL = 3
 
@@ -302,9 +304,22 @@ def main(argv: list[str]) -> int:
     raiz = Path(argumentos.raiz)
     ganchos = Path(argumentos.ganchos)
     tarefa, bloco = bloco_do_turno(raiz, ganchos)
-    precedentes = Path(argumentos.precedentes) if argumentos.precedentes else None
-    segue = portao(raiz, ganchos, argumentos.revisor, precedentes, tarefa, bloco)
+    revisores, precedentes = _do_perfil(ganchos)
+    if argumentos.precedentes:
+        precedentes = Path(argumentos.precedentes)
+    segue = portao(
+        raiz, ganchos, argumentos.revisor or revisores, precedentes, tarefa, bloco
+    )
     return 0 if segue else 1
+
+
+def _do_perfil(ganchos: Path) -> tuple[tuple[str, ...], Path | None]:
+    """Os revisores e os precedentes do perfil instalado; os padroes quando nao ha perfil."""
+    try:
+        instalado = perfil_do_repositorio.exige(ganchos)
+    except (perfil_do_repositorio.PerfilAusente, perfil_do_repositorio.PerfilInvalido):
+        return REVISORES_PADRAO, None
+    return instalado.revisores_da_passada(), instalado.arquivo_de_precedentes()
 
 
 if __name__ == "__main__":

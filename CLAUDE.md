@@ -97,9 +97,9 @@ Valem aqui como valem no método:
 
 Os `.sh` do harness rodam sob `bash` em Linux, macOS e Git Bash no Windows. Nenhum recurso
 exclusivo de uma dessas plataformas. Dependência externa é declarada e verificada em
-`harness/hooks/lib-json.sh`, em `harness/hooks/lib-gitleaks.sh` e no cabeçalho de
-`harness/ralph.sh` — não se acrescenta dependência nova sem degradação explícita para o caso de
-ela faltar.
+`harness/hooks/build-gate.sh` (o `uv`), em `harness/hooks/segredo.py` (o `gitleaks`), em
+`harness/hooks/revisao.py` (o binário do agente) e no cabeçalho de `harness/ralph.sh` — não se
+acrescenta dependência nova sem degradação explícita para o caso de ela faltar.
 
 **Python entra pelo que lida com dado estruturado** — leitura da fila, estado do laço, JSON —
 e pelas ferramentas de quem opera o laço. O bash continua sendo a casca dos ganchos e do laço,

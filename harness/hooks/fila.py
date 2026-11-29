@@ -1,7 +1,8 @@
 """Linha de comando da fila do Spec Kit e do estado do laco, para os ganchos e o laco em bash.
 
 Uso:
-    uv run --no-project --quiet fila.py --raiz <repo> [--manual F/T007 ...] [--teto 3] <comando>
+    uv run --no-project --quiet fila.py --raiz <repo> [--manual F/T007 ...] [--teto 3]
+        [--ignoravel <padrao> ...] <comando>
 
 Comandos:
     caminho                    o tasks.md da feature apontada
@@ -27,6 +28,13 @@ Comandos:
     devolve <id>               a linha da tarefa volta para [ ] e ela fica em andamento
     vermelho-esperado <id> <saida-do-teste>
                                sai com 0 quando o vermelho e so dos testes novos da tarefa
+    arvore-suja                o que a arvore tem fora do ignoravel, em `git status --porcelain`;
+                               sai com 1 se houver
+    commits-por-fora <base> <marcador-do-portao>
+                               os commits desde <base> que nao sao o do portao; sai com 1 se houver
+    guarda <ref> <mensagem> [base]
+                               guarda o trabalho da arvore em <ref>, fora da branch, e volta a
+                               arvore a <base>; imprime o commit guardado, ou nada
 
 Saida de erro e de mensagem vai para o fluxo de erro; o fluxo padrao so leva o valor pedido,
 para o bash capturar sem filtro.
@@ -41,6 +49,7 @@ import sys
 import uuid
 from pathlib import Path
 
+import arvore
 import estado as estado_do_laco
 from elegibilidade import Desfecho, seleciona
 from extensao_git import CONFIGURACAO, eventos_que_commitam
@@ -194,6 +203,24 @@ def _executa(argumentos: argparse.Namespace) -> int:
         print(forma_do_implement(raiz))
         return 0
 
+    if nome == "arvore-suja":
+        sujas = arvore.sujeira(raiz, argumentos.ignoravel)
+        for linha in sujas:
+            print(linha)
+        return SAIDA_ERRO if sujas else 0
+
+    if nome == "commits-por-fora" and len(resto) == 2:
+        por_fora = arvore.commits_por_fora(raiz, resto[0], Path(resto[1]))
+        for linha in por_fora:
+            print(linha)
+        return SAIDA_ERRO if por_fora else 0
+
+    if nome == "guarda" and len(resto) in (2, 3):
+        guardado = arvore.guarda(raiz, *resto)
+        if guardado:
+            print(guardado)
+        return 0
+
     if nome == "commit-por-fora":
         eventos = eventos_que_commitam(raiz)
         for evento in eventos:
@@ -262,6 +289,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--raiz", required=True)
     parser.add_argument("--manual", action="append", default=[])
     parser.add_argument("--teto", type=int, default=3)
+    parser.add_argument("--ignoravel", action="append", default=[])
     parser.add_argument("comando", nargs=argparse.REMAINDER)
     argumentos = parser.parse_args(argv)
     if not argumentos.comando:
@@ -269,6 +297,10 @@ def main(argv: list[str]) -> int:
         return SAIDA_ERRO
     try:
         return _executa(argumentos)
+    except subprocess.CalledProcessError as erro:
+        detalhe = (erro.stderr or b"").decode("utf-8", errors="replace").strip()
+        print(f"git {' '.join(erro.cmd[3:])} falhou: {detalhe}", file=sys.stderr)
+        return SAIDA_ERRO
     except (FeatureNaoApontada, ForaDoTemplate, ImplementAusente, KeyError) as erro:
         mensagem = erro.args[0] if erro.args else str(erro)
         print(mensagem, file=sys.stderr)

@@ -363,7 +363,7 @@ apagando os marcadores **de outra sessão**, destruindo com eles a seleção de 
 tentativa a uma tarefa em que ninguém trabalhou.
 
 O marcador agora registra a sessão que o gravou, e o formato mora num lugar só,
-[lib-turno.sh](harness/hooks/lib-turno.sh) — antes ele era lido cru em três pontos, e o terceiro
+[turno.py](harness/hooks/turno.py) — antes ele era lido cru em três pontos, e o terceiro
 (o da revisão, que acha o bloco da tarefa) teria montado um id inválido em silêncio,
 tirando o bloco da tarefa do revisor. Três regras saíram disso:
 

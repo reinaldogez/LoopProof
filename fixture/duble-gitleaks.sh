@@ -8,7 +8,7 @@
 # prova nada. Pior: o ramo mais importante (o fail-closed da ausência) só apareceria justamente
 # onde o binário faltasse, que é onde ninguém está olhando.
 #
-# O dublê fixa os três desfechos que `gitleaks_gate` distingue, sem depender de instalação:
+# O dublê fixa os três desfechos que a varredura de segredo do portão distingue, sem depender de instalação:
 #   limpo   — status 0, índice sem segredo.
 #   achou   — status 1, com o relatório no formato que a ferramenta emite.
 #   quebrou — status 2, a ferramenta falhando sem emitir veredito (config inválida, repo

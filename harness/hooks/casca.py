@@ -15,6 +15,7 @@ em `BASH`.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Mapping
@@ -31,6 +32,8 @@ class Resultado:
     def ok(self) -> bool:
         return self.codigo == 0
 
+
+UNIDADE_DO_GIT_BASH = re.compile(r"^/([A-Za-z])(/.*)?$")
 
 BASH: str | None = None
 
@@ -82,3 +85,16 @@ def roda(
 def existe(binario: str) -> bool:
     """O binario esta no caminho de busca do `bash`."""
     return roda('command -v "$1" >/dev/null 2>&1', binario).ok
+
+
+def caminho_nativo(texto: str) -> str:
+    """O caminho como o sistema o entende, com barra normal.
+
+    Um caminho que veio do `bash` sem passar por argumento de linha de comando — gravado num
+    arquivo, lido de uma variavel — chega como o `bash` o escreve, e no Windows esse e `/c/...`,
+    que so o `bash` entende.
+    """
+    texto = texto.replace("\\", "/")
+    if os.name == "nt" and (unidade := UNIDADE_DO_GIT_BASH.match(texto)):
+        return f"{unidade.group(1).upper()}:{unidade.group(2) or '/'}"
+    return texto

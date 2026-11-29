@@ -13,6 +13,10 @@
 # O arquivo instalado e `<repo>/.claude/harness/perfil.sh`. Este lib e carregado tanto de
 # `.claude/harness/` (o laco) quanto de `.claude/harness/hooks/` (os ganchos), entao a busca
 # sobe um nivel quando preciso.
+#
+# O Python le o perfil por este mesmo arquivo: `perfil.py` carrega este lib e o perfil pelo
+# `bash` e recebe cada variavel de volta. Os padroes daqui valem para os dois lados; o que so o
+# portao consulta — as etapas e os revisores sem declaracao — tem o padrao em `perfil.py`.
 
 # ---- Valores padrao -------------------------------------------------------------------
 # Todo padrao aqui e conservador: o que nao for declarado ou nao tem efeito, ou falha alto.
@@ -105,46 +109,5 @@ perfil_exige() {
     echo "perfil: nenhum perfil.sh instalado ao lado dos ganchos." >&2
     echo "perfil: o harness nao roda sem perfil — instale um antes de soltar o laco." >&2
     exit 1
-  fi
-}
-
-# ---- Consultas derivadas ---------------------------------------------------------------
-
-# perfil_exporta_env — exporta as variaveis declaradas em PERFIL_ENV para os comandos do
-# portao. Serve, por exemplo, para desligar um gancho de pre-commit do repositorio enquanto
-# o laco roda, evitando que a mesma verificacao pague duas vezes por tarefa.
-perfil_exporta_env() {
-  local kv
-  for kv in "${PERFIL_ENV[@]:-}"; do
-    [ -n "$kv" ] || continue
-    export "${kv?}"
-  done
-}
-
-# perfil_portao_ou_padrao — imprime, uma por linha, as etapas do portao. Sem declaracao no
-# perfil, cai nas tres etapas classicas, que valem para qualquer repositorio .NET.
-perfil_portao_ou_padrao() {
-  if [ "${#PERFIL_PORTAO[@]}" -gt 0 ]; then
-    printf '%s\n' "${PERFIL_PORTAO[@]}"
-  else
-    printf '%s\n' 'dotnet build {alvo}' 'dotnet format style {alvo} --verify-no-changes'
-  fi
-}
-
-# perfil_revisores_ou_padrao — imprime, um por linha, os revisores da segunda passada.
-#
-# E variavel de perfil porque cada nome na lista e uma chamada de modelo por turno: o
-# repositorio decide o que paga. O padrao roda todos os revisores que o harness traz, porque
-# revisar de menos por omissao e a direcao errada de errar — quem quiser menos declara menos,
-# e a decisao fica escrita.
-#
-# Nome que nao corresponde a uma definicao instalada nao reprova nada: a invocacao falha e cai
-# no ramo de indisponibilidade, que libera o turno. Errar o nome aqui compra silencio, nao
-# bloqueio.
-perfil_revisores_ou_padrao() {
-  if [ "${#PERFIL_REVISORES[@]}" -gt 0 ]; then
-    printf '%s\n' "${PERFIL_REVISORES[@]}"
-  else
-    printf '%s\n' 'task-reviewer' 'security-reviewer'
   fi
 }

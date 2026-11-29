@@ -1,31 +1,31 @@
 #!/usr/bin/env bash
-# Biblioteca da fila de trabalho, para ser carregada com source pelo portao e pelo laco.
+# Biblioteca da fila de trabalho, para ser carregada com source pelo laco.
 #
 # Nada aqui roda ao ser carregado: sao apenas definicoes de funcao.
 #
 # A fila e o `tasks.md` do Spec Kit, na feature que o proprio Spec Kit aponta. Ler a fila,
-# guardar o estado do laco e decidir qual tarefa anda sao trabalho de dado estruturado, e por
-# isso vivem em Python, em `fila.py`, ao lado deste arquivo; as funcoes abaixo sao a casca que
-# os ganchos e o laco chamam. O estado do laco — em andamento, tentativas, bloqueio — fica fora
-# da fila, num JSON por feature: a fila so ganha o `[X]` que o implement do Spec Kit escreve.
+# guardar o estado do laco, decidir qual tarefa anda e olhar a arvore de trabalho sao trabalho
+# de dado estruturado, e por isso vivem em Python, em `fila.py` e nos vizinhos dele; as funcoes
+# abaixo sao a casca que o laco chama. O estado do laco — em andamento, tentativas, bloqueio —
+# fica fora da fila, num JSON por feature: a fila so ganha o `[X]` que o implement do Spec Kit
+# escreve. O portao de fim de turno nao passa por aqui: ele inteiro e `portao.py`.
 #
 # O primeiro argumento das funcoes que recebem `<arquivo>` e o caminho que `tasks_file`
 # devolveu. Ele continua na assinatura para que quem chama mude so onde o comportamento muda;
 # a feature e resolvida de novo a cada chamada, pela mesma regra.
 #
-# Dependencia: `uv`, que resolve o interpretador. Sem ele nenhuma funcao responde, e quem
-# chama decide a degradacao — o portao retem, porque o que segue e um laco que commita
-# sozinho.
+# Dependencia: `uv`, que resolve o interpretador. Sem ele nenhuma funcao responde, e o laco nao
+# comeca.
 
 _lib_tasks_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # fila_disponivel — 0 quando o `uv` esta no caminho de busca.
 fila_disponivel() { command -v uv >/dev/null 2>&1; }
 
-# _fila <comando> [argumentos] — chama `fila.py` com a raiz do repositorio, as tarefas manuais
-# e o teto de tentativas do perfil.
+# _fila <comando> [argumentos] — chama `fila.py` com a raiz do repositorio, as tarefas manuais,
+# o teto de tentativas e os caminhos ignoraveis do perfil.
 _fila() {
-  local raiz m extras=()
+  local raiz m p extras=()
   if ! fila_disponivel; then
     echo "lib-tasks: uv nao esta no caminho de busca — a fila do Spec Kit nao pode ser lida." >&2
     return 127
@@ -33,6 +33,9 @@ _fila() {
   raiz="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
   for m in "${PERFIL_MANUAL[@]:-}"; do
     [ -n "$m" ] && extras+=(--manual "$m")
+  done
+  for p in "${PERFIL_IGNORAVEL[@]:-}"; do
+    [ -n "$p" ] && extras+=(--ignoravel "$p")
   done
   # Sem bytecode gravado: ao lado dos ganchos ele seria arquivo novo na instalacao, que a
   # conferencia de integridade acusaria a cada rodada.
@@ -55,27 +58,6 @@ fila_aviso_de_versao() { _fila versao; }
 # task_field <arquivo> <id> <campo> — Estado, Tentativas, Bloqueio, Fila ou Titulo. O Estado
 # e `concluída` quando a linha tem `[X]`, e senao o que o laco guardou, ou `pendente`.
 task_field() { _fila campo "$2" "$3"; }
-
-# task_title <arquivo> <id> — a descricao da tarefa, sem id nem marcadores.
-task_title() { _fila campo "$2" Titulo; }
-
-# task_queue <arquivo> <id> — `loop` ou `manual`, pela lista manual do perfil.
-task_queue() { _fila campo "$2" Fila; }
-
-# task_block <arquivo> <id> — a tarefa no contexto da fase, com o escopo que ela declara.
-task_block() { _fila bloco "$2"; }
-
-# set_field <arquivo> <id> <campo> <valor> — grava no estado do laco, nunca na fila. Campos:
-# Estado e Tentativas.
-set_field() {
-  local campo
-  case "$3" in
-    Estado) campo=estado ;;
-    Tentativas) campo=tentativas ;;
-    *) echo "lib-tasks: campo que o laco nao guarda: $3" >&2; return 1 ;;
-  esac
-  _fila grava "$2" "$campo=$4"
-}
 
 # blocked_tasks <arquivo> — um id por linha, de cada tarefa aberta bloqueada.
 blocked_tasks() { _fila bloqueadas; }
@@ -106,97 +88,24 @@ fila_abre() { _fila abre "$2" "$3"; }
 # commit, `trabalho_guardado=<ref>` quando o laco guardou o trabalho de uma tarefa bloqueada.
 fila_fecha() { shift; _fila fecha "$@"; }
 
-# confere_marcas <arquivo> <id> — o que o turno mudou no tasks.md fora do `[X]` e das notas da
-# propria tarefa, comparado ao HEAD, uma mudanca por linha. Retorna 0 sem mudanca alheia, 1 com
-# alguma, e 2 quando o tasks.md nao esta no HEAD e nao ha com que comparar.
-confere_marcas() { _fila confere-marcas "$2"; }
+# fila_arvore_suja — o que a arvore de trabalho tem fora do que nunca entra num commit de
+# tarefa, em `git status --porcelain`; nao-zero quando houver algo. O criterio e o mesmo que o
+# portao usa para decidir o que preparar.
+fila_arvore_suja() { _fila arvore-suja; }
 
-# devolve_tarefa <arquivo> <id> — a linha da tarefa volta para `[ ]` e ela fica em andamento no
-# estado do laco. E o que o portao faz quando recusa o commit: o `[X]` so vale junto do commit.
-devolve_tarefa() { _fila devolve "$2"; }
+# fila_commits_por_fora <base> <marcador-do-portao> — os commits desde <base> que nao sao o que o
+# portao gravou no marcador, em `git log --oneline`; nao-zero quando houver algum.
+fila_commits_por_fora() { _fila commits-por-fora "$1" "$2"; }
 
-# registrar_tentativa <arquivo> <id> <resumo> — conta uma tentativa e decide se a tarefa
-# ainda tem folga ou se bateu o teto.
-#
-# Este e o unico lugar que sabe o que a enesima falha significa. Build, estilo, teste,
-# vazamento, segredo e revisao passam todos por aqui.
-#
-# Retorna:
-#   0  — contou a tentativa, ainda ha folga (o chamador retem o turno)
-#   10 — atingiu o teto; a tarefa foi marcada bloqueada, com o resumo como motivo
-registrar_tentativa() { _fila tentativa "$2" "${3:-}"; }
+# fila_guarda <ref> <mensagem> [base] — guarda o trabalho da arvore num commit fora da branch,
+# apontado por <ref>, e volta a arvore a <base>. Imprime o commit guardado, ou nada quando nao
+# havia o que guardar; falhando antes de guardar, sai com nao-zero sem mexer na arvore.
+fila_guarda() { _fila guarda "$@"; }
 
-# vermelho_esperado <id> <arquivo-com-a-saida-do-teste> — 0 quando a tarefa e de teste e todo
-# teste que falhou foi acrescentado pelo turno. Imprime os testes que falharam.
-vermelho_esperado() { _fila vermelho-esperado "$1" "$2"; }
-
-# caminho_ignoravel <caminho> — 0 quando o caminho e artefato que o harness nunca prepara
-# para commit. Definido num lugar so porque duas decisoes dependem dele e precisam
-# concordar: o que o portao recusa preparar, e o que a pre-condicao de arvore limpa aceita
-# encontrar. Se elas discordarem, saida de compilacao no diretorio de trabalho impede toda
-# rodada de comecar, mesmo sem poder entrar em commit nenhum.
-#
-# Fixo aqui fica so o que e local por natureza em todo consumidor: o diretorio do harness, a
-# configuracao local do agente e o estado local do Spec Kit, que o proprio `.specify/.gitignore`
-# ja exclui. O resto de `.specify/` e `specs/` e planejamento versionado e nunca e ignoravel:
-# uma edicao pendente ali entraria no commit da tarefa tanto quanto uma de codigo. A saida de
-# compilacao vem do perfil, porque muda de pilha para pilha.
-caminho_ignoravel() {
-  case "$1" in
-    .claude/harness|.claude/harness/*|.claude/settings.local.json) return 0 ;;
-    .specify/feature.json|.specify/extensions/*/local-config.yml) return 0 ;;
-    .specify/integrations/packages|.specify/integrations/packages/*) return 0 ;;
-  esac
-  local padrao
-  for padrao in "${PERFIL_IGNORAVEL[@]:-}"; do
-    [ -n "$padrao" ] || continue
-    # shellcheck disable=SC2254 # o padrao do perfil e glob de proposito
-    case "$1" in $padrao) return 0 ;; esac
-  done
-  return 1
-}
-
-# procedencia_no_indice — 0 quando nenhum comentario acrescentado no indice cita procedencia
-# de planejamento; 1 quando cita, com um achado por linha na saida. Outro codigo e falha de
-# leitura, e quem chama retem sem culpar a tarefa.
-#
-# Vale com o planejamento versionado ou nao: e o invariante de comentario, e nao a regra de
-# nao-vazamento. Roda no portao, e nao no pre-commit, porque o pre-commit fica no diretorio de
-# ganchos do git e recusaria tambem o commit que uma pessoa faz a mao naquele clone — o time
-# passaria a esbarrar num laco que nao precisa conhecer.
-procedencia_no_indice() {
-  local raiz
-  if ! fila_disponivel; then
-    echo "lib-tasks: uv nao esta no caminho de busca — a procedencia nao pode ser conferida." >&2
-    return 127
-  fi
-  raiz="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$_lib_tasks_dir/procedencia.py" \
-    --raiz "$raiz" indice
-}
-
-# revisao_do_indice <repo_root> <dir_dos_ganchos> — a segunda passada de revisao sobre o
-# indice, com os revisores e os precedentes do perfil. Retorna 0 quando o turno segue (revisao
-# limpa ou revisor indisponivel), 1 com finding, registrado em `.review-pending`, e outro codigo
-# quando a revisao nem chegou a rodar.
-#
-# Os precedentes sao relativos ao diretorio do harness instalado, irmao dos ganchos.
-revisao_do_indice() {
-  local raiz="$1" ganchos="$2" revisor argumentos=()
-  if ! fila_disponivel; then
-    echo "lib-tasks: uv nao esta no caminho de busca — a revisao nao pode rodar." >&2
-    return 127
-  fi
-  while IFS= read -r revisor; do
-    [ -n "$revisor" ] && argumentos+=(--revisor "$revisor")
-  done < <(perfil_revisores_ou_padrao)
-  if [ -n "${PERFIL_PRECEDENTES:-}" ] && [ -f "$ganchos/../${PERFIL_PRECEDENTES}" ]; then
-    argumentos+=(--precedentes "$ganchos/../${PERFIL_PRECEDENTES}")
-  elif [ -n "${PERFIL_PRECEDENTES:-}" ] && [ -f "$ganchos/${PERFIL_PRECEDENTES}" ]; then
-    argumentos+=(--precedentes "$ganchos/${PERFIL_PRECEDENTES}")
-  fi
-  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$_lib_tasks_dir/revisao.py" portao \
-    --raiz "$raiz" --ganchos "$ganchos" "${argumentos[@]}"
+# turno_grava <arquivo> <tarefa> <sessao> — escreve o marcador de turno; o formato e o de
+# `turno.py`, que e quem o le.
+turno_grava() {
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$_lib_tasks_dir/turno.py" grava "$@"
 }
 
 # _padrao_de_nomes — os nomes de PERFIL_NOMES_PLANEJAMENTO como uma alternativa de regex

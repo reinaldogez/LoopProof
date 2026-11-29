@@ -13,15 +13,15 @@
 # com a tarefa e a sessao antes de abrir a sessao. Descobrir a tarefa pela edicao fazia
 # qualquer conversa aberta no repositorio herdar a tarefa em andamento do laco, e com ela o
 # fechamento, a contagem de tentativas e o commit.
+#
+# O caminho vem da carga, lida por `carga.py`. Sem o `uv` o marcador nao e gravado, e o portao
+# — que tambem precisa dele — retem o turno por conta propria.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# shellcheck source=lib-json.sh
-. "$here/lib-json.sh" 2>/dev/null || true
-
-input="$(cat)"
-file_path="$(json_string "$input" '.tool_input.file_path' file_path tool_input 2>/dev/null || true)"
+command -v uv >/dev/null 2>&1 || exit 0
+file_path="$(PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$here/carga.py" arquivo 2>/dev/null | tr -d '\r')"
 
 case "$file_path" in
   *.cs|*.csproj) printf '%s\n' "$file_path" >> "$here/.build-pending" ;;

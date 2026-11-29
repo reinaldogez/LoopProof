@@ -55,13 +55,20 @@ hooks="$destino/.claude/harness/hooks"
 carrega_perfil "$hooks" || true
 # shellcheck source=/dev/null
 . "$hooks/lib-tasks.sh"
-# shellcheck source=/dev/null
-. "$hooks/lib-turno.sh"
 
 # A lista do perfil materializado nao manda aqui: um perfil que declara um revisor so deixaria
 # o caso de seguranca sem ninguem para responder, e a prova sairia verde sem ter provado nada.
 # Quais revisores existem e pergunta de metodo; qual deles um repositorio paga e do perfil.
 PERFIL_REVISORES=("task-reviewer" "security-reviewer")
+
+# revisao_do_indice <raiz> <ganchos> — a passada do portao sobre o indice, pelo mesmo modulo que
+# o portao usa, com os revisores fixados acima e os precedentes do perfil.
+revisao_do_indice() {
+  local revisor argumentos=()
+  for revisor in "${PERFIL_REVISORES[@]}"; do argumentos+=(--revisor "$revisor"); done
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$2/revisao.py" portao \
+    --raiz "$1" --ganchos "$2" "${argumentos[@]}"
+}
 
 passou=0
 falhou=0

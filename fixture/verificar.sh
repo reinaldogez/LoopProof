@@ -315,7 +315,7 @@ for perfil in "${perfis[@]}"; do
     local sessao="${5:-$sessao_propria}"
     estado_inicia "$tarefa"
     [ -n "$tocado" ] && printf '%s\n' "$destino/$tocado" > "$hooks/.build-pending"
-    ( . "$hooks/lib-turno.sh"; turno_grava "$hooks/.turn-task" "$tarefa" "$sessao" )
+    uv run --no-project --quiet "$hooks/turno.py" grava "$hooks/.turn-task" "$tarefa" "$sessao"
     printf '{"session_id":"%s","stop_hook_active":%s}' "$sessao_propria" "$reentrada" \
       | PATH="$busca" bash "$hooks/build-gate.sh" > "$saida" 2>&1
     echo $?
@@ -446,14 +446,24 @@ for perfil in "${perfis[@]}"; do
   espera_texto "$saida" "ALTERADO .*perfil\.sh" "a conferencia nomeia o arquivo alterado"
   cp "$perfil_base" "$perfil_inst"
 
-  # ---- 0b. extracao de JSON ancorada no objeto certo ------------------------------------
+  # ---- 0b. o marcador de codigo le o caminho do objeto certo da carga --------------------
+  # A carga traz `file_path` em mais de um objeto; o que vale e o da ferramenta.
+  rm -f "$hooks/.build-pending"
   carga='{"outro":{"file_path":"/nao/e/esse.cs"},"tool_input":{"file_path":"/e/esse.cs"}}'
-  obtido="$( . "$hooks/lib-json.sh"; _json_string_bruta "$carga" file_path tool_input )"
+  printf '%s' "$carga" | bash "$hooks/mark-build-pending.sh"
+  obtido="$(tr -d '\r' < "$hooks/.build-pending" 2>/dev/null)"
   if [ "$obtido" = "/e/esse.cs" ]; then
-    ok "a extracao sem jq ancora a busca no objeto certo"
+    ok "o marcador de codigo le o caminho do objeto da ferramenta"
   else
-    nok "a extracao sem jq ancora a busca no objeto certo" "veio '$obtido'"
+    nok "o marcador de codigo le o caminho do objeto da ferramenta" "veio '$obtido'"
   fi
+  printf '%s' '{"tool_input":{"file_path":"/e/esse.md"}}' | bash "$hooks/mark-build-pending.sh"
+  if [ "$(wc -l < "$hooks/.build-pending" | tr -d ' ')" = "1" ]; then
+    ok "arquivo que nao e codigo nao entra no marcador"
+  else
+    nok "arquivo que nao e codigo nao entra no marcador" "$(tr '\n' ' ' < "$hooks/.build-pending")"
+  fi
+  rm -f "$hooks/.build-pending"
 
   # ---- 1. portao verde, tarefa sem o [X] → o portao cobra o checkbox --------------------
   # O implement do Spec Kit marca o `[X]` da tarefa que concluiu. Portao verde com a linha da
@@ -673,7 +683,18 @@ for perfil in "${perfis[@]}"; do
     rearma nenhum
     st="$(roda "$T_CODIGO" src/Prova.Api/Servico.cs)"
     espera_texto "$saida" "Prova.Tests.Api" "editar o projeto de entrada seleciona a suite dele"
-    nega_texto "$saida" "rodando testes em:(.|\n)*Prova.Tests.Unit" "e nao seleciona a suite que nao o alcanca"
+    # As suites rodadas sao as linhas indentadas logo abaixo de "rodando testes em:"; o grep
+    # le linha a linha, e um padrao que atravessasse a quebra nunca casaria.
+    rodadas="$(awk '/rodando testes em:/ { lendo = 1; next } lendo && /^  / { print; next } { lendo = 0 }' "$saida")"
+    case "$rodadas" in
+      *Prova.Tests.Api*) ok "a suite do projeto de entrada esta entre as rodadas" ;;
+      *) nok "a suite do projeto de entrada esta entre as rodadas" "rodadas: $rodadas" ;;
+    esac
+    case "$rodadas" in
+      *Prova.Tests.Unit*) nok "e nao seleciona a suite que nao o alcanca" "rodadas: $rodadas" ;;
+      *) ok "e nao seleciona a suite que nao o alcanca" ;;
+    esac
+    nega_texto "$saida" "nenhuma suite declarada alcanca" "o fecho casa o projeto editado com a suite"
 
     rearma nenhum
     st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"

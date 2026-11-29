@@ -16,8 +16,6 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 perfil_exige "$here"
 # shellcheck source=hooks/lib-tasks.sh
 . "$here/hooks/lib-tasks.sh"
-# shellcheck source=hooks/lib-turno.sh
-. "$here/hooks/lib-turno.sh"
 
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 max="${1:-8}"
@@ -111,14 +109,10 @@ fi
 # é motivo para recusar a rodada. Fossem os dois critérios diferentes, um diretório de saída
 # de compilação impediria toda rodada de começar sem poder sujar commit nenhum.
 if [ -z "${RALPH_PERMITIR_SUJO:-}" ]; then
-  sujo=""
-  while IFS= read -r linha; do
-    [ -n "$linha" ] || continue
-    caminho="${linha:3}"
-    caminho="${caminho%/}"
-    caminho_ignoravel "$caminho" && continue
-    sujo="${sujo}${linha}"$'\n'
-  done < <(git -C "$repo_root" status --porcelain)
+  if ! sujo="$(fila_arvore_suja 2>"$rascunho/fila.err")" && [ -z "$sujo" ]; then
+    echo "ralph: não consegui ler a árvore de trabalho — $(cat "$rascunho/fila.err")" >&2
+    exit 1
+  fi
   if [ -n "$sujo" ]; then
     echo "ralph: árvore de trabalho suja — a rodada não começa." >&2
     printf '%s\n' "$sujo" >&2
@@ -189,47 +183,6 @@ encerra_sessao() {
   done
   registra_sessao "$stamp-iter$i" "$sid" "$rotulo" "$detalhe"
   fila_fecha "$queue" "$tarefa" "$sid" "$desfecho" "$@" 2>/dev/null || true
-}
-
-# commits_por_fora <base> — os commits entre <base> e o HEAD que não são o do portão, um por
-# linha. Vazio quando o HEAD não andou, ou quando o único commit novo é o que o portão gravou.
-commits_por_fora() {
-  local base="$1" novos do_portao
-  novos="$(git -C "$repo_root" rev-list "$base..HEAD")" || return 1
-  [ -n "$novos" ] || return 0
-  do_portao="$(tr -d '\r\n' < "$commit_do_portao" 2>/dev/null)"
-  [ "$novos" = "$do_portao" ] && return 0
-  git -C "$repo_root" log --oneline "$base..HEAD"
-}
-
-# guarda_trabalho <ref> <mensagem> [base] — guarda o que a árvore tem de diferente do último
-# commit num commit fora da branch, apontado por <ref>, e só então devolve a árvore a <base>, que
-# é o último commit quando omitida. Com uma <base> mais antiga, os commits entre ela e o HEAD vão
-# junto para <ref>. Imprime o commit guardado, ou nada quando não havia o que guardar. Falhando
-# antes de guardar, sai com não-zero sem ter mexido na árvore.
-#
-# O índice usado é uma cópia: o de verdade pode ter o que o portão preparou para um commit que
-# não aconteceu, e montar o commit guardado nele mudaria o que o humano encontra. O que o
-# controle de versão ignora — saída de compilação, o diretório do harness — fica de fora sozinho,
-# e a limpeza também não o toca.
-guarda_trabalho() {
-  local ref="$1" mensagem="$2" base indice="$rascunho/indice-guardado" arvore commit
-  base="$(git -C "$repo_root" rev-parse "${3:-HEAD}")" || return 1
-  cp "$(git -C "$repo_root" rev-parse --absolute-git-dir)/index" "$indice" || return 1
-  GIT_INDEX_FILE="$indice" git -C "$repo_root" add -A || return 1
-  arvore="$(GIT_INDEX_FILE="$indice" git -C "$repo_root" write-tree)" || return 1
-  rm -f "$indice"
-  if [ "$arvore" != "$(git -C "$repo_root" rev-parse 'HEAD^{tree}')" ]; then
-    commit="$(git -C "$repo_root" commit-tree "$arvore" -p HEAD -m "$mensagem")" || return 1
-  elif [ "$base" != "$(git -C "$repo_root" rev-parse HEAD)" ]; then
-    commit="$(git -C "$repo_root" rev-parse HEAD)"
-  else
-    return 0
-  fi
-  git -C "$repo_root" update-ref "$ref" "$commit" || return 1
-  git -C "$repo_root" reset -q --hard "$base" || return 1
-  git -C "$repo_root" clean -fdq || return 1
-  printf '%s\n' "$commit"
 }
 
 bloqueou_na_anterior=0
@@ -308,11 +261,11 @@ for i in $(seq 1 "$max"); do
   # recusa não pegou — não passou pela verificação e não pode contar como a tarefa feita. Ele é
   # guardado com o nome da tarefa, a branch volta para onde estava, e a rodada para: é defeito
   # de configuração, não da tarefa, e repetir só produziria outro igual.
-  if por_fora="$(commits_por_fora "$head_before")" && [ -n "$por_fora" ]; then
+  if ! por_fora="$(fila_commits_por_fora "$head_before" "$commit_do_portao")" && [ -n "$por_fora" ]; then
     echo "ralph: a sessão de $tarefa produziu commit que não passou pelo portão — a rodada para:" >&2
     printf '%s\n' "$por_fora" | sed 's/^/  /' >&2
     ref="refs/harness/fora-do-portao/$(basename "$(dirname "$queue")")/$tarefa/$sid"
-    if ! guarda_trabalho "$ref" "commits de $tarefa por fora do portao, sessao $sid" "$head_before" \
+    if ! fila_guarda "$ref" "commits de $tarefa por fora do portao, sessao $sid" "$head_before" \
       >/dev/null 2>"$rascunho/guarda.err"; then
       echo "ralph: não consegui guardar esses commits — a branch ficou como a sessão deixou." >&2
       cat "$rascunho/guarda.err" >&2
@@ -341,7 +294,7 @@ for i in $(seq 1 "$max"); do
     # O trabalho é guardado com o nome da tarefa, para o humano recuperar ao desbloquear, e a
     # árvore volta ao último commit. Sem conseguir guardar, a rodada para em vez de limpar.
     ref="refs/harness/bloqueadas/$(basename "$(dirname "$queue")")/$tarefa/$sid"
-    if ! guardado="$(guarda_trabalho "$ref" "trabalho de $tarefa, bloqueada na sessao $sid" 2>"$rascunho/guarda.err")"; then
+    if ! guardado="$(fila_guarda "$ref" "trabalho de $tarefa, bloqueada na sessao $sid" 2>"$rascunho/guarda.err")"; then
       echo "ralph: não consegui guardar o trabalho de $tarefa — a rodada para, com a árvore como ficou." >&2
       cat "$rascunho/guarda.err" >&2
       encerra_sessao bloqueada "-"
