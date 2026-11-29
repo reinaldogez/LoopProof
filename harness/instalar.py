@@ -222,6 +222,8 @@ class Instalacao:
         # Os ganchos e a recusa de `git commit` das sessoes do laco: o `ralph.sh` a passa por
         # `--settings`, e ela se soma a do projeto so nas sessoes que ele abre.
         _copia(AQUI / "settings.json", self.alvo / "settings.json")
+        # A mesma recusa sem os ganchos, para o perfil que escolhe rodar so o laco.
+        _copia(AQUI / "settings-so-laco.json", self.alvo / "settings-so-laco.json")
         # O perfil instalado e copia do declarado, mais as escolhas que quem opera gravou pela
         # tela. Reinstalar traz o declarado de novo e conserva as escolhas: elas sao da maquina
         # que roda o laco, e perde-las em silencio trocaria o modelo de uma rodada sem aviso.

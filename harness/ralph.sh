@@ -29,12 +29,31 @@ contrato_da_sessao="$here/contrato.md"
 # O portão grava aqui o commit que fez. É o que distingue o commit da tarefa de um commit que
 # apareceu na sessão por outro caminho.
 commit_do_portao="$here/hooks/.commit-do-portao"
+# Só o laço, sem o harness: o time pode abrir mão do portão por escolha explícita no perfil. A
+# sessão perde os ganchos e mantém a recusa de `git commit`, para o commit seguir sendo um só
+# por tarefa — agora do laço —, e o contrato ganha um aviso de que ninguém confere nada depois.
+so_laco=0
+[ "${PERFIL_SO_LACO:-0}" = "1" ] && so_laco=1
+if [ "$so_laco" -eq 1 ]; then
+  configuracao_da_sessao="$here/settings-so-laco.json"
+fi
 for necessario in "$configuracao_da_sessao" "$contrato_da_sessao"; do
   if [ ! -s "$necessario" ]; then
     echo "ralph: falta $necessario — a instalação do harness está incompleta; reinstale." >&2
     exit 1
   fi
 done
+if [ "$so_laco" -eq 1 ]; then
+  {
+    cat "$contrato_da_sessao"
+    printf '\n## Nesta rodada o portão está desligado\n\n'
+    printf 'O time escolheu rodar só o laço. Ninguém executa build, testes, estilo, revisão nem\n'
+    printf 'varredura de segredo depois de você, e as regras do contrato que dependem do portão\n'
+    printf 'não têm quem as cobre. Verifique você mesmo antes de marcar o `[X]`: quando a linha da\n'
+    printf 'tarefa ganha o `[X]`, o laço commita a árvore como está.\n'
+  } > "$rascunho/contrato.md"
+  contrato_da_sessao="$rascunho/contrato.md"
+fi
 
 # A fila é o tasks.md da feature que o Spec Kit aponta, lido pelo `uv`. Sem ele o laço não tem
 # como escolher tarefa nem contar tentativa, e não começa.
@@ -150,12 +169,18 @@ encerra_sessao() {
     case "$campo" in commit=*) rotulo="${campo#commit=}" ;; esac
   done
   registra_sessao "$stamp-iter$i" "$sid" "$rotulo" "$detalhe"
+  # A sessão que rodou sem portão diz isso no próprio registro, para quem lê o estado depois.
+  [ "$so_laco" -eq 1 ] && set -- "$@" "portao=desligado"
   fila_fecha "$queue" "$tarefa" "$sid" "$desfecho" "$@" 2>/dev/null || true
 }
 
 bloqueou_na_anterior=0
 
 echo "ralph: perfil ${PERFIL_NOME:-<sem nome>} · logs por tarefa em .claude/harness/logs/"
+if [ "$so_laco" -eq 1 ]; then
+  echo "ralph: portão DESLIGADO (PERFIL_SO_LACO=1) — nenhum build, teste, estilo, revisão,"
+  echo "ralph: segredo nem conferência do [X] roda; o laço commita a tarefa que ganhar o [X]."
+fi
 
 for i in $(seq 1 "$max"); do
   # O que a fila permite agora, pelas regras de ordem do Spec Kit. Tarefa bloqueada ou
@@ -200,7 +225,8 @@ for i in $(seq 1 "$max"); do
     exit 1
   fi
   mkdir -p "$(dirname "$log")"
-  turno_grava "$here/hooks/.turn-task" "$tarefa" "$sid"
+  # Sem portão não há quem leia o marcador de turno, e ele ficaria para a próxima rodada.
+  [ "$so_laco" -eq 1 ] || turno_grava "$here/hooks/.turn-task" "$tarefa" "$sid"
   rm -f "$commit_do_portao"
 
   head_before="$(git -C "$repo_root" rev-parse HEAD)"
@@ -221,8 +247,12 @@ for i in $(seq 1 "$max"); do
     | render
   st="${PIPESTATUS[0]}"
 
-  echo; echo "  ── gate ──"
-  grep -h 'build-gate:\|^leak:\|^pre-commit:\|^review:' "$log.log" 2>/dev/null | tail -12 || true
+  if [ "$so_laco" -eq 1 ]; then
+    echo; echo "  ── portão desligado ──"
+  else
+    echo; echo "  ── gate ──"
+    grep -h 'build-gate:\|^leak:\|^pre-commit:\|^review:' "$log.log" 2>/dev/null | tail -12 || true
+  fi
 
   # O commit da tarefa é um só, e é o do portão. Qualquer outro que tenha aparecido na sessão —
   # um script que commita por dentro, um gancho do repositório, o agente por um caminho que a
@@ -244,6 +274,30 @@ for i in $(seq 1 "$max"); do
     echo "ralph: descubra quem commitou (o log da sessão está em ${log#"$repo_root"/}.log) antes de rodar de novo." >&2
     encerra_sessao commit-fora-do-portao "-" "trabalho_guardado=$ref"
     exit 1
+  fi
+
+  # Sem portão, quem fecha a tarefa é o laço: commit quando a linha ganhou o `[X]`; sem ele,
+  # uma tentativa, e a próxima iteração retoma a tarefa com o que ficou na árvore. A terceira
+  # tentativa bloqueia, e o bloqueio segue o caminho de sempre, logo abaixo.
+  if [ "$so_laco" -eq 1 ]; then
+    fecho="$(fila_fecha_sem_portao "$tarefa" 2>"$rascunho/fecho.err")"
+    case $? in
+      0) ;;
+      3)
+        echo "ralph: $(cat "$rascunho/fecho.err")"
+        echo "ralph: a próxima iteração retoma $tarefa com o que ficou na árvore."
+        encerra_sessao sem-x "-"
+        bloqueou_na_anterior=0
+        continue
+        ;;
+      10) echo "ralph: $(cat "$rascunho/fecho.err")" ;;
+      *)
+        echo "ralph: não consegui fechar $tarefa sem o portão — $(cat "$rascunho/fecho.err")" >&2
+        encerra_sessao erro-do-laco "-"
+        exit 1
+        ;;
+    esac
+    [ -n "$fecho" ] && echo "  · commit do laço, sem portão: $fecho"
   fi
 
   # Tarefa bloqueada nesta iteração não é iteração sem commit: o portão chegou ao teto e

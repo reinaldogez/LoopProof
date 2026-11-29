@@ -26,6 +26,10 @@ Comandos:
     confere-marcas <id>        sai com 1, dizendo o que, se o tasks.md mudou fora da tarefa em
                                relacao ao HEAD; com 2 se nao ha HEAD com que comparar
     devolve <id>               a linha da tarefa volta para [ ] e ela fica em andamento
+    fecha-sem-portao <id>      com o portao desligado: commita a tarefa marcada com [X], com o
+                               rodape "Portao: desligado", e imprime o commit; sem o [X], ou com
+                               o commit recusado, conta tentativa e sai com 3, ou com 10 quando
+                               ela bloqueou a tarefa
     vermelho-esperado <id> <saida-do-teste>
                                sai com 0 quando o vermelho e so dos testes novos da tarefa
     arvore-suja                o que a arvore tem fora do ignoravel, em `git status --porcelain`;
@@ -67,7 +71,9 @@ from vermelho import vermelho_esperado
 
 SAIDA_ERRO = 1
 SAIDA_SEM_BASE = 2
+SAIDA_SEM_X = 3
 SAIDA_BLOQUEOU = 10
+RODAPE_SEM_PORTAO = "Portao: desligado"
 
 
 class Contexto:
@@ -135,6 +141,67 @@ def _abre(contexto: Contexto, id_tarefa: str, carimbo: str) -> list[str]:
         },
     )
     return [sessao, (contexto.raiz / base).as_posix()]
+
+
+def _fecha_sem_portao(contexto: Contexto, ignoravel: list[str], id_tarefa: str) -> int:
+    """Com o portao desligado, o laco fecha a tarefa sozinho: commit se a linha ganhou o `[X]`.
+
+    Nada do que o portao confere roda aqui — build, teste, procedencia, segredo, revisao,
+    conferencia da fila. O que sobra e o que o laco sempre fez: um commit por tarefa, com o
+    titulo dela, e um rodape que diz a quem le o historico que ele nao passou pelo portao.
+    Sessao que termina sem o `[X]` conta tentativa, como contaria uma reprovacao.
+    """
+    tarefa = contexto.fila().tarefa(id_tarefa)
+    if tarefa is None:
+        raise KeyError(f"a tarefa {id_tarefa} nao esta em {contexto.feature.tasks}")
+    if not tarefa.marcada:
+        return _tentativa_sem_portao(
+            contexto,
+            id_tarefa,
+            "a sessao terminou sem o [X] da tarefa, com o portao desligado",
+        )
+    arvore.prepara(contexto.raiz, ignoravel)
+    commit = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(contexto.raiz),
+            "commit",
+            "-q",
+            "-m",
+            tarefa.descricao,
+            "-m",
+            RODAPE_SEM_PORTAO,
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if commit.returncode != 0:
+        detalhe = commit.stderr.decode("utf-8", errors="replace").strip()
+        print(f"o commit de {id_tarefa} foi recusado: {detalhe}", file=sys.stderr)
+        _devolve(contexto, id_tarefa)
+        primeira = detalhe.splitlines()[0] if detalhe else ""
+        return _tentativa_sem_portao(
+            contexto, id_tarefa, f"commit recusado: {primeira}"
+        )
+    contexto.estado.grava(id_tarefa, estado=estado_do_laco.CONCLUIDA)
+    cabeca = subprocess.run(
+        ["git", "-C", str(contexto.raiz), "rev-parse", "--short", "HEAD"],
+        capture_output=True,
+        check=False,
+    )
+    print(cabeca.stdout.decode("utf-8", errors="replace").strip())
+    return 0
+
+
+def _tentativa_sem_portao(contexto: Contexto, id_tarefa: str, resumo: str) -> int:
+    bloqueou = contexto.estado.registra_tentativa(id_tarefa, resumo, contexto.teto)
+    tentativas = contexto.estado.tentativas_de(id_tarefa)
+    print(
+        f"{id_tarefa}: {resumo} — tentativa {tentativas}/{contexto.teto}.",
+        file=sys.stderr,
+    )
+    return SAIDA_BLOQUEOU if bloqueou else SAIDA_SEM_X
 
 
 def _devolve(contexto: Contexto, id_tarefa: str) -> None:
@@ -265,6 +332,8 @@ def _executa(argumentos: argparse.Namespace) -> int:
         return _confere_marcas(contexto, resto[0])
     elif nome == "devolve" and len(resto) == 1:
         _devolve(contexto, resto[0])
+    elif nome == "fecha-sem-portao" and len(resto) == 1:
+        return _fecha_sem_portao(contexto, argumentos.ignoravel, resto[0])
     elif nome == "vermelho-esperado" and len(resto) == 2:
         tarefa = contexto.fila().tarefa(resto[0])
         if tarefa is None or not tarefa.de_teste:

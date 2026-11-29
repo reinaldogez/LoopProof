@@ -299,3 +299,23 @@ def test_sem_terminal_conhecido_nao_ha_caminho(
 ) -> None:
     monkeypatch.setattr(conversa.shutil, "which", lambda _nome: None)
     assert conversa.terminal("abc", tmp_path, "linux") is None
+
+
+def test_desligar_o_portao_pela_tela_vale_para_o_laco(instalacao: Instalacao) -> None:
+    rodada.grava_so_laco(instalacao, True)
+    assert instalacao.perfil().so_laco
+    rodada.grava_so_laco(instalacao, False)
+    assert not instalacao.perfil().so_laco
+    texto = instalacao.arquivo_do_perfil.read_text(encoding="utf-8")
+    assert perfil.escolhas(texto) == {}
+
+
+def test_religar_quando_o_perfil_declarado_desliga_grava_o_zero(
+    instalacao: Instalacao,
+) -> None:
+    with instalacao.arquivo_do_perfil.open("a", encoding="utf-8") as arquivo:
+        arquivo.write("PERFIL_SO_LACO=1\n")
+    rodada.grava_so_laco(instalacao, False)
+    assert not instalacao.perfil().so_laco
+    texto = instalacao.arquivo_do_perfil.read_text(encoding="utf-8")
+    assert perfil.escolhas(texto) == {"PERFIL_SO_LACO": "0"}

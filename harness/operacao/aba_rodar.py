@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QProcess, QProcessEnvironment
 from PySide6.QtGui import QFontDatabase, QTextCursor
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -42,6 +43,11 @@ class AbaRodar(QWidget):
         self.iteracoes.setRange(1, 99)
         self.iteracoes.setValue(rodada.TETO_PADRAO)
 
+        self.so_laco = QCheckBox("Só o laço, sem o harness")
+        self.so_laco.setChecked(instalacao.perfil().so_laco)
+        self.so_laco.setToolTip(rodada.SEM_O_PORTAO)
+        self.so_laco.toggled.connect(self.troca_o_portao)
+
         self.iniciar = QPushButton("Iniciar")
         self.iniciar.clicked.connect(self.inicia)
         self.parar = QPushButton("Parar")
@@ -59,6 +65,7 @@ class AbaRodar(QWidget):
         formulario = QFormLayout()
         formulario.addRow("Feature", self.feature)
         formulario.addRow("Teto de iterações", self.iteracoes)
+        formulario.addRow("", self.so_laco)
         botoes = QHBoxLayout()
         botoes.addWidget(self.iniciar)
         botoes.addWidget(self.parar)
@@ -69,6 +76,24 @@ class AbaRodar(QWidget):
         coluna.addLayout(botoes)
         coluna.addWidget(self.situacao)
         coluna.addWidget(self.saida, stretch=1)
+
+    def troca_o_portao(self, ligado: bool) -> None:
+        """Grava a escolha no perfil; ligar o modo sem portao pede confirmacao."""
+        if ligado:
+            resposta = QMessageBox.question(
+                self, "Rodar só o laço", f"{rodada.SEM_O_PORTAO}\n\nDesligar o portão?"
+            )
+            if resposta != QMessageBox.StandardButton.Yes:
+                self.so_laco.blockSignals(True)
+                self.so_laco.setChecked(False)
+                self.so_laco.blockSignals(False)
+                return
+        rodada.grava_so_laco(self.instalacao, ligado)
+        self.situacao.setText(
+            "Portão desligado: o laço commita sem verificar nada."
+            if ligado
+            else "Portão ligado."
+        )
 
     def pedido(self) -> rodada.Pedido:
         return rodada.Pedido(self.feature.currentText(), self.iteracoes.value())

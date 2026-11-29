@@ -133,7 +133,8 @@ Uma janela em PySide6 para quem opera, com três abas:
 
 - **Rodar** — escolhe a feature e o teto de iterações e solta o laço, com a saída ao vivo. A
   feature viaja pela variável `SPECIFY_FEATURE_DIRECTORY` do Spec Kit: nada é escrito no
-  repositório.
+  repositório. A caixa "Só o laço, sem o harness" grava `PERFIL_SO_LACO`, depois de mostrar o
+  que deixa de ser verificado.
 - **Tarefas** — as tarefas da feature com o estado do laço, as sessões de cada uma e a execução
   legível de cada sessão (o que o agente fez, o que o portão e os revisores decidiram); a
   sessão em andamento se atualiza sozinha. Uma sessão pode ser aberta no Claude Code numa cópia
@@ -181,6 +182,7 @@ O critério de aceite da portabilidade é **instalar num repositório novo sem e
 | `PERFIL_PRECEDENTES` | arquivo de precedentes do revisor |
 | `PERFIL_TENTATIVAS_TETO` / `PERFIL_REENTRADA_TETO` | quando bloquear a tarefa e quando desistir de reverificar |
 | `PERFIL_MODELO_LACO` / `PERFIL_MODELO_REVISOR_SEGURANCA` / `PERFIL_MODELO_REVISOR_TAREFA` | o modelo do agente que executa a tarefa e o de cada revisor, passados na linha de comando de cada sessão: editar vale na próxima iteração, sem reinstalar (o instalador também escreve o `model:` dos revisores, para quem os chama à mão). Padrão: Opus, Opus e Sonnet |
+| `PERFIL_SO_LACO` | `1` roda só o laço, sem o harness: o portão inteiro sai (build, estilo, testes, vermelho esperado, procedência, segredo, revisores, conferência do `[X]`), a sessão continua sem poder commitar, e o laço commita a tarefa que ganhou o `[X]` com o rodapé `Portao: desligado`; sessão sem o `[X]` conta tentativa. O laço anuncia o modo a cada rodada e grava `portao: desligado` em cada sessão. Padrão: `0` |
 
 Se um `.sh` precisar de edição para instalar em algum repositório, o que forçou a edição ainda
 é perfil disfarçado de método, e vira item de trabalho.

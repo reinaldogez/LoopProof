@@ -42,6 +42,7 @@ _ESCALARES = (
     "PERFIL_MODELO_LACO",
     "PERFIL_MODELO_REVISOR_SEGURANCA",
     "PERFIL_MODELO_REVISOR_TAREFA",
+    "PERFIL_SO_LACO",
 )
 _LISTAS = (
     "PERFIL_PORTAO",
@@ -100,6 +101,7 @@ class Perfil:
     modelo_laco: str = ""
     modelo_revisor_seguranca: str = ""
     modelo_revisor_tarefa: str = ""
+    so_laco: bool = False
     portao: tuple[str, ...] = ()
     suites: tuple[str, ...] = ()
     env: tuple[str, ...] = ()
@@ -179,6 +181,7 @@ def de_valores(
         modelo_laco=escalares["PERFIL_MODELO_LACO"],
         modelo_revisor_seguranca=escalares["PERFIL_MODELO_REVISOR_SEGURANCA"],
         modelo_revisor_tarefa=escalares["PERFIL_MODELO_REVISOR_TAREFA"],
+        so_laco=escalares["PERFIL_SO_LACO"] == "1",
         portao=listas["PERFIL_PORTAO"],
         suites=listas["PERFIL_SUITES"],
         env=listas["PERFIL_ENV"],

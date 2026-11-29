@@ -341,6 +341,7 @@ for perfil in "${perfis[@]}"; do
     PROVA_DUBLE_TURNO="$hooks/.turn-task" PROVA_DUBLE_ESTADO="$estado_arq" \
     PROVA_DUBLE_ESTADO_PY="$here/estado.py" \
     PROVA_DUBLE_COMMIT_DO_PORTAO="$hooks/.commit-do-portao" \
+    PROVA_DUBLE_FILA="$fila" \
     TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
       bash "$ralph" "${LACO_ITERACOES:-1}" > "$saida" 2>&1
     echo $?
@@ -1410,6 +1411,49 @@ EOF
     esac
   done
   rm -f "$fluxo_sem_inicio" "$fluxo_cortada"
+
+  # ---- 20. so o laco: sem portao, o commit e do laco e diz que nao passou pelo portao ----
+  # O time pode abrir mao do portao por escolha explicita no perfil. A sessao perde os
+  # ganchos e continua sem poder commitar; o laco commita a tarefa que ganhou o `[X]`, com um
+  # rodape, e sessao sem o `[X]` conta tentativa. Nada disso pode ser silencioso.
+  rearma nenhum 'PERFIL_SO_LACO=1'
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(PROVA_DUBLE_MODO=laco-marca laco)"
+  espera_saida 0 "$st" "so o laco: a tarefa marcada fecha a iteracao"
+  espera_texto "$saida" "portão DESLIGADO" "o laco anuncia que o portao esta desligado"
+  config_argv="$(grep -A1 -x -- '--settings' "$registro_dir/argv" 2>/dev/null | sed -n '2p' | tr -d '\r')"
+  case "$config_argv" in
+    *settings-so-laco.json) ok "a sessao abre sem os ganchos do portao" ;;
+    *) nok "a sessao abre sem os ganchos do portao" "--settings veio '${config_argv:-<ausente>}'" ;;
+  esac
+  if [ "$(git -C "$destino" rev-list --count "$head_antes..HEAD")" = "1" ]; then
+    ok "o laco faz um commit so"
+  else
+    nok "o laco faz um commit so" "$(git -C "$destino" log --oneline "$head_antes..HEAD" | tr '\n' ' ')"
+  fi
+  if git -C "$destino" log -1 --format=%B | grep -qx 'Portao: desligado'; then
+    ok "o commit diz que nao passou pelo portao"
+  else
+    nok "o commit diz que nao passou pelo portao" "$(git -C "$destino" log -1 --format=%B | tr '\n' ' ')"
+  fi
+  espera_texto "$estado_arq" '"portao": "desligado"' "a sessao fica registrada como sem portao"
+  if [ -e "$hooks/.turn-task" ]; then
+    nok "sem portao nao sobra marcador de turno" "o marcador ficou"
+  else
+    ok "sem portao nao sobra marcador de turno"
+  fi
+
+  rearma nenhum 'PERFIL_SO_LACO=1'
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(PROVA_DUBLE_MODO=laco-fim-limpo laco)"
+  espera_texto "$saida" "sem o \[X\]" "so o laco: a sessao sem o [X] e dita"
+  espera_estado "$T_PRIMEIRA" tentativas 1 "sem portao, sessao sem o [X] conta tentativa"
+  if [ "$(git -C "$destino" rev-parse HEAD)" = "$head_antes" ]; then
+    ok "sem o [X] nada e commitado"
+  else
+    nok "sem o [X] nada e commitado" "o HEAD andou"
+  fi
+
   rm -rf "$tmp_laco" "$registro_dir"
 done
 

@@ -45,6 +45,31 @@ def feature_apontada(raiz: Path) -> str:
         return diretorio.as_posix()
 
 
+VARIAVEL_SO_LACO = "PERFIL_SO_LACO"
+
+# O que sobra sem o portao, dito ao lado da escolha: a autoverificacao do implement e instrucao
+# ao modelo, nao comando executado.
+SEM_O_PORTAO = (
+    "Sem o portão, nada roda depois do agente: nem build, nem testes, nem estilo, nem revisão, "
+    "nem varredura de segredo, nem a conferência do [X]. O que sobra é a autoverificação do "
+    "implement do Spec Kit, que é instrução ao modelo e não comando executado: ninguém confere "
+    "o código de saída, os comandos são os que o agente escolher, e teste afrouxado, segredo e "
+    "comentário com procedência passam. O laço commita a tarefa que ganhar o [X], com o rodapé "
+    '"Portao: desligado".'
+)
+
+
+def grava_so_laco(instalacao: Instalacao, ligado: bool) -> None:
+    """Liga ou desliga o portao pelo perfil.
+
+    Desligar tira a escolha do bloco, devolvendo a decisao ao perfil declarado; so quando o
+    proprio perfil declarado pede o modo sem portao a tela grava o desligamento explicito.
+    """
+    instalacao.grava({VARIAVEL_SO_LACO: "1" if ligado else None})
+    if not ligado and instalacao.perfil().so_laco:
+        instalacao.grava({VARIAVEL_SO_LACO: "0"})
+
+
 def significado(saida: int) -> str:
     return SIGNIFICADO_DA_SAIDA.get(saida, "saída inesperada do laço")
 

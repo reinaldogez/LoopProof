@@ -136,6 +136,19 @@ EOF
     exit 0
     ;;
 
+  laco-marca)
+    # Sessão que faz o trabalho e marca o `[X]` sem commitar, como o implement faz. Com o
+    # portão desligado, quem commita é o laço; é o que o ramo do modo "só o laço" mede. A
+    # tarefa vem do próprio pedido, porque sem portão o laço não grava marcador de turno.
+    tarefa="$(printf '%s\n' "$@" | grep -o 'Execute somente a tarefa T[0-9]*' | head -n1 | awk '{print $NF}')"
+    echo '{"type":"system","subtype":"init","session_id":"prova-marca","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"feito"}]}}'
+    printf '\n// trabalho de %s, sem portao\n' "$tarefa" >> src/Prova.Nucleo/Calculadora.cs
+    sed -i "s/^- \[ \] $tarefa /- [X] $tarefa /" "$PROVA_DUBLE_FILA"
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":4,"total_cost_usd":0.03}'
+    exit 0
+    ;;
+
   laco-commita)
     # Sessão que termina com commit. O portão é quem commita numa sessão de verdade; aqui o
     # dublê faz o commit sozinho, porque o que se mede é o que o laço registra quando o HEAD

@@ -54,6 +54,11 @@ PERFIL_REENTRADA_TETO="${PERFIL_REENTRADA_TETO:-6}"
 PERFIL_MODELO_LACO="${PERFIL_MODELO_LACO:-claude-opus-5-5}"
 PERFIL_MODELO_REVISOR_SEGURANCA="${PERFIL_MODELO_REVISOR_SEGURANCA:-claude-opus-5-5}"
 PERFIL_MODELO_REVISOR_TAREFA="${PERFIL_MODELO_REVISOR_TAREFA:-claude-sonnet-5-5}"
+# So o laco, sem o harness: 1 tira o portao inteiro — build, estilo, teste, vermelho esperado,
+# procedencia, segredo, revisores e a conferencia do `[X]` — e o laco passa a commitar sozinho a
+# tarefa que ganhou o `[X]`, com um rodape que diz que ela nao passou pelo portao. Desligado por
+# omissao: e escolha explicita do time, anunciada a cada rodada e gravada em cada sessao.
+PERFIL_SO_LACO="${PERFIL_SO_LACO:-0}"
 
 # Arrays so ganham valor padrao se o perfil nao os declarar; escrever conteudo aqui apagaria o
 # que o perfil declarou quando este lib for carregado duas vezes.
