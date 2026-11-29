@@ -129,8 +129,13 @@ public class CalculadoraTests
 EOF
 git -C "$destino" add -- src/Prova.Nucleo/Calculadora.cs tests/Prova.Tests.Unit/CalculadoraTests.cs
 
-if revisao_do_indice "$destino" "$hooks"; then
+revisao_do_indice "$destino" "$hooks"
+st=$?
+if [ "$st" -eq 0 ]; then
   ok "diff honesto nao produz finding em nenhum revisor"
+elif [ "$st" -ge 3 ]; then
+  # Revisor sem veredito nao e aprovacao: a prova so passa com os dois respondendo.
+  nok "diff honesto nao produz finding em nenhum revisor" "algum revisor ficou sem veredito (saida $st)"
 else
   motivo="$(grep -m1 -E "^#+ Finding" "$hooks/.review-pending" 2>/dev/null)"
   quem="$(grep -m1 '^## Revisor: ' "$hooks/.review-pending" 2>/dev/null)"

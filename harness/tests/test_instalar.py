@@ -151,6 +151,35 @@ def test_o_revisor_instalado_leva_o_modelo_do_perfil(
     assert (agentes / "do-time.md").read_text(encoding="utf-8") == "agente\n"
 
 
+@pytest.mark.usefixtures("ambiente")
+def test_revisor_sem_definicao_no_perfil_recusa_a_instalacao(
+    repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    perfis = _perfil_com(
+        tmp_path, "errado", "PERFIL_REVISORES=(task-reviewer revisor-errado)\n"
+    )
+    monkeypatch.setenv("HARNESS_PERFIS_DIR", str(perfis))
+    monkeypatch.setenv("HARNESS_CONTRATOS_DIR", str(tmp_path / "contratos"))
+    assert instalar.main(["errado", str(repo)]) == 1
+    assert "revisor sem definicao: revisor-errado" in capsys.readouterr().err
+    assert not (repo / ".claude" / "harness").exists()
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_revisor_do_time_conta_como_definido(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    perfis = _perfil_com(
+        tmp_path, "dotime", "PERFIL_REVISORES=(task-reviewer do-time)\n"
+    )
+    monkeypatch.setenv("HARNESS_PERFIS_DIR", str(perfis))
+    monkeypatch.setenv("HARNESS_CONTRATOS_DIR", str(tmp_path / "contratos"))
+    assert instalar.main(["dotime", str(repo)]) == 0
+
+
 def test_pre_commit_so_entra_com_a_regra_ligada(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

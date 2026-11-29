@@ -73,7 +73,7 @@ não há gate automático. O que existe é o produto (`harness/`), o lugar onde 
 | `bash`, `git`, `awk`, `sed` | sim | nada roda |
 | `uv` | sim | o instalador não roda, o laço não começa e o portão **retém o turno**: portão, revisão, fila e instalador são Python |
 | `dotnet` | sim | o portão não tem o que executar |
-| `claude` no `PATH` | sim | o laço não roda, e a revisão degrada para "indisponível" **sem veredito** |
+| `claude` no `PATH` | sim | o laço não roda, e o portão **retém o commit**: revisor sem veredito, por qualquer motivo, não commita; no limite de uso, o laço espera a reabertura e revisa de novo |
 | `gitleaks` | sim, por omissão | o portão **retém o turno**: nenhum commit fecha. Dispensá-lo é ato explícito, `PERFIL_GITLEAKS=0` com a razão escrita ao lado |
 | `timeout` | recomendada | sem ela o teto de tempo da revisão vem do Python, que encerra o `bash` mas pode deixar o revisor rodando |
 
@@ -133,6 +133,12 @@ configuração e o mesmo contrato; se não cabe — um limite semanal, ou `--esp
 encerra dizendo quando reabre, e `--retomar` continua dali depois. Estouro sem horário de
 reabertura no evento encerra sem adivinhar. As esperas, inclusive a do `--iniciar-em`, são do
 próprio processo: a máquina precisa ficar ligada e sem suspender até lá.
+
+O mesmo vale para o revisor que o portão não conseguiu rodar pelo limite: o commit fica
+esperando, sem tentativa contada, e o laço retoma a sessão depois da reabertura para o portão
+revisar de novo. Revisor sem veredito por qualquer outro motivo — rede, teto de tempo, binário
+ausente, nome sem definição — também segura o commit, e a rodada para como ambiente, dizendo
+qual revisor faltou e por quê.
 
 ### Tela de operação
 
@@ -223,9 +229,9 @@ avisa: lá existe quem leia.
 
 `PERFIL_REVISORES` erra para o mesmo lado, e por motivo próprio: **revisar de menos por omissão
 é a direção errada de errar**, então quem quiser menos declara menos e a decisão fica escrita.
-Nome que não corresponda a uma definição instalada não reprova nada — a invocação cai no ramo de
-indisponibilidade, que libera o turno. Errar o nome ali compra silêncio, não bloqueio, e é por
-isso que o veredito passou a nomear quem revisou (§4).
+Nome que não corresponda a uma definição instalada é recusado pelo instalador, e o portão, se o
+perfil for editado depois, segura o commit dizendo o nome que não achou: nenhum commit sai sem o
+veredito de todos os revisores do perfil.
 
 ---
 

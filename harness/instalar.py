@@ -201,8 +201,8 @@ class Instalacao:
         for modulo in sorted((AQUI / "hooks").glob("*.py")):
             _copia(modulo, ganchos / modulo.name)
         # Todas as definicoes de agente, e nao so as que o perfil invoca: definicao instalada e
-        # nao usada nao custa nada, e definicao ausente que o perfil nomeia cai em
-        # indisponibilidade e libera o turno sem veredito. Elas ficam fora de
+        # nao usada nao custa nada, e definicao ausente que o perfil nomeia deixaria todo commit
+        # de tarefa sem o veredito daquele revisor. Elas ficam fora de
         # `.claude/harness/` porque o agente so acha subagente pelo nome em `.claude/agents/`, e
         # sao excluidas uma a uma: o diretorio pode guardar agentes do time.
         for agente in sorted((AQUI / "agents").glob("*.md")):
@@ -330,6 +330,25 @@ class Instalacao:
         temporario.write_text("\n".join(novo) + "\n", encoding="utf-8", newline="\n")
         temporario.replace(exclude)
 
+    def confere_os_revisores(self, perfil: perfil_do_repositorio.Perfil) -> None:
+        """Todo revisor que o perfil nomeia tem definicao: a do harness ou uma do time.
+
+        O portao nao commita sem o veredito de todos; um nome errado faria cada tarefa parar
+        por um motivo que nao e do codigo, e e aqui que ele ainda e barato de corrigir.
+        """
+        conhecidos = {agente.stem for agente in (AQUI / "agents").glob("*.md")}
+        conhecidos |= {
+            agente.stem for agente in (self.destino / ".claude" / "agents").glob("*.md")
+        }
+        faltam = [
+            nome for nome in perfil.revisores_da_passada() if nome not in conhecidos
+        ]
+        if faltam:
+            raise Recusa(
+                f"instalar: PERFIL_REVISORES nomeia revisor sem definicao: {' '.join(faltam)}"
+                f" (conhecidos: {' '.join(sorted(conhecidos))})"
+            )
+
     def escreve_os_modelos(self, perfil: perfil_do_repositorio.Perfil) -> None:
         """O `model:` de cada revisor instalado passa a ser o do perfil.
 
@@ -348,6 +367,7 @@ class Instalacao:
     def executa(self) -> None:
         self.confere()
         perfil = perfil_do_repositorio.carrega(self.perfil_de_origem)
+        self.confere_os_revisores(perfil)
         self.copia_o_harness()
         self.escreve_os_modelos(perfil_do_repositorio.carrega(self.alvo / "perfil.sh"))
         self.copia_as_skills()

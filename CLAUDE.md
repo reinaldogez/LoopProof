@@ -130,5 +130,6 @@ consumidor novo.
 A degradação escolhida é parte da declaração, e ela varia por **quem lê o aviso**, não por
 gosto. Onde há humano na frente do resultado, faltar pode degradar para aviso visível. Onde o
 que segue é um laço que commita sozinho, faltar retém: aviso que ninguém lê é o mesmo que não
-verificar. As duas posturas convivem hoje — o binário do agente na revisão degrada para aviso,
-`gitleaks` e `uv` no portão retêm — e cada uma está escrita ao lado da razão.
+verificar. As duas posturas convivem hoje — o instalador e as ferramentas de quem opera avisam;
+o binário do agente na revisão, o `gitleaks` e o `uv` no portão retêm o commit — e cada uma está
+escrita ao lado da razão.

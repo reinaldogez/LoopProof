@@ -14,6 +14,7 @@ import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import limite
 import pytest
 import revisao
 import segredo
@@ -66,13 +67,29 @@ echo "gitleaks falso: saida $codigo"
 exit "$codigo"
 """
 
+# O revisor falso responde no fluxo de eventos, como o de verdade: sem resposta plantada, uma
+# revisao limpa; `claude.indisponivel` o derruba e `claude.limite` traz o fluxo do limite de uso.
 CLAUDE_FALSO = """\
 #!/usr/bin/env bash
 aqui="$(cd "$(dirname "$0")" && pwd)"
 cat > /dev/null
-[ -f "$aqui/claude.resposta" ] || exit 1
-cat "$aqui/claude.resposta"
+[ -f "$aqui/claude.indisponivel" ] && exit 1
+if [ -f "$aqui/claude.limite" ]; then cat "$aqui/claude.limite"; exit 1; fi
+if [ -f "$aqui/claude.resposta" ]; then cat "$aqui/claude.resposta"; exit 0; fi
+echo '{"type":"result","is_error":false,"terminal_reason":"completed","result":"Nenhum finding."}'
 """
+
+
+def fluxo_do_revisor(relatorio: str) -> str:
+    fim = {"type": "result", "is_error": False, "terminal_reason": "completed"}
+    return json.dumps({**fim, "result": relatorio}) + "\n"
+
+
+def fluxo_do_limite(reabre: int) -> str:
+    info = {"status": "rejected", "resetsAt": reabre, "rateLimitType": "five_hour"}
+    limite = {"type": "rate_limit_event", "rate_limit_info": info}
+    fim = {"type": "result", "is_error": True, "terminal_reason": "api_error"}
+    return json.dumps(limite) + "\n" + json.dumps(fim) + "\n"
 
 
 def _git(raiz: Path, *argumentos: str) -> str:
@@ -173,12 +190,19 @@ def cenario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Cenario:
     _git(raiz, "config", "user.name", "teste")
     _git(raiz, "config", "core.autocrlf", "false")
     (raiz / ".git" / "info" / "exclude").write_text(
-        ".claude/harness/\n.specify/feature.json\n", encoding="utf-8"
+        ".claude/harness/\n.claude/agents/\n.specify/feature.json\n", encoding="utf-8"
     )
     _git(raiz, "add", "-A")
     _git(raiz, "commit", "-q", "-m", "inicial")
     ganchos = raiz / ".claude" / "harness" / "hooks"
     ganchos.mkdir(parents=True)
+    # Os revisores do perfil tem definicao instalada, como a instalacao deixa.
+    agentes = raiz / ".claude" / "agents"
+    agentes.mkdir(parents=True)
+    for revisor in ("task-reviewer", "security-reviewer"):
+        (agentes / f"{revisor}.md").write_text(
+            f"---\nname: {revisor}\n---\n", encoding="utf-8"
+        )
 
     falsos = tmp_path / "bin"
     falsos.mkdir()
@@ -686,7 +710,9 @@ def test_planejamento_versionado_entra_no_commit_da_tarefa(cenario: Cenario) -> 
 
 
 def test_finding_de_revisao_recusa_o_commit_e_devolve_a_linha(cenario: Cenario) -> None:
-    (cenario.bin / "claude.resposta").write_text("# Finding 1: fora do escopo\n")
+    (cenario.bin / "claude.resposta").write_text(
+        fluxo_do_revisor("# Finding 1: fora do escopo\n"), encoding="utf-8"
+    )
     cenario.turno()
     cenario.acrescenta()
     cenario.marca()
@@ -697,13 +723,46 @@ def test_finding_de_revisao_recusa_o_commit_e_devolve_a_linha(cenario: Cenario) 
     assert (cenario.ganchos / revisao.PENDENTE).exists()
 
 
-def test_revisor_indisponivel_nao_impede_o_commit(cenario: Cenario) -> None:
+def test_revisor_indisponivel_segura_o_commit_sem_contar_tentativa(
+    cenario: Cenario, capfd: pytest.CaptureFixture[str]
+) -> None:
+    (cenario.bin / "claude.indisponivel").write_text("", encoding="utf-8")
     cenario.turno()
     cenario.acrescenta()
     cenario.marca()
     antes = cenario.head()
+    assert _roda(cenario) == AMBIENTE
+    assert cenario.head() == antes
+    # O trabalho fica pronto para a proxima parada revisar de novo.
+    assert "- [X] T002 " in cenario.fila.read_text(encoding="utf-8")
+    assert cenario.estado().tentativas_de(TAREFA) == 0
+    assert (cenario.ganchos / turno.NOME).exists()
+    assert "INFRAESTRUTURA" in capfd.readouterr().err
+
+
+def test_revisor_no_limite_de_uso_grava_a_reabertura_para_o_laco(
+    cenario: Cenario,
+) -> None:
+    (cenario.bin / "claude.limite").write_text(
+        fluxo_do_limite(1_900_000_000), encoding="utf-8"
+    )
+    cenario.turno()
+    cenario.acrescenta()
+    cenario.marca()
+    antes = cenario.head()
+    assert _roda(cenario) == AMBIENTE
+    assert cenario.head() == antes
+    assert cenario.estado().tentativas_de(TAREFA) == 0
+    marcador = (cenario.ganchos / revisao.LIMITE_DE_USO).read_text(encoding="utf-8")
+    assert limite.ultimo(marcador) == limite.Limite(
+        "rejected", 1_900_000_000, "five_hour"
+    )
+
+    # Reaberto o limite, a parada seguinte da mesma sessao revisa e commita.
+    (cenario.bin / "claude.limite").unlink()
     assert _roda(cenario) == LIBERA
     assert cenario.head() != antes
+    assert not (cenario.ganchos / revisao.LIMITE_DE_USO).exists()
 
 
 def test_commit_recusado_devolve_a_linha_e_conta_tentativa(cenario: Cenario) -> None:

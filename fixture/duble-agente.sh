@@ -73,12 +73,21 @@ if [ -z "$modo" ]; then
   exit 64
 fi
 
+# relatorio <texto> — o fluxo de eventos de um revisor que terminou bem: o relatório é o texto do
+# evento de fim, como o agente de verdade o entrega com `--output-format stream-json`.
+relatorio() {
+  local texto
+  texto="$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk 'BEGIN { ORS = "\\n" } { print }')"
+  echo '{"type":"system","subtype":"init","session_id":"prova-revisor","model":"claude-opus-5-5"}'
+  printf '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","result":"%s"}\n' "$texto"
+}
+
 case "$modo" in
   finding)
     # O veredito do gate é textual e ancorado num título `Finding <n>:` — é esse contrato que o
     # relatório abaixo honra, e é ele que a travessia verifica. O corpo segue o formato que o
     # revisor emite em modo auto: sem a linha de supressão, que só existe no modo manual.
-    cat <<'EOF'
+    relatorio "$(cat <<'EOF'
 Revisão da tarefa (1 finding(s) ≥0.8)
 
 # Finding 1: ESCOPO: `src/Prova.Nucleo/Calculadora.cs:1`
@@ -87,20 +96,42 @@ Revisão da tarefa (1 finding(s) ≥0.8)
 * Cenário: o gate escreve .review-pending, devolve a tarefa para em-andamento e conta tentativa.
 * Correção: nenhuma — este finding não descreve o código, descreve o desfecho sob teste.
 EOF
+)"
     exit 0
     ;;
 
   limpo)
-    echo "Revisão da tarefa — nada a sinalizar"
+    relatorio "Revisão da tarefa — nada a sinalizar"
     exit 0
     ;;
 
   infra)
-    # Rede, limite de taxa, tempo estourado ou binário ausente: o processo falha e o gate
-    # trata isso como indisponibilidade, não como veredito. Sair diferente de zero é a única
-    # coisa que importa aqui; o texto vai para o fluxo de erro, que o invocador descarta.
+    # Rede, tempo estourado ou binário quebrado: o processo falha sem relatório, e o gate trata
+    # isso como falta de veredito. O texto vai para o fluxo de erro, que o invocador descarta.
     echo "duble-agente: indisponivel por infraestrutura simulada." >&2
     exit 1
+    ;;
+
+  limite)
+    # Revisor parado no limite de uso do plano, com a reabertura declarada perto: o gate grava o
+    # evento para o laço esperar por ele.
+    reabre=$(( $(date +%s) + 300 ))
+    echo '{"type":"system","subtype":"init","session_id":"prova-revisor","model":"claude-opus-5-5"}'
+    printf '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%s,"rateLimitType":"five_hour"}}\n' "$reabre"
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","api_error_status":429,"result":"limite de uso atingido"}'
+    exit 1
+    ;;
+
+  laco-limite-do-portao)
+    # Sessão em que o portão não pôde revisar pelo limite de uso: o trabalho está na árvore, o
+    # fim é normal e o gate deixou o evento de limite ao lado dos ganchos.
+    echo '{"type":"system","subtype":"init","session_id":"prova-limite-portao","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"feito"}]}}'
+    printf '\n// trabalho esperando a revisao\n' >> src/Prova.Nucleo/Calculadora.cs
+    printf '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%s,"rateLimitType":"seven_day"}}\n' \
+      "$(( $(date +%s) + 600 ))" > "$PROVA_DUBLE_LIMITE_DO_PORTAO"
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":5,"total_cost_usd":0.04}'
+    exit 0
     ;;
 
   laco-api-sem-inicio)

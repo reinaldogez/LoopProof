@@ -87,8 +87,9 @@ chave_auxiliar="$(IFS=-; printf '%s' "${perfis[*]}")"
 #
 # A segunda passada de revisao chama um modelo: custa dinheiro, leva minutos e devolve
 # veredito que varia entre rodadas. Um script que atravessa os ramos de decisao do portao nao
-# pode depender disso — o veredito da revisao tem prova propria em provar-revisor.sh. Sem o
-# binario, a revisao cai no ramo de indisponibilidade e libera sem veredito.
+# pode depender disso — o veredito da revisao tem prova propria em provar-revisor.sh. O portao
+# nao commita sem o veredito de todos os revisores, entao os turnos que devem commitar rodam
+# com o duble do agente respondendo como revisor limpo.
 #
 # O filtro e por PRESENCA do executavel em cada entrada do caminho de busca, e nao pelo
 # diretorio que `command -v` devolve: a mesma maquina pode ter mais de uma instalacao, e
@@ -153,10 +154,18 @@ mkdir -p "$gitleaks_dir"
 cp "$here/duble-gitleaks.sh" "$gitleaks_dir/gitleaks"
 chmod +x "$gitleaks_dir/gitleaks"
 
+# O agente dublado sozinho, para o ramo que usa a varredura de verdade e ainda precisa do
+# veredito dos revisores para commitar.
+agente_dir="${destino_base}-${chave_auxiliar}-duble-agente"
+rm -rf "$agente_dir"
+mkdir -p "$agente_dir"
+cp "$here/duble-agente.sh" "$agente_dir/claude"
+chmod +x "$agente_dir/claude"
+
 # Tres caminhos de busca, e a diferenca entre eles e o que cada assercao quer medir:
 #   PATH_SEM_AGENTE  — nenhum dos dois. So quem mede a AUSENCIA passa este.
-#   PATH_SO_GITLEAKS — a varredura dublada, o agente fora. O padrao de `roda`.
-#   PATH_COM_DUBLE   — os dois dublados. Os ramos que medem a revisao e o laco.
+#   PATH_SO_GITLEAKS — a varredura dublada, o agente fora: revisao sem veredito.
+#   PATH_COM_DUBLE   — os dois dublados. O padrao de `roda`, com o revisor limpo.
 PATH_SO_GITLEAKS="$gitleaks_dir:$PATH_SEM_AGENTE"
 PATH_COM_DUBLE="$duble_dir:$PATH_SEM_AGENTE"
 
@@ -313,13 +322,14 @@ for perfil in "${perfis[@]}"; do
   # turno do portao como o laco o deixaria: a tarefa em andamento no estado, o marcador de
   # turno com a sessao dona, o caminho editado no marcador de codigo.
   roda() {
-    local tarefa="$1" tocado="$2" reentrada="${3:-false}" busca="${4:-$PATH_SO_GITLEAKS}"
+    local tarefa="$1" tocado="$2" reentrada="${3:-false}" busca="${4:-$PATH_COM_DUBLE}"
     local sessao="${5:-$sessao_propria}"
     estado_inicia "$tarefa"
     [ -n "$tocado" ] && printf '%s\n' "$destino/$tocado" > "$hooks/.build-pending"
     uv run --no-project --quiet "$hooks/turno.py" grava "$hooks/.turn-task" "$tarefa" "$sessao"
     printf '{"session_id":"%s","stop_hook_active":%s}' "$sessao_propria" "$reentrada" \
-      | PATH="$busca" bash "$hooks/build-gate.sh" > "$saida" 2>&1
+      | PROVA_DUBLE_MODO="${PROVA_DUBLE_MODO:-limpo}" PATH="$busca" \
+        bash "$hooks/build-gate.sh" > "$saida" 2>&1
     echo $?
   }
 
@@ -346,6 +356,7 @@ for perfil in "${perfis[@]}"; do
     PROVA_DUBLE_ESTADO_PY="$here/estado.py" \
     PROVA_DUBLE_COMMIT_DO_PORTAO="$hooks/.commit-do-portao" \
     PROVA_DUBLE_FILA="$fila" \
+    PROVA_DUBLE_LIMITE_DO_PORTAO="$hooks/.limite-de-uso" \
     TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
       bash "$ralph" ${LACO_OPCOES:-} "${LACO_ITERACOES:-1}" > "$saida" 2>&1
     echo $?
@@ -946,16 +957,73 @@ print(len(sessoes), sessoes[-1]["sessao"], sessoes[-1].get("desfecho", "-"))
   espera_texto "$prompt_revisao" "[Ss]em escopo declarado|[Nn]enhum escopo declarado|escopo n[aã]o declarado" \
     "tarefa sem caminho chega ao revisor como escopo nao declarado"
 
-  # Indisponibilidade nao e veredito: sem ela, rede fora ou limite de taxa bloqueariam uma
-  # tarefa correta em tres voltas.
+  # Indisponibilidade nao e veredito, e tambem nao e revisao: o commit espera o veredito de
+  # todos os revisores, sem contar tentativa — rede fora ou limite de uso nao sao defeito da
+  # tarefa, e um laco que commita sozinho nao commita sem revisao.
   rearma nenhum
   acrescenta RevisaoC
   marca "$T_CODIGO"
   head_antes="$(git -C "$destino" rev-parse HEAD)"
   st="$(PROVA_DUBLE_MODO=infra roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
-  espera_saida 0 "$st" "revisao indisponivel libera o turno"
-  espera_texto "$saida" "review: indisponivel" "a indisponibilidade e anunciada como tal"
-  head_andou "$head_antes" "revisao indisponivel nao impede o commit"
+  espera_saida 1 "$st" "revisao indisponivel segura o commit como ambiente"
+  espera_texto "$saida" "review: indisponivel para task-reviewer — o binario saiu" \
+    "a falta e dita por revisor, com o motivo"
+  espera_texto "$saida" "build-gate: revisao FALHOU — INFRAESTRUTURA" "o laco le a falta como ambiente"
+  head_igual "$head_antes" "revisao indisponivel impede o commit"
+  espera_estado "$T_CODIGO" tentativas 0 "revisao indisponivel nao conta tentativa"
+  if grep -qE "^- \[X\] $T_CODIGO " "$fila"; then ok "o [X] fica para a proxima parada revisar"; else
+    nok "o [X] fica para a proxima parada revisar" "a linha voltou para [ ]"; fi
+
+  # Sem o binario do agente, o mesmo: nenhum commit sem revisao.
+  rearma nenhum
+  acrescenta RevisaoSemBinario
+  marca "$T_CODIGO"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_SO_GITLEAKS")"
+  espera_saida 1 "$st" "sem o binario do agente o commit espera"
+  espera_texto "$saida" "nao esta no caminho de busca" "a falta do binario e dita"
+  head_igual "$head_antes" "sem o binario do agente nao ha commit"
+
+  # Cobertura parcial: um revisor limpo e o outro fora nao commita. Os dois revisores sao
+  # declarados aqui porque um dos perfis do fixture declara so o de tarefa.
+  rearma nenhum 'PERFIL_REVISORES=(task-reviewer security-reviewer)'
+  acrescenta RevisaoParcial
+  marca "$T_CODIGO"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  rm -rf "$registro_dir"
+  st="$(PROVA_DUBLE_MODO=limpo,infra PROVA_DUBLE_REGISTRO="$registro_dir" \
+    roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+  espera_saida 1 "$st" "cobertura parcial segura o commit"
+  espera_texto "$saida" "sem veredito de security-reviewer" "a cobertura parcial nomeia quem faltou"
+  head_igual "$head_antes" "cobertura parcial impede o commit"
+
+  # Revisor no limite de uso: o evento fica ao lado dos ganchos para o laco esperar a
+  # reabertura, e a parada seguinte da mesma sessao revisa e commita.
+  rearma nenhum
+  acrescenta RevisaoLimite
+  marca "$T_CODIGO"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(PROVA_DUBLE_MODO=limite roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false "$PATH_COM_DUBLE")"
+  espera_saida 1 "$st" "revisor no limite de uso segura o commit"
+  espera_texto "$saida" "limite de uso do plano \(five_hour\), que reabre às" "a reabertura e anunciada"
+  espera_arquivo "$hooks/.limite-de-uso" "o evento de limite fica para o laco"
+  head_igual "$head_antes" "revisor no limite impede o commit"
+  espera_estado "$T_CODIGO" tentativas 0 "revisor no limite nao conta tentativa"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 0 "$st" "reaberto o limite, a mesma tarefa revisa e commita"
+  head_andou "$head_antes" "a revisao depois do limite produz o commit"
+  nega_arquivo "$hooks/.limite-de-uso" "a revisao completa apaga o evento de limite"
+
+  # Nome de revisor sem definicao instalada e erro de configuracao, dito pelo nome.
+  rearma nenhum 'PERFIL_REVISORES=(task-reviewer revisor-que-nao-existe)'
+  acrescenta RevisaoNome
+  marca "$T_CODIGO"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 1 "$st" "revisor sem definicao segura o commit"
+  espera_texto "$saida" "nenhuma definicao instalada em \.claude/agents/revisor-que-nao-existe\.md" \
+    "o revisor sem definicao e dito pelo nome"
+  head_igual "$head_antes" "revisor sem definicao impede o commit"
 
   # ---- 15b. os desfechos da varredura deterministica de segredo -------------------------
   if [ "$perfil" = "speckit" ]; then
@@ -1028,7 +1096,7 @@ EOF
       marca "$T_CODIGO"
       head_antes="$(git -C "$destino" rev-parse HEAD)"
       st="$(roda "$T_CODIGO" src/Prova.Api/credencial.txt false \
-        "$(dirname "$GITLEAKS_REAL"):$PATH_SEM_AGENTE")"
+        "$agente_dir:$(dirname "$GITLEAKS_REAL"):$PATH_SEM_AGENTE")"
       espera_saida 2 "$st" "a ferramenta real acha o segredo e retem o turno"
       head_igual "$head_antes" "a ferramenta real impede o commit"
       espera_texto "$hooks/.gitleaks-pending" "credencial\.txt" "o marcador da ferramenta real nomeia o arquivo"
@@ -1040,7 +1108,7 @@ EOF
       marca "$T_CODIGO"
       head_antes="$(git -C "$destino" rev-parse HEAD)"
       st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs false \
-        "$(dirname "$GITLEAKS_REAL"):$PATH_SEM_AGENTE")"
+        "$agente_dir:$(dirname "$GITLEAKS_REAL"):$PATH_SEM_AGENTE")"
       espera_saida 0 "$st" "a ferramenta real libera o indice limpo"
       head_andou "$head_antes" "indice limpo pela ferramenta real produz commit"
     fi
@@ -1448,6 +1516,21 @@ EOF
   fi
   espera_estado "$T_PRIMEIRA" tentativas "" "corte por limite nao conta tentativa"
   head_andou "$head_antes" "a tarefa retomada fecha com commit"
+
+  # O limite que segurou a revisao do portao espera do mesmo jeito: a sessao terminou bem, e o
+  # evento que o portao deixou ao lado dos ganchos e o que o laco le.
+  rearma nenhum
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(PROVA_DUBLE_MODO=laco-limite-do-portao,laco-commita laco)"
+  espera_saida 0 "$st" "revisao no limite: o laco pausa, retoma a sessao e a tarefa fecha"
+  espera_texto "$saida" "limite de uso \(seven_day\) — pausado até" "a pausa nomeia a janela que o portao achou"
+  if [ "$(sessoes_abertas)" = "2" ] && [ -n "$(argv_depois --resume)" ]; then
+    ok "a revisao segurada pelo limite volta pela mesma sessao"
+  else
+    nok "a revisao segurada pelo limite volta pela mesma sessao" "$(sessoes_abertas) chamada(s)"
+  fi
+  head_andou "$head_antes" "a tarefa segurada pela revisao fecha com commit"
+  nega_arquivo "$hooks/.limite-de-uso" "o evento de limite do portao nao sobra"
 
   rearma nenhum
   st="$(PROVA_DUBLE_MODO=laco-limite-longe laco)"

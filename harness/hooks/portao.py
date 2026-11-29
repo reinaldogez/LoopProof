@@ -606,6 +606,32 @@ class Portao:
         self.devolve_tarefa()
         self.reter_ou_bloquear(resumo)
 
+    def sem_veredito(self, desfecho: revisao.Desfecho) -> None:
+        """Revisor sem veredito segura o commit, e nao e culpa do agente.
+
+        Nao conta tentativa e nao devolve a linha: o trabalho, o `[X]` e o indice preparado ficam
+        como estao, e a proxima parada da mesma sessao revisa de novo. Libera o turno como
+        ambiente em vez de rete-lo, porque reter mandaria o agente trabalhar contra um revisor
+        que nao responde ate o teto de reentradas. No limite de uso, o laco espera a reabertura
+        e retoma a sessao; em qualquer outra falta, a rodada para como ambiente.
+        """
+        if desfecho is revisao.Desfecho.LIMITE:
+            _diz(
+                f"revisao sem veredito pelo limite de uso — o commit de {self.tarefa} espera "
+                "a reabertura; nenhuma tentativa contada."
+            )
+        else:
+            _diz(
+                "revisao FALHOU — INFRAESTRUTURA (não é código): revisor sem veredito, "
+                "o motivo esta acima."
+            )
+            _diz(
+                f"o commit de {self.tarefa} nao sai sem todos os revisores do perfil; "
+                "nenhuma tentativa contada."
+            )
+        self.zera_orcamento_do_turno()
+        raise Saida(AMBIENTE)
+
     def confere_o_tamanho(self, preparados: list[str]) -> None:
         """O commit de uma tarefa nao passa do tamanho que o perfil declara.
 
@@ -706,7 +732,7 @@ class Portao:
             )
 
         bloco = self._fila().fila().bloco(self.tarefa)
-        if not revisao.portao(
+        desfecho = revisao.portao(
             self.raiz,
             self.ganchos,
             self.perfil.revisores_da_passada(),
@@ -714,13 +740,16 @@ class Portao:
             self.tarefa,
             bloco,
             self.perfil.modelos_dos_revisores(),
-        ):
+        )
+        if desfecho is revisao.Desfecho.FINDING:
             self.recusa_commit(
                 f"revisao reprovou — commit abortado, a linha de {self.tarefa} volta para [ ].",
                 "veja .review-pending para os findings.",
                 resumo="finding de revisao nao resolvido",
                 limpa_revisao=False,
             )
+        if desfecho is not revisao.Desfecho.SEGUE:
+            self.sem_veredito(desfecho)
 
         tarefa = self._fila().fila().tarefa(self.tarefa)
         paragrafos = (
