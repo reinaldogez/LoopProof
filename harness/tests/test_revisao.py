@@ -37,6 +37,7 @@ def agente_falso(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AgenteFalso
             "#!/usr/bin/env bash\n"
             'aqui="$(cd "$(dirname "$0")" && pwd)"\n'
             'cat > "$aqui/$3.prompt"\n'
+            'printf \'%s\\n\' "$@" > "$aqui/$3.args"\n'
             'case "$3" in\n' + "\n".join(casos) + "\n  *) exit 1 ;;\nesac\n"
         )
         claude = diretorio / "claude"
@@ -109,6 +110,22 @@ def test_revisao_limpa_nomeia_quem_revisou(
         "review: sem findings >= 0.8 (task-reviewer security-reviewer)."
         in capsys.readouterr().err
     )
+
+
+def test_cada_revisor_roda_no_modelo_que_o_perfil_lhe_da(
+    agente_falso: AgenteFalso, repositorio: Path
+) -> None:
+    bin_ = agente_falso({"task-reviewer": LIMPO, "security-reviewer": LIMPO})
+    ganchos = repositorio / "ganchos"
+    ganchos.mkdir()
+    modelos = {"task-reviewer": "modelo-de-tarefa", "security-reviewer": ""}
+
+    revisao.portao(repositorio, ganchos, [], None, "T002", "bloco", modelos)
+
+    tarefa = (bin_ / "task-reviewer.args").read_text(encoding="utf-8").split()
+    seguranca = (bin_ / "security-reviewer.args").read_text(encoding="utf-8").split()
+    assert tarefa[-2:] == ["--model", "modelo-de-tarefa"]
+    assert "--model" not in seguranca
 
 
 def test_finding_de_um_revisor_retem_e_fica_sob_o_nome_dele(

@@ -6,7 +6,8 @@ Uso, pela casca `instalar.sh`:
 
 O que a instalacao faz, e por que cada parte:
   * copia os ganchos, o laco, o perfil e a configuracao de sessao para `<repo>/.claude/harness/`;
-  * copia os revisores para `<repo>/.claude/agents/`, que e onde o agente os acha pelo nome;
+  * copia os revisores para `<repo>/.claude/agents/`, que e onde o agente os acha pelo nome,
+    com o modelo que o perfil declara para cada um;
   * monta o contrato do laco em `<repo>/.claude/harness/contrato.md`, juntando o contrato de
     metodo, identico em todo repositorio, ao contrato daquele repositorio;
   * instala o gancho nativo de pre-commit so quando o perfil liga a regra de nao-vazamento;
@@ -57,6 +58,9 @@ FIM_DO_BLOCO = "# <<< harness"
 # o planejamento versionado e saem; quem os quiser de volta os declara no perfil.
 LEGADO = re.compile(r"^(\.claude/|\.specify/|CLAUDE\.md|CLAUDE\.md\.anterior)$")
 MARCA_DO_PRE_COMMIT = "guarda de nao-vazamento"
+# A linha de modelo do cabecalho da definicao de agente, e so a primeira: o corpo pode citar
+# `model:` num exemplo.
+MODELO_DO_AGENTE = re.compile(r"^model: .*$", re.MULTILINE)
 
 INSTRUCAO_GITLEAKS = """\
 instalar: AVISO — gitleaks nao esta no caminho de busca desta maquina.
@@ -308,10 +312,26 @@ class Instalacao:
         temporario.write_text("\n".join(novo) + "\n", encoding="utf-8", newline="\n")
         temporario.replace(exclude)
 
+    def escreve_os_modelos(self, perfil: perfil_do_repositorio.Perfil) -> None:
+        """O `model:` de cada revisor instalado passa a ser o do perfil.
+
+        O portao passa o modelo na linha de comando de toda revisao, entao isto nao muda o que
+        ele roda. Muda o revisor que alguem do time chama a mao: sem isto, ele rodaria num
+        modelo e o portao em outro, e o veredito manual deixaria de prever o do portao.
+        """
+        for agente, modelo in perfil.modelos_dos_revisores().items():
+            arquivo = self.destino / ".claude" / "agents" / f"{agente}.md"
+            if not modelo or not arquivo.is_file():
+                continue
+            texto = arquivo.read_text(encoding="utf-8")
+            novo = MODELO_DO_AGENTE.sub(f"model: {modelo}", texto, count=1)
+            arquivo.write_text(novo, encoding="utf-8", newline="\n")
+
     def executa(self) -> None:
         self.confere()
         perfil = perfil_do_repositorio.carrega(self.perfil_de_origem)
         self.copia_o_harness()
+        self.escreve_os_modelos(perfil)
         self.copia_as_skills()
         self.monta_o_contrato()
         self.instala_o_pre_commit(perfil)

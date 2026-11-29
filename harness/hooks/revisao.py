@@ -4,7 +4,7 @@ Uso:
     uv run --no-project --quiet revisao.py portao --raiz <repo> --ganchos <dir>
         [--revisor <nome> ...] [--precedentes <arquivo>]
     uv run --no-project --quiet revisao.py invoca --agente <nome> --diff <arquivo>
-        --bloco <arquivo> [--precedentes <arquivo>] [--modo auto|manual]
+        --bloco <arquivo> [--precedentes <arquivo>] [--modo auto|manual] [--modelo <modelo>]
     uv run --no-project --quiet revisao.py conta <relatorio>
 
 `portao` sai com 0 quando o turno segue (revisao limpa, ou revisor indisponivel) e com 1
@@ -29,7 +29,7 @@ import io
 import re
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -73,11 +73,16 @@ _SEM_PRECEDENTES = (
 #
 # `RALPH_IN_REVIEW` marca a reentrancia: a invocacao aninhada carrega o mesmo gancho de `Stop`
 # e reentraria no portao ao terminar, gerando outra revisao sem fundo.
+#
+# O modelo, quando vem, vale sobre o `model:` do arquivo do agente: e assim que o perfil troca o
+# modelo do revisor sem reinstalar nada.
 _INVOCACAO = """\
+modelo=()
+[ -n "$3" ] && modelo=(--model "$3")
 if command -v timeout >/dev/null 2>&1; then
-  RALPH_IN_REVIEW=1 exec timeout "$2" claude --print --agent "$1"
+  RALPH_IN_REVIEW=1 exec timeout "$2" claude --print --agent "$1" ${modelo[@]+"${modelo[@]}"}
 fi
-RALPH_IN_REVIEW=1 exec claude --print --agent "$1"
+RALPH_IN_REVIEW=1 exec claude --print --agent "$1" ${modelo[@]+"${modelo[@]}"}
 """
 
 
@@ -106,7 +111,9 @@ def monta_prompt(modo: str, bloco: str, precedentes: str | None, diff: str) -> s
     )
 
 
-def invoca(agente: str, prompt: str, cwd: Path | None = None) -> str | None:
+def invoca(
+    agente: str, prompt: str, cwd: Path | None = None, modelo: str = ""
+) -> str | None:
     """O relatorio do revisor, ou `None` quando ele esta indisponivel."""
     if not casca.existe("claude"):
         return None
@@ -114,6 +121,7 @@ def invoca(agente: str, prompt: str, cwd: Path | None = None) -> str | None:
         _INVOCACAO,
         agente,
         str(TETO_DE_TEMPO),
+        modelo,
         cwd=cwd,
         entrada=prompt,
         junta_erro=False,
@@ -143,6 +151,7 @@ def revisa(
     revisores: Sequence[str],
     prompt: str,
     cwd: Path | None = None,
+    modelos: Mapping[str, str] | None = None,
 ) -> Veredito:
     """Um revisor de cada vez, sobre o mesmo prompt.
 
@@ -152,7 +161,7 @@ def revisa(
     """
     veredito = Veredito()
     for revisor in revisores:
-        relatorio = invoca(revisor, prompt, cwd)
+        relatorio = invoca(revisor, prompt, cwd, (modelos or {}).get(revisor, ""))
         if relatorio is None:
             veredito.indisponiveis.append(revisor)
             continue
@@ -237,6 +246,7 @@ def portao(
     precedentes: Path | None,
     tarefa: str,
     bloco: str,
+    modelos: Mapping[str, str] | None = None,
 ) -> bool:
     """Revisa o indice preparado; `True` quando o turno segue.
 
@@ -249,7 +259,7 @@ def portao(
     if precedentes is not None and precedentes.is_file():
         texto_precedentes = precedentes.read_text(encoding="utf-8", errors="replace")
     prompt = monta_prompt("auto", bloco, texto_precedentes, diff_preparado(raiz))
-    veredito = revisa(revisores or REVISORES_PADRAO, prompt, cwd=raiz)
+    veredito = revisa(revisores or REVISORES_PADRAO, prompt, cwd=raiz, modelos=modelos)
     if veredito.retem:
         pendente.write_text(
             _pendencia(tarefa, veredito.relatos), encoding="utf-8", newline="\n"
@@ -281,6 +291,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--revisor", action="append", default=[])
     parser.add_argument("--precedentes")
     parser.add_argument("--agente")
+    parser.add_argument("--modelo", default="")
     parser.add_argument("--diff")
     parser.add_argument("--bloco")
     parser.add_argument("--modo", choices=("auto", "manual"), default="auto")
@@ -296,7 +307,7 @@ def main(argv: list[str]) -> int:
             _le(argumentos.precedentes) or None,
             _le(argumentos.diff),
         )
-        relatorio = invoca(argumentos.agente, prompt)
+        relatorio = invoca(argumentos.agente, prompt, modelo=argumentos.modelo)
         if relatorio is None:
             return SAIDA_INDISPONIVEL
         sys.stdout.write(relatorio)
@@ -304,22 +315,28 @@ def main(argv: list[str]) -> int:
     raiz = Path(argumentos.raiz)
     ganchos = Path(argumentos.ganchos)
     tarefa, bloco = bloco_do_turno(raiz, ganchos)
-    revisores, precedentes = _do_perfil(ganchos)
+    instalado = _do_perfil(ganchos)
+    precedentes = instalado.arquivo_de_precedentes()
     if argumentos.precedentes:
         precedentes = Path(argumentos.precedentes)
     segue = portao(
-        raiz, ganchos, argumentos.revisor or revisores, precedentes, tarefa, bloco
+        raiz,
+        ganchos,
+        argumentos.revisor or instalado.revisores_da_passada(),
+        precedentes,
+        tarefa,
+        bloco,
+        instalado.modelos_dos_revisores(),
     )
     return 0 if segue else 1
 
 
-def _do_perfil(ganchos: Path) -> tuple[tuple[str, ...], Path | None]:
-    """Os revisores e os precedentes do perfil instalado; os padroes quando nao ha perfil."""
+def _do_perfil(ganchos: Path) -> perfil_do_repositorio.Perfil:
+    """O perfil instalado; sem perfil, o vazio, que roda os revisores padrao sem precedentes."""
     try:
-        instalado = perfil_do_repositorio.exige(ganchos)
+        return perfil_do_repositorio.exige(ganchos)
     except (perfil_do_repositorio.PerfilAusente, perfil_do_repositorio.PerfilInvalido):
-        return REVISORES_PADRAO, None
-    return instalado.revisores_da_passada(), instalado.arquivo_de_precedentes()
+        return perfil_do_repositorio.Perfil()
 
 
 if __name__ == "__main__":

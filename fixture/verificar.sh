@@ -1028,7 +1028,7 @@ EOF
   # A selecao e do laco, nao do agente: ele escolhe, grava em andamento no estado, gera o id
   # da sessao, grava o marcador de turno e chama o implement do Spec Kit com o id da tarefa,
   # na forma que o repositorio instalou.
-  rearma nenhum
+  rearma nenhum 'PERFIL_MODELO_LACO="modelo-da-travessia"'
   st="$(laco)"
   espera_chamada "fila nova: o laco abre a sessao"
   espera_escolhida "$T_PRIMEIRA" "o laco escolhe a primeira tarefa aberta"
@@ -1049,6 +1049,12 @@ EOF
     "o prompt chama o implement na forma instalada, com o id da tarefa"
   espera_texto "$registro_dir/argv" "^--settings$" "os ganchos chegam a sessao por --settings"
   espera_texto "$registro_dir/argv" "^--append-system-prompt-file$" "o contrato chega a sessao injetado"
+  modelo_argv="$(grep -A1 -x -- '--model' "$registro_dir/argv" 2>/dev/null | sed -n '2p' | tr -d '\r')"
+  if [ "$modelo_argv" = "modelo-da-travessia" ]; then
+    ok "o modelo do laco vem do perfil"
+  else
+    nok "o modelo do laco vem do perfil" "--model veio '${modelo_argv:-<ausente>}'"
+  fi
   v="$(estado_le "$T_PRIMEIRA" estado "$registro_dir/$(basename "$estado_arq")")"
   if [ "$v" = "em-andamento" ]; then
     ok "a sessao comeca com a tarefa em andamento no estado"

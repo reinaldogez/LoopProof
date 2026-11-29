@@ -132,6 +132,24 @@ def test_linhas_a_mais_do_perfil_entram_no_bloco(
     assert "relatorios/*" in _exclude(repo)
 
 
+def test_o_revisor_instalado_leva_o_modelo_do_perfil(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    perfis = _perfil_com(
+        tmp_path, "commodelo", 'PERFIL_MODELO_REVISOR_TAREFA="claude-haiku-5-5"\n'
+    )
+    monkeypatch.setenv("HARNESS_PERFIS_DIR", str(perfis))
+    monkeypatch.setenv("HARNESS_CONTRATOS_DIR", str(tmp_path / "contratos"))
+    assert instalar.main(["commodelo", str(repo)]) == 0
+    agentes = repo / ".claude" / "agents"
+    tarefa = (agentes / "task-reviewer.md").read_text(encoding="utf-8")
+    seguranca = (agentes / "security-reviewer.md").read_text(encoding="utf-8")
+    assert "\nmodel: claude-haiku-5-5\n" in tarefa
+    assert tarefa.count("model: ") == 1
+    assert "\nmodel: claude-opus-5-5\n" in seguranca
+    assert (agentes / "do-time.md").read_text(encoding="utf-8") == "agente\n"
+
+
 def test_pre_commit_so_entra_com_a_regra_ligada(
     repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

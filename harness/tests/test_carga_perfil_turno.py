@@ -73,6 +73,24 @@ def test_perfil_vazio_fica_com_os_padroes_da_biblioteca(tmp_path: Path) -> None:
     assert perfil.nomes_planejamento == ("CLAUDE.md", ".specify", ".claude")
     assert perfil.etapas() == ETAPAS_PADRAO
     assert perfil.revisores_da_passada() == REVISORES_PADRAO
+    assert perfil.modelo_laco == "claude-opus-5-5"
+    assert perfil.modelos_dos_revisores() == {
+        "task-reviewer": "claude-sonnet-5-5",
+        "security-reviewer": "claude-opus-5-5",
+    }
+
+
+def test_modelo_declarado_no_perfil_vale_sobre_o_padrao(tmp_path: Path) -> None:
+    perfil = carrega(
+        _perfil(
+            tmp_path,
+            'PERFIL_MODELO_LACO="claude-sonnet-5-5"\n'
+            'PERFIL_MODELO_REVISOR_TAREFA="claude-haiku-5-5"\n',
+        )
+    )
+    assert perfil.modelo_laco == "claude-sonnet-5-5"
+    assert perfil.modelos_dos_revisores()["task-reviewer"] == "claude-haiku-5-5"
+    assert perfil.modelos_dos_revisores()["security-reviewer"] == "claude-opus-5-5"
 
 
 def test_listas_com_espaco_aspas_e_acrescimo_sobre_o_padrao(tmp_path: Path) -> None:

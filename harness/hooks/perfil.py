@@ -37,6 +37,9 @@ _ESCALARES = (
     "PERFIL_PRECEDENTES",
     "PERFIL_TENTATIVAS_TETO",
     "PERFIL_REENTRADA_TETO",
+    "PERFIL_MODELO_LACO",
+    "PERFIL_MODELO_REVISOR_SEGURANCA",
+    "PERFIL_MODELO_REVISOR_TAREFA",
 )
 _LISTAS = (
     "PERFIL_PORTAO",
@@ -90,6 +93,11 @@ class Perfil:
     precedentes: str = ""
     tentativas_teto: int = 3
     reentrada_teto: int = 6
+    # Vazio e "o modelo do arquivo do agente". O padrao de verdade esta em `lib-profile.sh`,
+    # que vale para o laco e para o portao; o vazio so aparece num perfil montado a mao.
+    modelo_laco: str = ""
+    modelo_revisor_seguranca: str = ""
+    modelo_revisor_tarefa: str = ""
     portao: tuple[str, ...] = ()
     suites: tuple[str, ...] = ()
     env: tuple[str, ...] = ()
@@ -104,6 +112,16 @@ class Perfil:
 
     def revisores_da_passada(self) -> tuple[str, ...]:
         return self.revisores or REVISORES_PADRAO
+
+    def modelos_dos_revisores(self) -> dict[str, str]:
+        """O modelo de cada revisor que o harness traz.
+
+        Revisor declarado pelo time fica fora: ele roda com o modelo do proprio arquivo.
+        """
+        return {
+            "task-reviewer": self.modelo_revisor_tarefa,
+            "security-reviewer": self.modelo_revisor_seguranca,
+        }
 
     def ambiente(self) -> dict[str, str]:
         """As variaveis de `PERFIL_ENV`, que os comandos do portao recebem."""
@@ -156,6 +174,9 @@ def de_valores(
         precedentes=escalares["PERFIL_PRECEDENTES"],
         tentativas_teto=_inteiro(escalares, "PERFIL_TENTATIVAS_TETO"),
         reentrada_teto=_inteiro(escalares, "PERFIL_REENTRADA_TETO"),
+        modelo_laco=escalares["PERFIL_MODELO_LACO"],
+        modelo_revisor_seguranca=escalares["PERFIL_MODELO_REVISOR_SEGURANCA"],
+        modelo_revisor_tarefa=escalares["PERFIL_MODELO_REVISOR_TAREFA"],
         portao=listas["PERFIL_PORTAO"],
         suites=listas["PERFIL_SUITES"],
         env=listas["PERFIL_ENV"],

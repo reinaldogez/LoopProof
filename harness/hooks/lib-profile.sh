@@ -47,6 +47,13 @@ PERFIL_PRECEDENTES="${PERFIL_PRECEDENTES:-}"
 # Teto de tentativas antes de bloquear a tarefa, e teto de reverificacao dentro do turno.
 PERFIL_TENTATIVAS_TETO="${PERFIL_TENTATIVAS_TETO:-3}"
 PERFIL_REENTRADA_TETO="${PERFIL_REENTRADA_TETO:-6}"
+# Modelo de cada ferramenta: o agente que executa a tarefa e os dois revisores que o harness
+# traz. O laco e os revisores os recebem na linha de comando de cada sessao, entao editar aqui
+# vale a partir da proxima iteracao, sem reinstalar. O revisor de seguranca fica no modelo mais
+# forte por omissao: o que ele deixa passar nao volta a ser olhado antes do commit.
+PERFIL_MODELO_LACO="${PERFIL_MODELO_LACO:-claude-opus-5-5}"
+PERFIL_MODELO_REVISOR_SEGURANCA="${PERFIL_MODELO_REVISOR_SEGURANCA:-claude-opus-5-5}"
+PERFIL_MODELO_REVISOR_TAREFA="${PERFIL_MODELO_REVISOR_TAREFA:-claude-sonnet-5-5}"
 
 # Arrays so ganham valor padrao se o perfil nao os declarar; escrever conteudo aqui apagaria o
 # que o perfil declarou quando este lib for carregado duas vezes.

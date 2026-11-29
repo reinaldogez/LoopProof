@@ -680,6 +680,7 @@ class Portao:
             self.perfil.arquivo_de_precedentes(),
             self.tarefa,
             bloco,
+            self.perfil.modelos_dos_revisores(),
         ):
             self.recusa_commit(
                 f"revisao reprovou — commit abortado, a linha de {self.tarefa} volta para [ ].",

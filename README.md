@@ -156,6 +156,7 @@ O critério de aceite da portabilidade é **instalar num repositório novo sem e
 | `PERFIL_REVISORES` | quais revisores rodam no turno. **Omitir dá os dois** (`task-reviewer` e `security-reviewer`); declarar restringe |
 | `PERFIL_PRECEDENTES` | arquivo de precedentes do revisor |
 | `PERFIL_TENTATIVAS_TETO` / `PERFIL_REENTRADA_TETO` | quando bloquear a tarefa e quando desistir de reverificar |
+| `PERFIL_MODELO_LACO` / `PERFIL_MODELO_REVISOR_SEGURANCA` / `PERFIL_MODELO_REVISOR_TAREFA` | o modelo do agente que executa a tarefa e o de cada revisor, passados na linha de comando de cada sessão: editar vale na próxima iteração, sem reinstalar (o instalador também escreve o `model:` dos revisores, para quem os chama à mão). Padrão: Opus, Opus e Sonnet |
 
 Se um `.sh` precisar de edição para instalar em algum repositório, o que forçou a edição ainda
 é perfil disfarçado de método, e vira item de trabalho.

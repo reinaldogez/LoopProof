@@ -214,7 +214,7 @@ for i in $(seq 1 "$max"); do
       --settings "$configuracao_da_sessao" \
       --append-system-prompt-file "$contrato_da_sessao" \
       --permission-mode bypassPermissions \
-      --model claude-opus-5-5 \
+      --model "$PERFIL_MODELO_LACO" \
       --output-format stream-json --verbose --include-partial-messages \
       --debug-file "$log.log" \
     | tee "$log.jsonl" \
