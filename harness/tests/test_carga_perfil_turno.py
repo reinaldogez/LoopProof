@@ -174,3 +174,20 @@ def test_linha_de_comando_grava_o_marcador(tmp_path: Path) -> None:
     assert turno.main(["grava", str(arquivo), "T009", "s9"]) == 0
     assert turno.le(arquivo) == turno.Turno("T009", "s9")
     assert turno.main(["le"]) == 1
+
+
+def test_regras_de_commit_vem_do_perfil(tmp_path: Path) -> None:
+    perfil = carrega(
+        _perfil(
+            tmp_path,
+            "PERFIL_COMMIT_FORMATO=conventional\nPERFIL_COMMIT_RODAPES=(tarefa sessao)\n",
+        )
+    )
+    assert perfil.commit.formato == "conventional"
+    assert perfil.commit.rodapes == ("tarefa", "sessao")
+    assert perfil.commit.modelo == "{titulo}"
+
+
+def test_formato_de_commit_desconhecido_e_perfil_invalido(tmp_path: Path) -> None:
+    with pytest.raises(PerfilInvalido, match="PERFIL_COMMIT_FORMATO"):
+        carrega(_perfil(tmp_path, "PERFIL_COMMIT_FORMATO=livre\n"))

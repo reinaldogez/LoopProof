@@ -810,6 +810,27 @@ for perfil in "${perfis[@]}"; do
     nok "a mensagem do commit vem da descricao da tarefa" "veio '$(git -C "$destino" log -1 --pretty=%s)'"
   fi
 
+  # ---- 14a. a mensagem do commit segue as regras do perfil -----------------------------
+  # Um time com gancho `commit-msg` que exige um formato recusaria a descricao crua, e a
+  # tarefa bloquearia sem defeito no codigo. O perfil escolhe o formato e os rodapes.
+  rearma nenhum 'PERFIL_COMMIT_FORMATO=conventional' 'PERFIL_COMMIT_ID=1' \
+    'PERFIL_COMMIT_RODAPES=(tarefa sessao)'
+  acrescenta Regras
+  marca "$T_CODIGO"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 0 "$st" "com regras de mensagem, a tarefa marcada vira commit"
+  assunto="$(git -C "$destino" log -1 --pretty=%s)"
+  case "$assunto" in
+    "feat: $T_CODIGO "*"$DESC_CODIGO"*) ok "o titulo segue o formato do perfil, com o id" ;;
+    *) nok "o titulo segue o formato do perfil, com o id" "veio '$assunto'" ;;
+  esac
+  rodapes="$(git -C "$destino" log -1 --pretty=%b | tr -d '\r' | sed '/^$/d' | tr '\n' '|')"
+  if [ "$rodapes" = "Tarefa: $T_CODIGO|Sessao: $sessao_propria|" ]; then
+    ok "os rodapes pedidos entram no commit"
+  else
+    nok "os rodapes pedidos entram no commit" "veio '$rodapes'"
+  fi
+
   # ---- 14b. [X] em outra tarefa recusa o turno -----------------------------------------
   # O implement foi restrito a uma tarefa. Se ele invadir a seguinte, o turno nao e o que o
   # laco pediu, e o commit levaria o checkbox de uma tarefa que ninguem conferiu.

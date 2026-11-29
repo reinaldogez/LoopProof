@@ -108,7 +108,7 @@ turno_grava() {
   PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$_lib_tasks_dir/turno.py" grava "$@"
 }
 
-# fila_fecha_sem_portao <id> — com o portao desligado, o laco commita a tarefa marcada com [X] e
-# imprime o commit; sem o [X], ou com o commit recusado, conta tentativa e sai com 3, ou com 10
-# quando ela bloqueou.
-fila_fecha_sem_portao() { _fila fecha-sem-portao "$1"; }
+# fila_fecha_sem_portao <id> [sessao] — com o portao desligado, o laco commita a tarefa marcada
+# com [X], pelas regras de mensagem do perfil, e imprime o commit; sem o [X], ou com o commit
+# recusado, conta tentativa e sai com 3, ou com 10 quando ela bloqueou.
+fila_fecha_sem_portao() { _fila fecha-sem-portao "$@"; }

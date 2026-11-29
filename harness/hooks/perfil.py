@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import casca
+import mensagem
 
 NOME = "perfil.sh"
 BIBLIOTECA = Path(__file__).resolve().with_name("lib-profile.sh")
@@ -43,6 +44,9 @@ _ESCALARES = (
     "PERFIL_MODELO_REVISOR_SEGURANCA",
     "PERFIL_MODELO_REVISOR_TAREFA",
     "PERFIL_SO_LACO",
+    "PERFIL_COMMIT_FORMATO",
+    "PERFIL_COMMIT_MODELO",
+    "PERFIL_COMMIT_ID",
 )
 _LISTAS = (
     "PERFIL_PORTAO",
@@ -53,6 +57,8 @@ _LISTAS = (
     "PERFIL_IGNORAVEL",
     "PERFIL_EXCLUIR",
     "PERFIL_NOMES_PLANEJAMENTO",
+    "PERFIL_COMMIT_TIPOS",
+    "PERFIL_COMMIT_RODAPES",
 )
 
 # Cada valor sai separado por NUL, que nenhuma variavel de `bash` consegue conter. As listas
@@ -102,6 +108,7 @@ class Perfil:
     modelo_revisor_seguranca: str = ""
     modelo_revisor_tarefa: str = ""
     so_laco: bool = False
+    commit: mensagem.Regras = field(default_factory=mensagem.Regras)
     portao: tuple[str, ...] = ()
     suites: tuple[str, ...] = ()
     env: tuple[str, ...] = ()
@@ -167,6 +174,10 @@ def de_valores(
     escalares: Mapping[str, str],
     listas: Mapping[str, tuple[str, ...]],
 ) -> Perfil:
+    try:
+        regras_de_commit = mensagem.de_valores(escalares, listas)
+    except ValueError as erro:
+        raise PerfilInvalido(str(erro)) from erro
     return Perfil(
         arquivo=arquivo,
         nome=escalares["PERFIL_NOME"],
@@ -182,6 +193,7 @@ def de_valores(
         modelo_revisor_seguranca=escalares["PERFIL_MODELO_REVISOR_SEGURANCA"],
         modelo_revisor_tarefa=escalares["PERFIL_MODELO_REVISOR_TAREFA"],
         so_laco=escalares["PERFIL_SO_LACO"] == "1",
+        commit=regras_de_commit,
         portao=listas["PERFIL_PORTAO"],
         suites=listas["PERFIL_SUITES"],
         env=listas["PERFIL_ENV"],

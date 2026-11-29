@@ -26,7 +26,8 @@ Comandos:
     confere-marcas <id>        sai com 1, dizendo o que, se o tasks.md mudou fora da tarefa em
                                relacao ao HEAD; com 2 se nao ha HEAD com que comparar
     devolve <id>               a linha da tarefa volta para [ ] e ela fica em andamento
-    fecha-sem-portao <id>      com o portao desligado: commita a tarefa marcada com [X], com o
+    fecha-sem-portao <id> [sessao]
+                               com o portao desligado: commita a tarefa marcada com [X], com o
                                rodape "Portao: desligado", e imprime o commit; sem o [X], ou com
                                o commit recusado, conta tentativa e sai com 3, ou com 10 quando
                                ela bloqueou a tarefa
@@ -55,6 +56,8 @@ from pathlib import Path
 
 import arvore
 import estado as estado_do_laco
+import mensagem
+import perfil
 from elegibilidade import Desfecho, seleciona
 from extensao_git import CONFIGURACAO, eventos_que_commitam
 from feature import (
@@ -73,7 +76,6 @@ SAIDA_ERRO = 1
 SAIDA_SEM_BASE = 2
 SAIDA_SEM_X = 3
 SAIDA_BLOQUEOU = 10
-RODAPE_SEM_PORTAO = "Portao: desligado"
 
 
 class Contexto:
@@ -143,7 +145,9 @@ def _abre(contexto: Contexto, id_tarefa: str, carimbo: str) -> list[str]:
     return [sessao, (contexto.raiz / base).as_posix()]
 
 
-def _fecha_sem_portao(contexto: Contexto, ignoravel: list[str], id_tarefa: str) -> int:
+def _fecha_sem_portao(
+    contexto: Contexto, ignoravel: list[str], id_tarefa: str, sessao: str = ""
+) -> int:
     """Com o portao desligado, o laco fecha a tarefa sozinho: commit se a linha ganhou o `[X]`.
 
     Nada do que o portao confere roda aqui — build, teste, procedencia, segredo, revisao,
@@ -161,18 +165,16 @@ def _fecha_sem_portao(contexto: Contexto, ignoravel: list[str], id_tarefa: str) 
             "a sessao terminou sem o [X] da tarefa, com o portao desligado",
         )
     arvore.prepara(contexto.raiz, ignoravel)
+    paragrafos = mensagem.paragrafos(
+        tarefa,
+        _regras_de_commit(),
+        contexto.feature.nome,
+        sessao,
+        sem_portao=True,
+    )
+    argumentos = [a for p in paragrafos for a in ("-m", p)]
     commit = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(contexto.raiz),
-            "commit",
-            "-q",
-            "-m",
-            tarefa.descricao,
-            "-m",
-            RODAPE_SEM_PORTAO,
-        ],
+        ["git", "-C", str(contexto.raiz), "commit", "-q", *argumentos],
         capture_output=True,
         check=False,
     )
@@ -192,6 +194,14 @@ def _fecha_sem_portao(contexto: Contexto, ignoravel: list[str], id_tarefa: str) 
     )
     print(cabeca.stdout.decode("utf-8", errors="replace").strip())
     return 0
+
+
+def _regras_de_commit() -> mensagem.Regras:
+    """As regras de mensagem do perfil instalado ao lado; as padrao quando nao ha perfil."""
+    try:
+        return perfil.exige(Path(__file__).resolve().parent).commit
+    except (perfil.PerfilAusente, perfil.PerfilInvalido):
+        return mensagem.Regras()
 
 
 def _tentativa_sem_portao(contexto: Contexto, id_tarefa: str, resumo: str) -> int:
@@ -332,8 +342,8 @@ def _executa(argumentos: argparse.Namespace) -> int:
         return _confere_marcas(contexto, resto[0])
     elif nome == "devolve" and len(resto) == 1:
         _devolve(contexto, resto[0])
-    elif nome == "fecha-sem-portao" and len(resto) == 1:
-        return _fecha_sem_portao(contexto, argumentos.ignoravel, resto[0])
+    elif nome == "fecha-sem-portao" and len(resto) in (1, 2):
+        return _fecha_sem_portao(contexto, argumentos.ignoravel, *resto)
     elif nome == "vermelho-esperado" and len(resto) == 2:
         tarefa = contexto.fila().tarefa(resto[0])
         if tarefa is None or not tarefa.de_teste:

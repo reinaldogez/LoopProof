@@ -59,6 +59,13 @@ PERFIL_MODELO_REVISOR_TAREFA="${PERFIL_MODELO_REVISOR_TAREFA:-claude-sonnet-5-5}
 # tarefa que ganhou o `[X]`, com um rodape que diz que ela nao passou pelo portao. Desligado por
 # omissao: e escolha explicita do time, anunciada a cada rodada e gravada em cada sessao.
 PERFIL_SO_LACO="${PERFIL_SO_LACO:-0}"
+# A mensagem do commit da tarefa: "titulo" (a descricao da tarefa), "conventional" (tipo pela
+# tabela PERFIL_COMMIT_TIPOS) ou "modelo" (PERFIL_COMMIT_MODELO, com {id}, {titulo}, {feature},
+# {historia} e {fase}). PERFIL_COMMIT_ID=1 poe o id da tarefa no titulo. O padrao e o de sempre:
+# a descricao, sem id e sem rodape.
+PERFIL_COMMIT_FORMATO="${PERFIL_COMMIT_FORMATO:-titulo}"
+PERFIL_COMMIT_MODELO="${PERFIL_COMMIT_MODELO:-{titulo\}}"
+PERFIL_COMMIT_ID="${PERFIL_COMMIT_ID:-0}"
 
 # Arrays so ganham valor padrao se o perfil nao os declarar; escrever conteudo aqui apagaria o
 # que o perfil declarou quando este lib for carregado duas vezes.
@@ -87,6 +94,12 @@ PERFIL_SO_LACO="${PERFIL_SO_LACO:-0}"
 # grava. Vazio por omissao: a exclusao local esconde do git, e esconder o que o time versiona
 # e o erro que ela nao pode cometer.
 [ -n "${PERFIL_EXCLUIR+x}" ]   || declare -a PERFIL_EXCLUIR=()
+# O tipo do Conventional Commits por secao ou fase da tarefa, em "chave=tipo", na ordem; vazio
+# usa a tabela padrao (Tests=test, Setup=chore, *=feat). E os rodapes do commit: "tarefa"
+# (Tarefa: T002) e "sessao" (Sessao: <id>). Com o portao desligado, "Portao: desligado" entra
+# sempre, declarado ou nao.
+[ -n "${PERFIL_COMMIT_TIPOS+x}" ]   || declare -a PERFIL_COMMIT_TIPOS=()
+[ -n "${PERFIL_COMMIT_RODAPES+x}" ] || declare -a PERFIL_COMMIT_RODAPES=()
 # O que a regra de nao-vazamento procura, por nome e por conteudo, nos arquivos rastreados.
 # So tem efeito com PERFIL_NAO_VAZAMENTO=1.
 [ -n "${PERFIL_NOMES_PLANEJAMENTO+x}" ] || declare -a PERFIL_NOMES_PLANEJAMENTO=(

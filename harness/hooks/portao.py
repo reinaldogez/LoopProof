@@ -48,6 +48,7 @@ import arvore
 import carga
 import casca
 import estado as estado_do_laco
+import mensagem as mensagem_do_commit
 import perfil as perfil_do_repositorio
 import procedencia
 import revisao
@@ -70,6 +71,11 @@ MARCADOR_DE_CODIGO = ".build-pending"
 REENTRADAS = ".stop-reentradas"
 LEMBRETE_DO_X = ".lembrete-do-x"
 COMMIT_DO_PORTAO = ".commit-do-portao"
+# Um `-m` por paragrafo: o titulo e, quando ha, o paragrafo de rodapes.
+COMMIT_EM_PARAGRAFOS = (
+    'paragrafos=(); for p in "$@"; do paragrafos+=(-m "$p"); done\n'
+    'git commit "${paragrafos[@]}"\n'
+)
 
 ERRO_DE_COMPILACAO = re.compile(r"error CS[0-9]")
 ASSERCAO = re.compile(r"Assert\.|Xunit\.Sdk")
@@ -690,9 +696,19 @@ class Portao:
             )
 
         tarefa = self._fila().fila().tarefa(self.tarefa)
-        mensagem = tarefa.descricao if tarefa is not None else self.tarefa
+        paragrafos = (
+            mensagem_do_commit.paragrafos(
+                tarefa,
+                self.perfil.commit,
+                self._fila().feature.nome,
+                self.entrada.sessao,
+            )
+            if tarefa is not None
+            else [self.tarefa]
+        )
+        mensagem = paragrafos[0]
         commit = casca.roda(
-            'git commit -m "$1"', mensagem, cwd=self.raiz, ambiente=self.comandos
+            COMMIT_EM_PARAGRAFOS, *paragrafos, cwd=self.raiz, ambiente=self.comandos
         )
         if not commit.ok:
             _diz(f"commit de {self.tarefa} falhou — a linha da tarefa volta para [ ].")

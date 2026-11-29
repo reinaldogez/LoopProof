@@ -280,7 +280,7 @@ for i in $(seq 1 "$max"); do
   # uma tentativa, e a próxima iteração retoma a tarefa com o que ficou na árvore. A terceira
   # tentativa bloqueia, e o bloqueio segue o caminho de sempre, logo abaixo.
   if [ "$so_laco" -eq 1 ]; then
-    fecho="$(fila_fecha_sem_portao "$tarefa" 2>"$rascunho/fecho.err")"
+    fecho="$(fila_fecha_sem_portao "$tarefa" "$sid" 2>"$rascunho/fecho.err")"
     case $? in
       0) ;;
       3)

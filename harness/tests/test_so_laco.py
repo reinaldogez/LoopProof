@@ -9,6 +9,7 @@ from pathlib import Path
 import fila
 import pytest
 from estado import BLOQUEADA, CONCLUIDA, Estado, caminho
+from mensagem import Regras
 
 RAIZ = Path(__file__).resolve().parents[2]
 FILA_DO_FIXTURE = (
@@ -123,3 +124,18 @@ def test_commit_recusado_devolve_a_linha_e_conta_tentativa(repo: Path) -> None:
     assert f"- [ ] {TAREFA} " in fila_atual
     assert _estado(repo).tentativas_de(TAREFA) == 1
     assert _git(repo, "log", "--oneline").count("\n") == 0
+
+
+def test_a_sessao_vai_no_rodape_quando_o_perfil_pede(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fila, "_regras_de_commit", lambda: Regras(rodapes=("sessao",)))
+    _marca(repo)
+    assert (
+        fila.main(
+            ["--raiz", str(repo), "--ignoravel", ".specify/*"]
+            + ["fecha-sem-portao", TAREFA, "abc"]
+        )
+        == 0
+    )
+    assert _git(repo, "log", "-1", "--format=%b") == "Sessao: abc\nPortao: desligado"

@@ -19,6 +19,7 @@ import revisao
 import segredo
 import turno
 from estado import BLOQUEADA, CONCLUIDA, EM_ANDAMENTO, Estado, caminho
+from mensagem import Regras
 from perfil import Perfil
 from portao import (
     AMBIENTE,
@@ -554,6 +555,25 @@ def test_tarefa_marcada_e_limpa_vira_commit_com_o_x_dentro(
     assert marcador.strip() == cenario.head()
     assert cenario.estado().estado_de(TAREFA) == CONCLUIDA
     assert not (cenario.ganchos / turno.NOME).exists()
+
+
+def test_o_commit_do_portao_segue_as_regras_de_mensagem_do_perfil(
+    cenario: Cenario,
+) -> None:
+    cenario.turno()
+    cenario.acrescenta()
+    cenario.marca()
+    regras = Regras(formato="conventional", com_id=True, rodapes=("tarefa", "sessao"))
+
+    assert _roda(cenario, cenario.perfil(commit=regras)) == LIBERA
+
+    assert (
+        _git(cenario.raiz, "log", "-1", "--pretty=%s")
+        .strip()
+        .startswith(f"feat: {TAREFA} Acrescentar `Calculadora.Metade`")
+    )
+    corpo = _git(cenario.raiz, "log", "-1", "--pretty=%b").strip()
+    assert corpo == f"Tarefa: {TAREFA}\nSessao: {SESSAO}"
 
 
 def test_x_em_outra_tarefa_recusa_o_turno(
