@@ -14,10 +14,13 @@
       "Write(**/.claude/settings.json)",
       "Edit(**/.claude/settings.local.json)",
       "Write(**/.claude/settings.local.json)",
+      "Edit(**/.loopproof/**)",
+      "Write(**/.loopproof/**)",
       "Edit(**/.git/**)",
       "Write(**/.git/**)",
       "Bash(*.claude/harness*)",
       "Bash(*.claude/agents*)",
+      "Bash(*.loopproof*)",
       "Bash(*.git/hooks*)"
     ]
   },

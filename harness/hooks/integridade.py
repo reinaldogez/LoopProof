@@ -29,6 +29,9 @@ from pathlib import Path
 
 HARNESS = Path(".claude") / "harness"
 AGENTES = Path(".claude") / "agents"
+# O perfil que o time versiona: a instalacao e copia dele, e a proxima reinstalacao traria para
+# dentro do portao o que a sessao tivesse escrito ali.
+PERFIL_VERSIONADO = Path(".loopproof")
 CONFIGURACOES = (
     Path(".claude") / "settings.json",
     Path(".claude") / "settings.local.json",
@@ -60,7 +63,7 @@ def _diretorio_do_git(raiz: Path, caminho: str) -> Path | None:
 
 def arquivos(raiz: Path) -> Iterator[tuple[str, Path]]:
     """Os arquivos da instalacao, com o nome que a conferencia mostra."""
-    for base in (raiz / HARNESS, raiz / AGENTES):
+    for base in (raiz / HARNESS, raiz / AGENTES, raiz / PERFIL_VERSIONADO):
         if base.is_dir():
             for arquivo in sorted(base.rglob("*")):
                 relativo = arquivo.relative_to(raiz)

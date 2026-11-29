@@ -2,6 +2,7 @@
 
 Uso, pela casca `instalar.sh`:
     uv run --no-project --quiet instalar.py <perfil> <caminho-do-repositorio>
+    uv run --no-project --quiet instalar.py --do-repositorio <caminho-do-repositorio>
     uv run --no-project --quiet instalar.py --listar
 
 O que a instalacao faz, e por que cada parte:
@@ -68,6 +69,14 @@ MODELO_DO_AGENTE = re.compile(r"^model: .*$", re.MULTILINE)
 # reinstalacao encontrou.
 REGISTRO_DOS_AGENTES = "agentes-instalados.json"
 AGENTES_EDITADOS = "agentes-editados"
+# Onde o repositorio guarda o proprio perfil: versionado, para o time revisar e todos rodarem o
+# mesmo, ou so dentro da instalacao, que ja fica fora do controle de versao.
+PERFIL_VERSIONADO = Path(".loopproof")
+PERFIL_LOCAL = Path(".claude") / "harness" / "perfil-local"
+ARQUIVO_DO_PERFIL = "perfil.sh"
+ARQUIVO_DO_CONTRATO = "contrato.md"
+ARQUIVO_DOS_PRECEDENTES = "precedentes.md"
+DO_REPOSITORIO = "--do-repositorio"
 
 INSTRUCAO_GITLEAKS = """\
 instalar: AVISO — gitleaks nao esta no caminho de busca desta maquina.
@@ -116,6 +125,67 @@ class Origens:
         )
 
 
+@dataclass(frozen=True)
+class OrigemDoPerfil:
+    """Os tres arquivos que descrevem um repositorio ao harness: perfil, contrato e precedentes.
+
+    Vem de uma pasta de perfis nomeados, como a do repositorio de prova, ou do proprio
+    repositorio consumidor, que nao precisa de nada gravado no harness para ser instalado.
+    """
+
+    descricao: str
+    perfil: Path
+    contrato: Path
+    precedentes: Path
+    prefixo_das_skills: str | None = None
+
+    @classmethod
+    def nomeada(cls, nome: str, origens: Origens) -> OrigemDoPerfil:
+        return cls(
+            descricao=nome,
+            perfil=origens.perfis / f"{nome}.perfil.sh",
+            contrato=origens.contratos / f"contrato-{nome}.md",
+            precedentes=origens.perfis / f"precedentes-{nome}.md",
+            prefixo_das_skills=f"{nome}-",
+        )
+
+    @classmethod
+    def na_pasta(cls, pasta: Path, descricao: str) -> OrigemDoPerfil:
+        return cls(
+            descricao=descricao,
+            perfil=pasta / ARQUIVO_DO_PERFIL,
+            contrato=pasta / ARQUIVO_DO_CONTRATO,
+            precedentes=pasta / ARQUIVO_DOS_PRECEDENTES,
+        )
+
+
+def origem_do_repositorio(destino: Path) -> OrigemDoPerfil:
+    """O perfil que o proprio repositorio traz: versionado ou so na instalacao, nunca os dois.
+
+    Com os dois presentes, qual vale seria uma regra escondida, e quem edita um deles veria o
+    laco seguir o outro sem aviso.
+    """
+    versionado = destino / PERFIL_VERSIONADO
+    local = destino / PERFIL_LOCAL
+    tem_versionado = (versionado / ARQUIVO_DO_PERFIL).is_file()
+    tem_local = (local / ARQUIVO_DO_PERFIL).is_file()
+    if tem_versionado and tem_local:
+        raise Recusa(
+            f"instalar: ha dois perfis neste repositorio, {PERFIL_VERSIONADO.as_posix()}/ "
+            f"e {PERFIL_LOCAL.as_posix()}/ — apague o que nao vale."
+        )
+    if tem_versionado:
+        return OrigemDoPerfil.na_pasta(versionado, f"{PERFIL_VERSIONADO.as_posix()}/")
+    if tem_local:
+        return OrigemDoPerfil.na_pasta(local, f"{PERFIL_LOCAL.as_posix()}/")
+    raise Recusa(
+        "instalar: este repositorio nao tem perfil — gere um pela janela (loopproof), ou grave "
+        f"{ARQUIVO_DO_PERFIL}, {ARQUIVO_DO_CONTRATO} e {ARQUIVO_DOS_PRECEDENTES} em "
+        f"{PERFIL_VERSIONADO.as_posix()}/ (versionado) ou em {PERFIL_LOCAL.as_posix()}/ "
+        "(so nesta maquina)."
+    )
+
+
 def _avisa(texto: str) -> None:
     print(texto, file=sys.stderr)
 
@@ -149,9 +219,8 @@ def _executavel(arquivo: Path) -> None:
 
 @dataclass
 class Instalacao:
-    nome_do_perfil: str
+    origem: OrigemDoPerfil
     destino: Path
-    origens: Origens
     excluir: list[str] = field(
         default_factory=lambda: [".claude/harness/", ".claude/settings.local.json"]
     )
@@ -162,19 +231,19 @@ class Instalacao:
 
     @property
     def perfil_de_origem(self) -> Path:
-        return self.origens.perfis / f"{self.nome_do_perfil}.perfil.sh"
+        return self.origem.perfil
 
     @property
     def contrato_de_origem(self) -> Path:
-        return self.origens.contratos / f"contrato-{self.nome_do_perfil}.md"
+        return self.origem.contrato
 
     @property
     def precedentes_de_origem(self) -> Path:
-        return self.origens.perfis / f"precedentes-{self.nome_do_perfil}.md"
+        return self.origem.precedentes
 
     def confere(self) -> None:
         if not self.perfil_de_origem.is_file():
-            raise Recusa(f"instalar: perfil desconhecido: {self.nome_do_perfil}")
+            raise Recusa(f"instalar: perfil desconhecido: {self.origem.descricao}")
         if not self.contrato_de_origem.is_file():
             raise Recusa(
                 f"instalar: falta o contrato do repositorio: {self.contrato_de_origem}"
@@ -243,7 +312,7 @@ class Instalacao:
             _copia(self.precedentes_de_origem, self.alvo / "precedentes.md")
         else:
             _avisa(
-                f"instalar: aviso — nao ha arquivo de precedentes para {self.nome_do_perfil}; "
+                f"instalar: aviso — nao ha arquivo de precedentes para {self.origem.descricao}; "
                 "o revisor rodara sem."
             )
 
@@ -254,12 +323,11 @@ class Instalacao:
         aninharia a origem dentro dele, e a copia de fora — a que o agente le — envelheceria
         para sempre enquanto a de dentro recebe o texto novo.
         """
-        if not skills.is_dir():
+        prefixo = self.origem.prefixo_das_skills
+        if prefixo is None or not skills.is_dir():
             return
         for skill in sorted(skills.iterdir()):
-            if not skill.is_dir() or not skill.name.startswith(
-                f"{self.nome_do_perfil}-"
-            ):
+            if not skill.is_dir() or not skill.name.startswith(prefixo):
                 continue
             destino = self.destino / ".claude" / "skills" / skill.name
             if destino.exists():
@@ -427,6 +495,13 @@ def _lista(origens: Origens) -> str:
     )
 
 
+def _instalacao(origem: str, repositorio: str, origens: Origens) -> Instalacao:
+    destino = Path(casca.caminho_nativo(repositorio))
+    if origem == DO_REPOSITORIO:
+        return Instalacao(origem_do_repositorio(destino), destino)
+    return Instalacao(OrigemDoPerfil.nomeada(origem, origens), destino)
+
+
 def main(argv: list[str]) -> int:
     origens = Origens.do_ambiente(dict(os.environ))
     if argv == ["--listar"]:
@@ -434,10 +509,11 @@ def main(argv: list[str]) -> int:
         return 0
     if len(argv) != 2 or not all(argv):
         _avisa("uso: instalar.sh <perfil> <caminho-do-repositorio>")
+        _avisa(f"     instalar.sh {DO_REPOSITORIO} <caminho-do-repositorio>")
         _avisa(_lista(origens).rstrip("\n"))
         return 1
-    instalacao = Instalacao(argv[0], Path(casca.caminho_nativo(argv[1])), origens)
     try:
+        instalacao = _instalacao(argv[0], argv[1], origens)
         instalacao.executa()
     except Recusa as recusa:
         _avisa(str(recusa))
@@ -447,7 +523,7 @@ def main(argv: list[str]) -> int:
     except perfil_do_repositorio.PerfilInvalido as erro:
         _avisa(f"instalar: {erro}")
         return 1
-    print(f"instalar: perfil {argv[0]} instalado em {argv[1]}")
+    print(f"instalar: perfil {instalacao.origem.descricao} instalado em {argv[1]}")
     print(
         "instalar: verifique o HEAD antes da primeira rodada — "
         f"{(AQUI / 'verificar-nao-vazamento.sh').as_posix()} {argv[1]}"

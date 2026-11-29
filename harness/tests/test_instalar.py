@@ -287,7 +287,8 @@ def test_reinstalar_substitui_a_skill_em_vez_de_aninhar(
     (origem / "speckit-referencia").mkdir(parents=True)
     skill = origem / "speckit-referencia" / "SKILL.md"
     instalacao = instalar.Instalacao(
-        "speckit", repo, instalar.Origens(PERFIS, CONTRATOS)
+        instalar.OrigemDoPerfil.nomeada("speckit", instalar.Origens(PERFIS, CONTRATOS)),
+        repo,
     )
     for versao in ("v1", "v2", "v3"):
         skill.write_text(versao, encoding="utf-8")
@@ -322,3 +323,70 @@ def test_reinstalar_conserva_as_escolhas_de_quem_opera(repo: Path) -> None:
     }
     tarefa = repo / ".claude" / "agents" / "task-reviewer.md"
     assert "\nmodel: claude-haiku-5-5\n" in tarefa.read_text(encoding="utf-8")
+
+
+def _perfil_na_pasta(pasta: Path) -> None:
+    pasta.mkdir(parents=True, exist_ok=True)
+    (pasta / "perfil.sh").write_text(
+        (PERFIS / "speckit.perfil.sh").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (pasta / "contrato.md").write_bytes(b"# contrato do repositorio\n")
+    (pasta / "precedentes.md").write_bytes(b"# precedentes\n")
+
+
+def test_o_perfil_versionado_no_repositorio_instala_sem_pasta_de_perfis(
+    repo: Path,
+) -> None:
+    _perfil_na_pasta(repo / ".loopproof")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "perfil do laco")
+
+    assert instalar.main(["--do-repositorio", str(repo)]) == 0
+
+    harness = repo / ".claude" / "harness"
+    assert (
+        (harness / "contrato.md")
+        .read_bytes()
+        .endswith(b"\n\n---\n\n# contrato do repositorio\n")
+    )
+    assert (harness / "precedentes.md").read_text(encoding="utf-8") == "# precedentes\n"
+    assert (harness / "perfil.sh").read_bytes() == (
+        repo / ".loopproof" / "perfil.sh"
+    ).read_bytes()
+    assert _git(repo, "status", "--porcelain") == ""
+    assert not any(".loopproof" in linha for linha in _exclude(repo))
+
+
+def test_o_perfil_local_fica_dentro_da_instalacao_e_fora_do_git(repo: Path) -> None:
+    _perfil_na_pasta(repo / ".claude" / "harness" / "perfil-local")
+
+    assert instalar.main(["--do-repositorio", str(repo)]) == 0
+    assert instalar.main(["--do-repositorio", str(repo)]) == 0
+
+    harness = repo / ".claude" / "harness"
+    assert (harness / "perfil-local" / "perfil.sh").is_file()
+    assert (
+        (harness / "contrato.md")
+        .read_bytes()
+        .endswith(b"\n\n---\n\n# contrato do repositorio\n")
+    )
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+def test_dois_perfis_no_repositorio_recusam_a_instalacao(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _perfil_na_pasta(repo / ".loopproof")
+    _perfil_na_pasta(repo / ".claude" / "harness" / "perfil-local")
+
+    assert instalar.main(["--do-repositorio", str(repo)]) == 1
+    assert "dois perfis" in capsys.readouterr().err
+    assert not (repo / ".claude" / "harness" / "perfil.sh").exists()
+
+
+def test_repositorio_sem_perfil_diz_onde_grava_lo(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert instalar.main(["--do-repositorio", str(repo)]) == 1
+    erro = capsys.readouterr().err
+    assert ".loopproof/" in erro and ".claude/harness/perfil-local/" in erro

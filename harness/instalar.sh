@@ -4,6 +4,7 @@
 # fazer quando falta o `uv`.
 #
 # Uso: harness/instalar.sh <perfil> <caminho-do-repositorio>
+#      harness/instalar.sh --do-repositorio <caminho-do-repositorio>
 #      harness/instalar.sh --listar
 set -uo pipefail
 

@@ -128,6 +128,9 @@ junto, no mesmo commit.
 - **A instalação não toca no versionado.** Árvore limpa depois de instalar, `CLAUDE.md` do
   time intacto e nenhum criado, nenhuma configuração de sessão registrando o portão, e a
   exclusão local restrita a `.claude/harness/` e ao que o harness instala.
+- **Instalar pelo pacote dá a mesma instalação.** A roda construída da cópia local, sem rede,
+  rodada pelo `uv` com o perfil versionado em `.loopproof/` e sem pasta de perfis, instala
+  arquivo por arquivo o que o `instalar.sh` do clone instala com o perfil nomeado.
 
 ## A injeção de falha
 

@@ -1,0 +1,38 @@
+"""Ponto de entrada do pacote `loopproof`, o comando que o `uvx` roda sem clone.
+
+Uso:
+    loopproof [repositorio]                      # abre a janela
+    loopproof instalar <perfil> <repositorio>    # instala sem janela, como o instalar.sh
+
+Os modulos do harness se importam pelo diretorio em que estao, como fazem dentro do clone e
+dentro de uma instalacao; aqui o diretorio e o do pacote.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+
+
+def _no_caminho_de_importacao() -> None:
+    for diretorio in (AQUI / "hooks", AQUI):
+        if str(diretorio) not in sys.path:
+            sys.path.insert(0, str(diretorio))
+
+
+def main(argv: list[str] | None = None) -> int:
+    argumentos = sys.argv[1:] if argv is None else argv
+    _no_caminho_de_importacao()
+    if argumentos[:1] == ["instalar"]:
+        import instalar
+
+        return instalar.main(argumentos[1:])
+    import tela
+
+    return tela.main(argumentos)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

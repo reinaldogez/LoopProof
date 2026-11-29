@@ -42,6 +42,7 @@ pedido sobre um consumidor. O trabalho continua sendo em `harness/`.
 | Caminho | O quê |
 |---|---|
 | `harness/` | o produto — ganchos, bibliotecas, laço, revisor, contratos, perfis, instalador |
+| `pyproject.toml` | o `harness/` como o pacote `loopproof`, que o `uvx` roda sem clone |
 | `fixture/` | o repositório de prova: molde descartável onde o harness é verificado antes de tocar num repo real |
 | `exemplos/` | artefatos de planejamento de serviços já executados — **referência histórica, nunca fila ativa** |
 

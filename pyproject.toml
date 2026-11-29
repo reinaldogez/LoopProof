@@ -1,0 +1,40 @@
+# O harness como pacote que o `uv` roda sem clone:
+#
+#     uvx --from git+https://github.com/reinaldogez/LoopProof@<versao> loopproof
+#
+# A pasta `harness/` vira o pacote `loopproof` inteira e sem mudar de forma: o instalador acha
+# os artefatos ao lado de si, como acha dentro do clone, e o `instalar.sh` do clone continua
+# sendo o mesmo caminho. Ficam de fora os testes e o que so serve para calibrar os revisores a
+# partir do clone.
+[project]
+name = "loopproof"
+version = "2.0.0.dev0"
+description = "Harness do laco de implementacao para repositorios que planejam com o Spec Kit"
+requires-python = ">=3.12"
+dependencies = ["PySide6>=6.8"]
+
+[project.scripts]
+loopproof = "loopproof.entrada:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["harness"]
+exclude = [
+  "harness/tests",
+  "harness/corpus",
+  "harness/corpus-tarefa",
+  "harness/aferir-revisor.py",
+  "harness/aferir-revisor.sh",
+  "harness/calibrar-revisor.sh",
+]
+
+[tool.hatch.build.targets.wheel.sources]
+"harness" = "loopproof"
+
+# Rodado de uma pasta (`uvx --from .`), o `uv` so reconstroi o pacote quando um destes muda;
+# sem a segunda linha, mudar um gancho e rodar de novo usaria a roda antiga.
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "harness/**/*" }]

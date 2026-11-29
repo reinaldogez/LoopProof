@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 
 from apoio import (
@@ -11,9 +12,11 @@ from apoio import (
     acrescenta_texto,
     apaga,
     git,
+    integridade_do_harness,
     le_bruto,
     para_bash,
     roda_bash,
+    roda_linha,
 )
 
 
@@ -226,4 +229,92 @@ def test_o_marcador_de_codigo_le_o_caminho_do_objeto_certo(prova: Prova) -> None
         le_bruto(marcador).count("\n") == 1,
         "arquivo que nao e codigo nao entra no marcador",
         le_bruto(marcador).replace("\n", " "),
+    )
+
+
+def test_instalar_pelo_pacote_da_a_mesma_instalacao_que_o_clone(prova: Prova) -> None:
+    # Quem instala sem clone roda o harness empacotado, e o perfil vem do proprio repositorio,
+    # versionado em `.loopproof/`. A instalacao tem de sair igual, arquivo por arquivo, a que o
+    # `instalar.sh` do clone faz com o perfil nomeado: a mesma foto que o laco confere antes e
+    # depois de cada sessao. Duas copias limpas do repositorio materializado, uma para cada
+    # caminho, porque a materializacao escreve no perfil instalado.
+    base = prova.repo.irmao("pacote")
+    apaga(base)
+    base.mkdir(parents=True)
+    pelo_clone, pelo_pacote = base / "clone", base / "pacote"
+    for copia in (pelo_clone, pelo_pacote):
+        git(base, "clone", "-q", str(prova.destino), str(copia))
+        git(copia, "config", "user.email", "fixture@local")
+        git(copia, "config", "user.name", "Fixture")
+
+    feito = roda_bash(
+        RAIZ / "harness" / "instalar.sh",
+        prova.perfil,
+        para_bash(pelo_clone),
+        cwd=base,
+        ambiente=prova.ambiente.com(
+            HARNESS_PERFIS_DIR=para_bash(FIXTURE / "perfis"),
+            HARNESS_CONTRATOS_DIR=para_bash(FIXTURE / "contratos"),
+        ),
+    )
+    prova.espera_saida(
+        0, feito.codigo, "o instalar.sh do clone instala a copia de referencia"
+    )
+
+    versionado = pelo_pacote / ".loopproof"
+    versionado.mkdir()
+    for origem, destino in (
+        (FIXTURE / "perfis" / f"{prova.perfil}.perfil.sh", "perfil.sh"),
+        (FIXTURE / "contratos" / f"contrato-{prova.perfil}.md", "contrato.md"),
+        (FIXTURE / "perfis" / f"precedentes-{prova.perfil}.md", "precedentes.md"),
+    ):
+        shutil.copyfile(origem, versionado / destino)
+    git(pelo_pacote, "add", ".loopproof")
+    git(pelo_pacote, "commit", "-q", "-m", "perfil do laco versionado")
+
+    rodas = base / "rodas"
+    feito = roda_linha(
+        'uv build --wheel --offline --quiet --out-dir "$1" "$2"',
+        para_bash(rodas),
+        para_bash(RAIZ),
+        cwd=base,
+        ambiente=prova.ambiente.com(),
+    )
+    prova.espera_saida(0, feito.codigo, "o harness empacota sem rede")
+    roda = next(rodas.glob("loopproof-*.whl"), None)
+    prova.confere(
+        roda is not None, "o pacote sai como uma roda", "nenhuma roda em rodas/"
+    )
+    if roda is None:
+        return
+    feito = roda_linha(
+        'uv tool run --offline --from "$1" loopproof instalar --do-repositorio "$2"',
+        para_bash(roda),
+        para_bash(pelo_pacote),
+        cwd=base,
+        ambiente=prova.ambiente.com(),
+    )
+    prova.saida = feito.texto
+    prova.espera_saida(
+        0, feito.codigo, "o pacote instala com o perfil versionado no repositorio"
+    )
+
+    foto = integridade_do_harness.foto
+    referencia = foto(pelo_clone)
+    instalada = {
+        nome: resumo
+        for nome, resumo in foto(pelo_pacote).items()
+        if not nome.startswith(".loopproof/")
+    }
+    diferencas = integridade_do_harness.mudancas(referencia, instalada)
+    prova.confere(
+        not diferencas,
+        "instalar pelo pacote da a mesma instalacao que o instalar.sh do clone",
+        " | ".join(diferencas[:4]),
+    )
+    sujeira = git(pelo_pacote, "status", "--porcelain")
+    prova.confere(
+        not sujeira,
+        "a instalacao pelo pacote nao suja a arvore",
+        sujeira.split("\n")[0],
     )

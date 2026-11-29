@@ -139,10 +139,7 @@ def apaga(caminho: Path) -> None:
     if caminho.is_symlink() or caminho.is_file():
         caminho.unlink()
     elif caminho.exists():
-        if sys.version_info >= (3, 12):
-            shutil.rmtree(caminho, onexc=_libera)
-        else:
-            shutil.rmtree(caminho, onerror=_libera)
+        shutil.rmtree(caminho, onexc=_libera)
 
 
 def le_bruto(arquivo: Path) -> str:
@@ -191,6 +188,10 @@ def _carrega(nome: str, arquivo: Path) -> ModuleType:
 
 # O estado do laco e lido e semeado pelo mesmo auxiliar que o duble do agente usa.
 estado_da_travessia = _carrega("estado_da_travessia", FIXTURE / "estado.py")
+# A foto da instalacao, a mesma que o laco tira antes e depois de cada sessao.
+integridade_do_harness = _carrega(
+    "integridade_do_harness", RAIZ / "harness" / "hooks" / "integridade.py"
+)
 
 
 # ---- o ambiente: dubles e caminhos de busca --------------------------------------------------

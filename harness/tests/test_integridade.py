@@ -18,6 +18,9 @@ RECUSAS_DA_INSTALACAO = (
     "Edit(**/.claude/settings.json)",
     "Write(**/.claude/settings.local.json)",
     "Edit(**/.git/**)",
+    "Edit(**/.loopproof/**)",
+    "Write(**/.loopproof/**)",
+    "Bash(*.loopproof*)",
     "Bash(*.claude/harness*)",
     "Bash(*.git/hooks*)",
 )
@@ -118,3 +121,11 @@ def test_sem_as_linhas_do_auto_commit_a_configuracao_continua_json(
     recusas = json.loads(sem)["permissions"]["deny"]
     assert not any("auto-commit" in recusa for recusa in recusas)
     assert set(RECUSAS_DA_INSTALACAO) <= set(recusas)
+
+
+def test_o_perfil_versionado_entra_na_foto(instalado: Path) -> None:
+    (instalado / ".loopproof").mkdir()
+    (instalado / ".loopproof" / "perfil.sh").write_text("x\n", encoding="utf-8")
+    antes = foto(instalado)
+    (instalado / ".loopproof" / "perfil.sh").write_text("y\n", encoding="utf-8")
+    assert mudancas(antes, foto(instalado)) == ["alterado: .loopproof/perfil.sh"]
