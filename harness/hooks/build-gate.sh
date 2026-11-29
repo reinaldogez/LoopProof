@@ -633,11 +633,30 @@ if [ "$turn_loop" -eq 1 ]; then
     echo "build-gate: preparado para commit de ${turn_task}:" >&2
     printf '  %s\n' $staged >&2
 
-    # A varredura de nao-vazamento NAO roda aqui. Ela e uma camada so, e essa camada e o
-    # gancho nativo de pre-commit do controle de versao: e a unica que sobrevive sem o
-    # harness, a unica que cobre commit feito a mao, e ela dispara tambem para o commit
-    # emitido logo abaixo. O caminho de commit recusado ja devolve a linha da tarefa para
-    # `[ ]` e conta a tentativa, com a saida do gancho no fluxo de erro.
+    # A regra de nao-vazamento — arquivo de planejamento no commit — NAO roda aqui. Ela e o
+    # gancho nativo de pre-commit, que dispara tambem para o commit emitido logo abaixo; o
+    # caminho de commit recusado ja devolve a linha da tarefa para `[ ]` e conta a tentativa.
+    #
+    # O comentario que cita procedencia roda aqui, e so aqui: e regra do codigo que o laco
+    # escreve, e no pre-commit ela recusaria tambem o commit que uma pessoa do time faz a mao.
+    # Vem antes do segredo por custo — le so as linhas acrescentadas — e porque o que ela acusa
+    # o agente corrige sozinho.
+    procedencia="$(procedencia_no_indice)"
+    case $? in
+      0) ;;
+      1)
+        echo "build-gate: comentario cita procedencia de planejamento — commit abortado, a linha de ${turn_task} volta para [ ]." >&2
+        printf '%s\n' "$procedencia" | sed 's/^/  /' >&2
+        echo "build-gate: o comentario explica a razao tecnica; de onde a decisao veio fica no planejamento." >&2
+        rm -f "$(review_pending_path "$here")"
+        devolve_tarefa "$queue" "$turn_task"
+        reter_ou_bloquear "comentario cita procedencia: $(printf '%s' "$procedencia" | head -n1)"
+        ;;
+      *)
+        echo "build-gate: nao foi possivel conferir a procedencia dos comentarios — turno retido." >&2
+        exit 2
+        ;;
+    esac
 
     # Varredura deterministica de segredo, antes da revisao por modelo. A ordem e por custo
     # e por confiabilidade: regex e entropia decidem em milissegundos e nao erram a chave

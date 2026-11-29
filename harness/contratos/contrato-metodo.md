@@ -55,7 +55,12 @@ definições de automação, arquivos de contêiner:
    seção tal". Exemplo do que fazer: um comentário que diga a razão técnica direta, como
    "relança para que o consumidor reentregue a mensagem".
 
-Nenhuma das duas é detectável pelo compilador. São responsabilidade de quem escreve.
+Nenhuma das duas é detectável pelo compilador. A segunda o portão confere nas linhas que o
+turno acrescenta: um comentário com `T012`, `FR-003`, `SC-002`, `CHK004`, `US1`, `User Story 2`
+ou o nome de um arquivo do planejamento (`spec.md`, `plan.md`, `tasks.md` e os vizinhos) recusa
+o commit e conta tentativa. Identificador em código ou em texto literal não conta, nem o que
+está em `specs/`, `.specify/` e Markdown, que existem para citar o planejamento. A primeira é
+só de quem escreve.
 
 ## Gate de conclusão de tarefa
 
@@ -66,13 +71,13 @@ executadas pelo gate: execute cada uma você mesmo antes de marcar o `[X]` da ta
 reporte a saída. Não pedir aprovação humana antes de editar.
 
 O gate pode devolver a linha da tarefa de `[X]` para `[ ]` quando recusa o commit — índice
-vazio, vazamento estrutural, segredo no índice, finding de revisão, ou falha do próprio
-commit. Isso não é alguém desfazendo o trabalho: leia a mensagem no fluxo de erro, corrija a
+vazio, comentário que cita procedência, segredo no índice, finding de revisão, ou falha do
+próprio commit. Isso não é alguém desfazendo o trabalho: leia a mensagem no fluxo de erro, corrija a
 causa, marque o `[X]` de novo.
 
 Cada reprovação por veredito de código conta uma tentativa na tarefa. Na terceira, o laço
 grava a tarefa como bloqueada, com o resumo da causa, e o turno é liberado. Isto vale igual
-para build, estilo, teste, vazamento, segredo, revisão e checkbox de outra tarefa: um só teto,
+para build, estilo, teste, procedência, segredo, revisão e checkbox de outra tarefa: um só teto,
 um só significado.
 
 A varredura de segredo é **fail-closed**: se a ferramenta que a executa não estiver na máquina,

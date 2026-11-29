@@ -45,13 +45,24 @@ pedido sobre um consumidor. O trabalho continua sendo em `harness/`.
 | `fixture/` | o repositório de prova: molde descartável onde o harness é verificado antes de tocar num repo real |
 | `exemplos/` | artefatos de planejamento de serviços já executados — **referência histórica, nunca fila ativa** |
 
-## Regra de não-vazamento — não vale aqui
+## Duas regras que parecem uma
 
-Os repositórios consumidores do harness excluem os artefatos de planejamento do controle de
-versão, porque são entregáveis avaliados. **Este repositório é o contraexemplo:** ele versiona
-`harness/`, `fixture/` e este próprio arquivo de propósito. A regra de não-vazamento é variável
-de perfil (`PERFIL_NAO_VAZAMENTO` no arquivo de perfil), não invariante de método, e aqui ela
-está desligada — não existe perfil instalado na raiz.
+O harness separa duas regras que já viveram juntas:
+
+- **Arquivo de planejamento no commit (não-vazamento).** Existe onde o planejamento é excluído
+  do controle de versão, porque é entregável avaliado. É variável de perfil
+  (`PERFIL_NAO_VAZAMENTO`, com os nomes em `PERFIL_NOMES_PLANEJAMENTO`) e mora no pre-commit.
+  **Desligada em todo consumidor Spec Kit**, que versiona `specs/`, `.specify/` e o
+  `CLAUDE.md` do time.
+- **Comentário que cita procedência.** Invariante de método, ligada em todo consumidor: o
+  portão recusa o commit cujo comentário acrescentado cite `T012`, `FR-003`, `SC-002`, `US1` ou
+  um arquivo do planejamento. Mora no portão, e não no pre-commit, para não recusar o commit
+  que uma pessoa do time faz à mão.
+
+**Este repositório é o contraexemplo das duas como gancho:** ele versiona `harness/`,
+`fixture/` e este próprio arquivo de propósito, e não tem perfil instalado na raiz. O
+invariante de comentário continua valendo aqui (ver abaixo), como responsabilidade de quem
+escreve.
 
 Consequência prática: nenhum gancho do harness está registrado para este repositório. Não há
 `Stop` que compile, não há guarda de pré-commit, não há contagem de tentativa. `git commit`

@@ -25,8 +25,9 @@ PERFIL_FATOS="${PERFIL_FATOS:-}"
 PERFIL_ALVO="${PERFIL_ALVO:-}"
 # Modo de selecao de suite: "todas" | "referencia".
 PERFIL_SUITES_MODO="${PERFIL_SUITES_MODO:-todas}"
-# Regra de nao-vazamento: 1 liga as varreduras, 0 desliga. Repositorio que versiona os
-# proprios artefatos de metodo declara 0.
+# Regra de nao-vazamento: arquivo de planejamento no commit. 1 liga, 0 desliga. Repositorio
+# que versiona o planejamento — todo consumidor Spec Kit — declara 0. A regra do comentario
+# que cita procedencia e outra, e nao depende desta: ela vale sempre, no portao.
 PERFIL_NAO_VAZAMENTO="${PERFIL_NAO_VAZAMENTO:-0}"
 # Varredura deterministica de segredo no indice: 1 exige, 0 dispensa.
 #
@@ -57,6 +58,23 @@ PERFIL_REENTRADA_TETO="${PERFIL_REENTRADA_TETO:-6}"
 # Tarefas que o laco nunca executa, qualificadas pela feature (`001-x/T007`): os ids do Spec
 # Kit recomecam em T001 a cada tasks.md, entao um id sozinho seria ambiguo.
 [ -n "${PERFIL_MANUAL+x}" ]    || declare -a PERFIL_MANUAL=()
+# Saida de compilacao que nunca entra num commit de tarefa nem suja a arvore para o laco, em
+# padrao de `case` contra o caminho relativo a raiz. O padrao e o do .NET, a unica pilha que o
+# portao conhece hoje; o estado local do Spec Kit e do harness nao entra aqui, porque nao
+# varia de repositorio para repositorio.
+[ -n "${PERFIL_IGNORAVEL+x}" ] || declare -a PERFIL_IGNORAVEL=(
+  'bin' 'bin/*' '*/bin' '*/bin/*' 'obj' 'obj/*' '*/obj' '*/obj/*'
+  'publish/*' '*/publish/*' '*.zip'
+)
+# Linhas a mais na exclusao local do repositorio, alem dos arquivos que o proprio instalador
+# grava. Vazio por omissao: a exclusao local esconde do git, e esconder o que o time versiona
+# e o erro que ela nao pode cometer.
+[ -n "${PERFIL_EXCLUIR+x}" ]   || declare -a PERFIL_EXCLUIR=()
+# O que a regra de nao-vazamento procura, por nome e por conteudo, nos arquivos rastreados.
+# So tem efeito com PERFIL_NAO_VAZAMENTO=1.
+[ -n "${PERFIL_NOMES_PLANEJAMENTO+x}" ] || declare -a PERFIL_NOMES_PLANEJAMENTO=(
+  'CLAUDE.md' '.specify' '.claude'
+)
 
 # ---- Carga ----------------------------------------------------------------------------
 

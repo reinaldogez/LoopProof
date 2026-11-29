@@ -12,6 +12,11 @@
 # quem a dispara e o proprio controle de versao. A implementacao dos padroes continua uma
 # so, em `leak_scan_staged`, e este arquivo apenas a invoca.
 #
+# So a regra de arquivo de planejamento mora aqui, e ela e do perfil: com
+# `PERFIL_NAO_VAZAMENTO=0`, o caso de todo consumidor Spec Kit, o gancho passa direto. O
+# comentario que cita procedencia e conferido no portao, e nao aqui, porque este gancho vale
+# tambem para o commit que uma pessoa faz a mao no mesmo clone.
+#
 # Falhar aqui recusa o commit. Quando quem commitava era o portao, o caminho de commit
 # recusado devolve a tarefa para em-andamento, conta a tentativa e imprime esta saida.
 set -uo pipefail

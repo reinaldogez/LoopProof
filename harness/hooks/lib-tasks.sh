@@ -131,45 +131,88 @@ vermelho_esperado() { _fila vermelho-esperado "$1" "$2"; }
 # concordar: o que o portao recusa preparar, e o que a pre-condicao de arvore limpa aceita
 # encontrar. Se elas discordarem, saida de compilacao no diretorio de trabalho impede toda
 # rodada de comecar, mesmo sem poder entrar em commit nenhum.
+#
+# Fixo aqui fica so o que e local por natureza em todo consumidor: o diretorio do harness, a
+# configuracao local do agente e o estado local do Spec Kit, que o proprio `.specify/.gitignore`
+# ja exclui. O resto de `.specify/` e `specs/` e planejamento versionado e nunca e ignoravel:
+# uma edicao pendente ali entraria no commit da tarefa tanto quanto uma de codigo. A saida de
+# compilacao vem do perfil, porque muda de pilha para pilha.
 caminho_ignoravel() {
   case "$1" in
-    */bin/*|*/obj/*|bin/*|obj/*|*/publish/*|publish/*|*.zip) return 0 ;;
-    .specify/*|*/.specify/*|.claude/*|*/.claude/*) return 0 ;;
-    */bin|bin|*/obj|obj) return 0 ;;
+    .claude/harness|.claude/harness/*|.claude/settings.local.json) return 0 ;;
+    .specify/feature.json|.specify/extensions/*/local-config.yml) return 0 ;;
+    .specify/integrations/packages|.specify/integrations/packages/*) return 0 ;;
   esac
+  local padrao
+  for padrao in "${PERFIL_IGNORAVEL[@]:-}"; do
+    [ -n "$padrao" ] || continue
+    # shellcheck disable=SC2254 # o padrao do perfil e glob de proposito
+    case "$1" in $padrao) return 0 ;; esac
+  done
   return 1
 }
 
-# leak_scan_staged — roda os tres checks de nao-vazamento contra o indice atual. Imprime o
-# que achou no stderr e retorna nao-zero se houver vazamento.
+# procedencia_no_indice — 0 quando nenhum comentario acrescentado no indice cita procedencia
+# de planejamento; 1 quando cita, com um achado por linha na saida. Outro codigo e falha de
+# leitura, e quem chama retem sem culpar a tarefa.
 #
-# A regra de nao-vazamento e variavel de perfil, nao invariante de metodo: ela existe onde os
-# artefatos de planejamento sao excluidos do controle de versao, e nao existe no repositorio
-# que versiona o proprio metodo. Perfil com a regra desligada devolve limpo sem varrer nada.
+# Vale com o planejamento versionado ou nao: e o invariante de comentario, e nao a regra de
+# nao-vazamento. Roda no portao, e nao no pre-commit, porque o pre-commit fica no diretorio de
+# ganchos do git e recusaria tambem o commit que uma pessoa faz a mao naquele clone — o time
+# passaria a esbarrar num laco que nao precisa conhecer.
+procedencia_no_indice() {
+  local raiz
+  if ! fila_disponivel; then
+    echo "lib-tasks: uv nao esta no caminho de busca — a procedencia nao pode ser conferida." >&2
+    return 127
+  fi
+  raiz="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$_lib_tasks_dir/procedencia.py" \
+    --raiz "$raiz" indice
+}
+
+# _padrao_de_nomes — os nomes de PERFIL_NOMES_PLANEJAMENTO como uma alternativa de regex
+# estendida, com o ponto escapado.
+_padrao_de_nomes() {
+  local nome padrao=""
+  for nome in "${PERFIL_NOMES_PLANEJAMENTO[@]:-}"; do
+    [ -n "$nome" ] || continue
+    nome="${nome//./\.}"
+    padrao="${padrao:+$padrao|}$nome"
+  done
+  printf '%s' "$padrao"
+}
+
+# leak_scan_staged — a regra de nao-vazamento: nenhum arquivo rastreado tem nome ou conteudo
+# que cite os caminhos de planejamento do perfil. Imprime o que achou no stderr e retorna
+# nao-zero se houver vazamento.
 #
-# Os checks 1 e 2 varrem o repositorio inteiro, nao o diff preparado, entao uma violacao
+# A regra e variavel de perfil, nao invariante de metodo: ela existe onde os artefatos de
+# planejamento sao excluidos do controle de versao, e nao existe onde eles sao versionados —
+# todo consumidor Spec Kit. Perfil com a regra desligada devolve limpo sem varrer nada.
+#
+# As duas varreduras cobrem o repositorio inteiro, nao o diff preparado, entao uma violacao
 # pre-existente reprova todo commit ate ser saneada. Isso e deliberado — mas significa que
 # instalar o harness num repositorio com historico exige varrer o HEAD antes da primeira
 # rodada, e sanear em tarefa propria se acusar.
 leak_scan_staged() {
   [ "${PERFIL_NAO_VAZAMENTO:-0}" = "1" ] || return 0
-  local leak=0 hits1 hits2 hits3
-  hits1="$(git ls-files | grep -E 'CLAUDE\.md|\.specify|\.claude' || true)"
+  local leak=0 padrao hits1 hits2
+  padrao="$(_padrao_de_nomes)"
+  if [ -z "$padrao" ]; then
+    echo "leak: PERFIL_NAO_VAZAMENTO=1 sem nenhum nome em PERFIL_NOMES_PLANEJAMENTO." >&2
+    return 1
+  fi
+  hits1="$(git ls-files | grep -E "$padrao" || true)"
   if [ -n "$hits1" ]; then
     echo "leak: nomes rastreados citam caminhos de planejamento:" >&2
     printf '%s\n' "$hits1" >&2
     leak=1
   fi
-  hits2="$(git ls-files -z | xargs -r -0 grep -lE '\.claude|\.specify|CLAUDE\.md' 2>/dev/null || true)"
+  hits2="$(git ls-files -z | xargs -r -0 grep -lE "$padrao" 2>/dev/null || true)"
   if [ -n "$hits2" ]; then
     echo "leak: conteudo rastreado cita caminhos de planejamento:" >&2
     printf '%s\n' "$hits2" >&2
-    leak=1
-  fi
-  hits3="$(git diff --cached | grep -E 'plan §|service-spec §|naming §|spec §|research §|\(D[0-9]\)|\bT[0-9]{2}\b' || true)"
-  if [ -n "$hits3" ]; then
-    echo "leak: diff preparado carrega marcadores de processo:" >&2
-    printf '%s\n' "$hits3" >&2
     leak=1
   fi
   return "$leak"

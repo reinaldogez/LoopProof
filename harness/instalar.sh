@@ -11,11 +11,13 @@
 #   * monta `<repo>/CLAUDE.md` juntando o contrato de metodo, identico em todo repositorio,
 #     ao contrato daquele repositorio;
 #   * instala o gancho nativo de pre-commit, que e a camada unica de nao-vazamento;
-#   * acrescenta as entradas de exclusao local, para que nada disso seja versionado.
+#   * exclui do controle de versao, localmente, exatamente os arquivos que gravou.
 #
-# A exclusao e sempre local e estrutural, nunca por arquivo de ignore rastreado: um arquivo
-# rastreado que nomeasse os caminhos de planejamento ja seria o vazamento que ele deveria
-# impedir.
+# A exclusao e sempre local, nunca por arquivo de ignore rastreado: o time nao precisa saber
+# que o laco existe, e um `.gitignore` alterado seria o harness no historico dele. E ela e
+# por arquivo, e nao por diretorio: `.claude/` e `.specify/` guardam o que o time versiona —
+# as skills e comandos do Spec Kit, a memoria do projeto —, e excluir o diretorio inteiro
+# esconderia do `git status` o arquivo novo que alguem do time criasse ali.
 #
 # O criterio de aceite da portabilidade e que este script baste — instalar num repositorio
 # novo sem editar nenhum `.sh` do harness. Se algum `.sh` precisar de edicao, o que forcou a
@@ -73,6 +75,11 @@ fi
 alvo="$destino/.claude"
 mkdir -p "$alvo/hooks" "$alvo/agents" "$alvo/skills"
 
+# O que a instalacao grava, relativo a raiz, para a exclusao local. O diretorio do harness e a
+# configuracao local do agente entram sempre: o laco escreve estado e logs no primeiro, e o
+# segundo e local por definicao do proprio agente.
+excluir=('.claude/harness/' '.claude/settings.local.json' '.claude/hooks/')
+
 # Ganchos e bibliotecas. O gancho nativo de pre-commit nao vai para `.claude/`: ele e
 # instalado direto no diretorio de ganchos do controle de versao, mais abaixo.
 for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh lib-gitleaks.sh lib-turno.sh lib-desfecho.sh mark-build-pending.sh; do
@@ -91,19 +98,24 @@ done
 for f in "$here/agents/"*.md; do
   [ -e "$f" ] || continue
   cp "$f" "$alvo/agents/$(basename "$f")"
+  excluir+=(".claude/agents/$(basename "$f")")
 done
 cp "$here/ralph.sh" "$alvo/ralph.sh"
 cp "$here/ralph-como-achar-a-conversa.md" "$alvo/ralph-como-achar-a-conversa.md"
+excluir+=('.claude/ralph.sh' '.claude/ralph-como-achar-a-conversa.md')
 chmod +x "$alvo/ralph.sh" "$alvo/hooks/"*.sh 2>/dev/null || true
 
 # Configuracao de ganchos. Preserva a configuracao local do repositorio, que costuma
 # guardar permissoes e nao pertence ao harness.
 cp "$here/settings.json" "$alvo/settings.json"
+excluir+=('.claude/settings.json')
 
 # Perfil e precedentes.
 cp "$perfil_src" "$alvo/perfil.sh"
+excluir+=('.claude/perfil.sh')
 if [ -f "$precedentes_src" ]; then
   cp "$precedentes_src" "$alvo/precedentes.md"
+  excluir+=('.claude/precedentes.md')
 else
   echo "instalar: aviso — nao ha arquivo de precedentes para $perfil; o revisor rodara sem." >&2
 fi
@@ -123,6 +135,7 @@ if [ -d "$here/skills" ]; then
       "$perfil"-*)
         rm -rf "$alvo/skills/$nome"
         cp -r "$d" "$alvo/skills/$nome"
+        excluir+=(".claude/skills/$nome/")
         ;;
     esac
   done
@@ -148,6 +161,7 @@ fi
   printf '\n\n---\n\n'
   cat "$contrato_src"
 } > "$contrato_destino"
+excluir+=('CLAUDE.md' 'CLAUDE.md.anterior')
 
 # Camada unica de nao-vazamento: o gancho nativo de pre-commit. Nao rastreado por
 # construcao — vive no diretorio de ganchos do controle de versao.
@@ -160,7 +174,10 @@ mkdir -p "$hooks_dir"
 cp "$here/hooks/pre-commit-nao-vazamento.sh" "$hooks_dir/pre-commit"
 chmod +x "$hooks_dir/pre-commit" 2>/dev/null || true
 
-# Exclusao local. Idempotente: so acrescenta a linha que ainda nao existe.
+# Exclusao local: um bloco proprio no `info/exclude`, reescrito inteiro a cada instalacao.
+# Reescrever, e nao so acrescentar, e o que deixa a exclusao acompanhar o que o instalador
+# grava: o arquivo que ele deixou de gravar sai da exclusao em vez de ficar escondido para
+# sempre. Fora do bloco, nada e tocado — e do repositorio, ou de quem o clonou.
 exclude="$(git -C "$destino" rev-parse --git-path info/exclude 2>/dev/null || echo "$destino/.git/info/exclude")"
 case "$exclude" in
   /*|?:*) ;;
@@ -168,16 +185,40 @@ case "$exclude" in
 esac
 mkdir -p "$(dirname "$exclude")"
 touch "$exclude"
-# Um arquivo que nao termina em quebra de linha faz o primeiro acrescimo se fundir com a
-# ultima entrada existente: some a exclusao que estava la e a nova nunca vira linha propria.
-# Editor que nao fecha o arquivo com quebra de linha e comum, e o estrago e silencioso —
-# `git status` continua limpo porque o que passou a ser rastreavel ainda nao existe em disco.
-if [ -s "$exclude" ] && [ "$(tail -c 1 "$exclude" | od -An -c | tr -d ' \n')" != '\n' ]; then
-  printf '\n' >> "$exclude"
+
+# Linhas a mais que o perfil declara, lidas sem carregar o perfil neste processo.
+while IFS= read -r linha; do
+  [ -n "$linha" ] && excluir+=("$linha")
+done < <(
+  # shellcheck disable=SC1090
+  . "$perfil_src" >/dev/null 2>&1
+  for linha in "${PERFIL_EXCLUIR[@]:-}"; do printf '%s\n' "$linha"; done
+)
+
+inicio_do_bloco='# >>> harness: arquivos gravados pelo instalador (reinstalar reescreve este bloco)'
+fim_do_bloco='# <<< harness'
+# Versoes anteriores do instalador excluiam diretorios inteiros, soltos no arquivo. Os dois
+# primeiros escondem o planejamento versionado e saem; quem os quiser de volta os declara no
+# perfil, onde a decisao fica escrita.
+legado='^(\.claude/|\.specify/|CLAUDE\.md|CLAUDE\.md\.anterior)$'
+if grep -qE "$legado" "$exclude"; then
+  echo "instalar: removidas da exclusao local as linhas de instalacao antiga:" \
+    "$(grep -E "$legado" "$exclude" | tr '\n' ' ')" >&2
 fi
-for linha in '.claude/' '.specify/' 'CLAUDE.md' 'CLAUDE.md.anterior'; do
-  grep -qxF "$linha" "$exclude" 2>/dev/null || printf '%s\n' "$linha" >> "$exclude"
-done
+# O padrao vai pelo ambiente, e nao por `-v`: o `-v` interpreta a barra invertida e o awk
+# receberia o ponto sem escape.
+restante="$(legado="$legado" awk -v ini="$inicio_do_bloco" -v fim="$fim_do_bloco" '
+  BEGIN { legado = ENVIRON["legado"] }
+  $0 == ini { dentro = 1; next }
+  $0 == fim { dentro = 0; next }
+  !dentro && $0 !~ legado { print }
+' "$exclude")"
+{
+  [ -n "$restante" ] && printf '%s\n' "$restante"
+  printf '%s\n' "$inicio_do_bloco"
+  printf '%s\n' "${excluir[@]}" | awk '!visto[$0]++'
+  printf '%s\n' "$fim_do_bloco"
+} > "$exclude.novo" && mv "$exclude.novo" "$exclude"
 
 echo "instalar: perfil $perfil instalado em $destino"
 echo "instalar: verifique o HEAD antes da primeira rodada — $here/verificar-nao-vazamento.sh $destino"

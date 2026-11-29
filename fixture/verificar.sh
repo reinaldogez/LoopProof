@@ -279,8 +279,8 @@ for perfil in "${perfis[@]}"; do
   hooks="$inst/hooks"
   ralph="$inst/ralph.sh"
   perfil_inst="$inst/perfil.sh"
-  saida="$inst/.saida"
-  perfil_base="$inst/perfil.base.sh"
+  saida="${destino%/}.saida"
+  perfil_base="${destino%/}.perfil.base.sh"
   cp "$perfil_inst" "$perfil_base"
 
   feature="$(sed -n 's/.*"feature_directory" *: *"\([^"]*\)".*/\1/p' "$destino/.specify/feature.json")"
@@ -692,6 +692,31 @@ for perfil in "${perfis[@]}"; do
   head_andou "$head_antes" "a tarefa com o spec.md alterado produziu commit"
   commit_contem "$head_antes" "$feature/spec.md" "o spec.md alterado entra no commit"
 
+  # ---- 13c. a regra de nao-vazamento responde ao perfil ---------------------------------
+  # Desligada nos dois perfis, como em todo consumidor Spec Kit. Ligada, ela recusa o commit
+  # pelo pre-commit, e o portao devolve a tarefa e conta a tentativa — o unico caminho em que
+  # quem recusa e o gancho do git, e nao o proprio portao. Os nomes procurados vem do perfil.
+  rearma nenhum 'PERFIL_NAO_VAZAMENTO=1'
+  acrescenta NaoVazamento
+  marca "$T_CODIGO"
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(roda "$T_CODIGO" src/Prova.Nucleo/Calculadora.cs)"
+  espera_saida 2 "$st" "nao-vazamento ligado recusa o commit pelo pre-commit"
+  espera_texto "$saida" "leak: nomes rastreados citam caminhos de planejamento" \
+    "a recusa do pre-commit chega ao fluxo do portao"
+  head_igual "$head_antes" "o pre-commit impede o commit"
+  espera_aberta "$T_CODIGO" "o commit recusado pelo pre-commit devolve a tarefa para [ ]"
+  espera_estado "$T_CODIGO" tentativas 1 "a recusa do pre-commit conta tentativa"
+
+  rearma nenhum 'PERFIL_NAO_VAZAMENTO=1' 'PERFIL_NOMES_PLANEJAMENTO=("nome-que-nao-aparece")'
+  printf '\n// prova\n' >> "$destino/src/Prova.Nucleo/Calculadora.cs"
+  git -C "$destino" add -A
+  if (cd "$destino" && bash "$(git rev-parse --git-path hooks)/pre-commit") > "$saida" 2>&1; then
+    ok "os nomes de planejamento vem do perfil"
+  else
+    nok "os nomes de planejamento vem do perfil" "$(head -n2 "$saida" | tr '\n' ' ')"
+  fi
+
   # ---- 14. tarefa marcada e limpa vira commit, com o [X] dentro -------------------------
   rearma nenhum
   acrescenta Extra
@@ -927,6 +952,13 @@ EOF
   st="$(laco)"
   espera_saida 1 "$st" "o laco recusa comecar com a memoria do projeto suja"
   espera_texto "$saida" "constitution\.md" "o arquivo de planejamento sujo e nomeado"
+
+  # A saida que o perfil declara ignoravel nao suja a arvore para o laco.
+  rearma nenhum 'PERFIL_IGNORAVEL+=("relatorios/*" "relatorios")'
+  mkdir -p "$destino/relatorios"
+  printf 'saida de ferramenta\n' > "$destino/relatorios/cobertura.txt"
+  st="$(laco)"
+  espera_chamada "o que o perfil declara ignoravel nao impede a rodada"
 
   # ---- 17. o laco escolhe a tarefa e abre a sessao com ela ------------------------------
   # A selecao e do laco, nao do agente: ele escolhe, grava em andamento no estado, gera o id
