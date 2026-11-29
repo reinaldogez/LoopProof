@@ -96,7 +96,7 @@ excluir=('.claude/harness/' '.claude/settings.local.json')
 
 # Ganchos e bibliotecas. O gancho nativo de pre-commit nao vai para ca: quando o perfil o
 # pede, ele e instalado no diretorio de ganchos do controle de versao, mais abaixo.
-for f in build-gate.sh lib-tasks.sh lib-review.sh lib-profile.sh lib-json.sh lib-gitleaks.sh lib-turno.sh mark-build-pending.sh; do
+for f in build-gate.sh lib-tasks.sh lib-profile.sh lib-json.sh lib-gitleaks.sh lib-turno.sh mark-build-pending.sh; do
   cp "$here/hooks/$f" "$alvo/hooks/$f"
 done
 # Os modulos Python da fila e do estado do laco vao todos, ao lado da casca que os chama: o

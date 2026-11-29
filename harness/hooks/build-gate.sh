@@ -46,8 +46,6 @@ reentry_file="$here/.stop-reentradas"
 perfil_exige "$here"
 # shellcheck source=lib-tasks.sh
 . "$here/lib-tasks.sh"
-# shellcheck source=lib-review.sh
-. "$here/lib-review.sh"
 # shellcheck source=lib-gitleaks.sh
 . "$here/lib-gitleaks.sh"
 # shellcheck source=lib-turno.sh
@@ -648,7 +646,7 @@ if [ "$turn_loop" -eq 1 ]; then
         echo "build-gate: comentario cita procedencia de planejamento — commit abortado, a linha de ${turn_task} volta para [ ]." >&2
         printf '%s\n' "$procedencia" | sed 's/^/  /' >&2
         echo "build-gate: o comentario explica a razao tecnica; de onde a decisao veio fica no planejamento." >&2
-        rm -f "$(review_pending_path "$here")"
+        rm -f "$here/.review-pending"
         devolve_tarefa "$queue" "$turn_task"
         reter_ou_bloquear "comentario cita procedencia: $(printf '%s' "$procedencia" | head -n1)"
         ;;
@@ -672,20 +670,28 @@ if [ "$turn_loop" -eq 1 ]; then
       # agente corrigir o que estiver em .review-pending: ele gastaria o turno atras de um
       # finding que talvez ja nao exista, enquanto o segredo continua no indice. O marcador so
       # vale para o indice que o produziu, e este indice mudou.
-      rm -f "$(review_pending_path "$here")"
+      rm -f "$here/.review-pending"
       devolve_tarefa "$queue" "$turn_task"
       reter_ou_bloquear "segredo no indice preparado (gitleaks)"
     fi
 
     # Segunda passada de revisao sobre o mesmo indice. Reprovacao segue a mesma mecanica:
     # a linha da tarefa volta para `[ ]` e conta tentativa. Indisponibilidade de infra do
-    # revisor nao reprova (a funcao devolve 0 nesse caso).
-    if ! review_gate "$repo_root" "$here"; then
-      echo "build-gate: revisao reprovou — commit abortado, a linha de ${turn_task} volta para [ ]." >&2
-      echo "build-gate: veja .review-pending para os findings." >&2
-      devolve_tarefa "$queue" "$turn_task"
-      reter_ou_bloquear "finding de revisao nao resolvido"
-    fi
+    # revisor nao reprova (a revisao segue nesse caso).
+    revisao_do_indice "$repo_root" "$here"
+    case $? in
+      0) ;;
+      1)
+        echo "build-gate: revisao reprovou — commit abortado, a linha de ${turn_task} volta para [ ]." >&2
+        echo "build-gate: veja .review-pending para os findings." >&2
+        devolve_tarefa "$queue" "$turn_task"
+        reter_ou_bloquear "finding de revisao nao resolvido"
+        ;;
+      *)
+        echo "build-gate: nao foi possivel rodar a revisao — turno retido." >&2
+        exit 2
+        ;;
+    esac
 
     msg="$(task_title "$queue" "$turn_task")"
     if ! commit_err="$(git -C "$repo_root" commit -m "$msg" 2>&1)"; then

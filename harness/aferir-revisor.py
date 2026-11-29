@@ -48,12 +48,12 @@
 # par le direto como "firme demais" ou "mole demais" naquele eixo, que e a pergunta.
 #
 # ---------------------------------------------------------------------------------------
-# Por que a chamada passa por `_review_invoke` em vez de chamar o binario direto
+# Por que a chamada passa por `revisao.invoca` em vez de chamar o binario direto
 #
 # A construcao do prompt e parte do que esta sob medida: os precedentes viajam nele, o modo
 # de saida vem dele, o teto de tempo e a classificacao de infra sao dele. Um executor que
-# montasse o proprio prompt mediria um revisor que nao existe. O custo e uma dependencia de
-# `bash` neste script, que ja existe na maquina de qualquer jeito — o harness inteiro e bash.
+# montasse o proprio prompt mediria um revisor que nao existe. O modulo e o mesmo que o portao
+# importa, e ele chama o revisor pelo `bash` que este script escolhe.
 #
 # ---------------------------------------------------------------------------------------
 # Dependencias
@@ -74,9 +74,14 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
+from pathlib import Path
 
 RAIZ = os.path.dirname(os.path.abspath(__file__))
-LIB_REVIEW = os.path.join(RAIZ, "hooks", "lib-review.sh")
+sys.path.insert(0, os.path.join(RAIZ, "hooks"))
+
+import casca  # noqa: E402 — vive ao lado dos ganchos, e o caminho entra logo acima
+import revisao  # noqa: E402
+
 AGENTES = os.path.join(RAIZ, "agents")
 CORPUS = os.path.join(RAIZ, "corpus")
 
@@ -220,11 +225,6 @@ def carrega_corpus(diretorio):
 # execucao de uma rodada
 
 
-def para_bash(caminho):
-    """Git Bash aceita `C:/...`; a barra invertida vira escape dentro do script."""
-    return caminho.replace("\\", "/")
-
-
 _BASH = None
 
 
@@ -321,37 +321,17 @@ def executa(caso, revisor, rodada, seco=False):
         if seco:
             return dict(diff=diff, arquivos=sorted(caso.mudanca))
 
-        f_diff = os.path.join(trabalho, "diff")
-        f_bloco = os.path.join(trabalho, "bloco")
-        f_prec = os.path.join(trabalho, "precedentes")
-        for caminho, conteudo in ((f_diff, diff), (f_bloco, caso.bloco), (f_prec, caso.precedentes)):
-            with open(caminho, "w", encoding="utf-8", newline="\n") as f:
-                f.write(conteudo)
-
-        script = '. "$0"; _review_invoke "$1" "$2" "$3" "$4" manual'
+        casca.BASH = bash
+        prompt = revisao.monta_prompt("manual", caso.bloco, caso.precedentes or None, diff)
         inicio = time.time()
-        proc = subprocess.run(
-            [bash, "-c", script, para_bash(LIB_REVIEW), revisor,
-             para_bash(f_diff), para_bash(f_bloco), para_bash(f_prec)],
-            cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        relatorio = revisao.invoca(revisor, prompt, cwd=Path(repo))
         duracao = time.time() - inicio
 
-        if proc.returncode == 3:
+        if relatorio is None:
             # indisponibilidade nao e veredito. Contada a parte e fora das taxas, pelo mesmo
             # motivo que o portao a separa de finding: rede fora nao e opiniao do revisor.
             return dict(indisponivel=True, duracao=duracao)
 
-        # So a saida zero e veredito. Qualquer outra e o executor quebrado, e o desfecho de um
-        # executor quebrado e stdout vazio — que, lido como relatorio, vira "nenhum finding".
-        # Silencio e o veredito CORRETO em metade do corpus, entao a falha do executor nao
-        # apareceria como falha: apareceria como acerto, nos casos em que se espera silencio, e
-        # como omissao nos outros. Uma afericao inteira pode sair assim, com aparencia de
-        # medida. Por isso o unico codigo de sucesso e o zero, e o resto vira erro alto.
-        if proc.returncode != 0:
-            return dict(erro=f"saida {proc.returncode} de {os.path.basename(bash)}: "
-                             f"{(proc.stderr or '<sem stderr>').strip()[:300]}")
-
-        relatorio = proc.stdout
         # relatorio vazio tambem nao e veredito: o formato exige linha de cabecalho mesmo
         # quando nao ha achado, entao ausencia total de texto e falha de invocacao, e nao
         # revisor calado.

@@ -257,7 +257,7 @@ passada de revisão chama um modelo, e um script que atravessa ramos de decisão
 dinheiro nem devolver veredito que varia entre rodadas. O veredito da revisão tem prova própria
 e determinística em [fixture/provar-revisor.sh](fixture/provar-revisor.sh).
 
-O preço disso era `review_gate` cair sempre no ramo de indisponibilidade, deixando os outros
+O preço disso era a revisão cair sempre no ramo de indisponibilidade, deixando os outros
 dois desfechos sem asserção. [fixture/duble-agente.sh](fixture/duble-agente.sh) devolve os três,
 enlatados: finding, zero finding e indisponibilidade. A seleção dele é explícita — sem
 `PROVA_DUBLE_MODO` ele recusa responder, e o diretório dele nunca entra no `PATH` que a
@@ -364,7 +364,7 @@ tentativa a uma tarefa em que ninguém trabalhou.
 
 O marcador agora registra a sessão que o gravou, e o formato mora num lugar só,
 [lib-turno.sh](harness/hooks/lib-turno.sh) — antes ele era lido cru em três pontos, e o terceiro
-([lib-review.sh:148](harness/hooks/lib-review.sh#L148)) teria montado um id inválido em silêncio,
+(o da revisão, que acha o bloco da tarefa) teria montado um id inválido em silêncio,
 tirando o bloco da tarefa do revisor. Três regras saíram disso:
 
 - **Marcador alheio libera e avisa**, nomeando a sessão de origem e ensinando a adotar o turno.
@@ -408,7 +408,7 @@ revisores a menos — ou que erra um nome, que cai em indisponibilidade e libera
 indistinguível de revisão completa. É a mesma forma de defeito que a aferição do revisor
 combate: silêncio é o veredito correto na maior parte dos turnos, então revisão que **não
 aconteceu** se parece com revisão que passou. As três linhas passam a nomear os revisores
-([lib-review.sh:194-227](harness/hooks/lib-review.sh#L194-L227)), e os dois perfis do fixture
+([revisao.py:177](harness/hooks/revisao.py#L177)), e os dois perfis do fixture
 agora saem distinguíveis um do outro. O ramo de indisponibilidade total passou a ser decidido por
 "ninguém revisou" em vez da comparação de dois tamanhos — a mesma condição, dita pelo que
 importa.

@@ -175,6 +175,30 @@ procedencia_no_indice() {
     --raiz "$raiz" indice
 }
 
+# revisao_do_indice <repo_root> <dir_dos_ganchos> — a segunda passada de revisao sobre o
+# indice, com os revisores e os precedentes do perfil. Retorna 0 quando o turno segue (revisao
+# limpa ou revisor indisponivel), 1 com finding, registrado em `.review-pending`, e outro codigo
+# quando a revisao nem chegou a rodar.
+#
+# Os precedentes sao relativos ao diretorio do harness instalado, irmao dos ganchos.
+revisao_do_indice() {
+  local raiz="$1" ganchos="$2" revisor argumentos=()
+  if ! fila_disponivel; then
+    echo "lib-tasks: uv nao esta no caminho de busca — a revisao nao pode rodar." >&2
+    return 127
+  fi
+  while IFS= read -r revisor; do
+    [ -n "$revisor" ] && argumentos+=(--revisor "$revisor")
+  done < <(perfil_revisores_ou_padrao)
+  if [ -n "${PERFIL_PRECEDENTES:-}" ] && [ -f "$ganchos/../${PERFIL_PRECEDENTES}" ]; then
+    argumentos+=(--precedentes "$ganchos/../${PERFIL_PRECEDENTES}")
+  elif [ -n "${PERFIL_PRECEDENTES:-}" ] && [ -f "$ganchos/${PERFIL_PRECEDENTES}" ]; then
+    argumentos+=(--precedentes "$ganchos/${PERFIL_PRECEDENTES}")
+  fi
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$_lib_tasks_dir/revisao.py" portao \
+    --raiz "$raiz" --ganchos "$ganchos" "${argumentos[@]}"
+}
+
 # _padrao_de_nomes — os nomes de PERFIL_NOMES_PLANEJAMENTO como uma alternativa de regex
 # estendida, com o ponto escapado.
 _padrao_de_nomes() {

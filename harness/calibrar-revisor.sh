@@ -96,6 +96,12 @@ if ! command -v claude >/dev/null 2>&1; then
   echo "calibrar: o binario do agente nao esta no PATH — nada a calibrar." >&2
   exit 1
 fi
+if ! command -v uv >/dev/null 2>&1; then
+  echo "calibrar: uv nao esta no PATH — o revisor e chamado pelo mesmo caminho do portao, que" >&2
+  echo "calibrar: roda em Python. Instale com 'winget install astral-sh.uv', 'brew install uv'" >&2
+  echo "calibrar: ou o instalador de https://docs.astral.sh/uv/." >&2
+  exit 1
+fi
 
 # Precedentes: explicitos, ou do perfil ja instalado no repositorio. Faltando os dois, o
 # script PARA em vez de seguir sem eles. Seguir transformaria a rodada "com" numa segunda
@@ -126,8 +132,10 @@ for c in "${commits[@]}"; do
   shas+=("$s")
 done
 
-# shellcheck source=/dev/null
-. "$here/hooks/lib-review.sh"
+# revisao <comando> [argumentos] — o revisor pelo mesmo caminho que o portao usa.
+revisao() {
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$here/hooks/revisao.py" "$@"
+}
 
 [ -n "$saida" ] || saida="${TMPDIR:-/tmp}/calibracao-$(basename "$repo")-$revisor-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$saida" || exit 1
@@ -241,7 +249,8 @@ for s in "${shas[@]}"; do
   for variante in sem com; do
     if [ "$variante" = "com" ]; then prec="$precedentes"; else prec="$vazio"; fi
 
-    relatorio="$(_review_invoke "$revisor" "$diff_file" "$block_file" "$prec" manual)"
+    relatorio="$(revisao invoca --agente "$revisor" --diff "$diff_file" --bloco "$block_file" \
+      --precedentes "$prec" --modo manual)"
     st=$?
 
     # O nome do revisor entra no arquivo para que duas calibracoes no MESMO diretorio de saida
@@ -256,9 +265,9 @@ for s in "${shas[@]}"; do
       echo "   $variante: indisponivel" >&2
     else
       printf '%s\n' "$relatorio" > "$destino"
-      n="$(grep -cE '^# Finding [0-9]+:' "$destino" 2>/dev/null || true)"
+      n="$(revisao conta "$destino" 2>/dev/null | tr -d '\r')"
       [ -n "$n" ] || n=0
-      if _review_has_finding "$relatorio"; then
+      if [ "$n" -gt 0 ]; then
         resultado="$n finding(s)"
       else
         resultado="limpo"

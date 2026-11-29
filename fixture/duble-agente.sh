@@ -4,9 +4,9 @@
 # Por que existe. A travessia dirige o portão com o binário do agente FORA do caminho de
 # busca, de propósito: a segunda passada de revisão chama um modelo, e um script que
 # atravessa ramos de decisão não pode custar dinheiro nem devolver veredito que varia entre
-# rodadas. O preço dessa decisão foi cobertura: `lib-review.sh` passou a ficar permanentemente
+# rodadas. O preço dessa decisão foi cobertura: a revisão em `revisao.py` passou a ficar permanentemente
 # de fora das asserções, e regressão ali deixou de ser detectável de graça. Este dublê devolve
-# os três desfechos de `review_gate` — finding, limpo, indisponível — de forma determinística
+# os três desfechos da revisão do portão — finding, limpo, indisponível — de forma determinística
 # e sem chamar modelo nenhum.
 #
 # O que ele NÃO devolve: o julgamento do modelo. Se a revisão de verdade reprova o diff certo
@@ -14,7 +14,7 @@
 # que exige o binário de verdade e recusa passar em silêncio sem ele.
 #
 # Seleção explícita, nunca por acidente: sem `PROVA_DUBLE_MODO` declarada ele recusa
-# responder. Uma invocação por descuido cai no ramo de indisponibilidade do `review_gate` e a
+# responder. Uma invocação por descuido cai no ramo de indisponibilidade da revisão e a
 # asserção que esperava veredito falha alto, em vez de passar com uma degradação silenciosa.
 set -uo pipefail
 
@@ -75,7 +75,7 @@ fi
 
 case "$modo" in
   finding)
-    # O veredito do gate é textual e ancorado em `^# Finding <n>:` — é esse contrato que o
+    # O veredito do gate é textual e ancorado num título `Finding <n>:` — é esse contrato que o
     # relatório abaixo honra, e é ele que a travessia verifica. O corpo segue o formato que o
     # revisor emite em modo auto: sem a linha de supressão, que só existe no modo manual.
     cat <<'EOF'

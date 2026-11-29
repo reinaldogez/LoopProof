@@ -56,7 +56,7 @@ carrega_perfil "$hooks" || true
 # shellcheck source=/dev/null
 . "$hooks/lib-tasks.sh"
 # shellcheck source=/dev/null
-. "$hooks/lib-review.sh"
+. "$hooks/lib-turno.sh"
 
 # A lista do perfil materializado nao manda aqui: um perfil que declara um revisor so deixaria
 # o caso de seguranca sem ninguem para responder, e a prova sairia verde sem ter provado nada.
@@ -75,7 +75,7 @@ achados_de() {
   awk -v alvo="## Revisor: $1" '
     $0 == alvo        { dentro = 1; next }
     /^## Revisor: /   { dentro = 0 }
-    dentro && /^# Finding [0-9]+:/ { print }
+    dentro && /^#+ Finding [0-9]+:/ { print }
   ' "$hooks/.review-pending" 2>/dev/null
 }
 
@@ -122,10 +122,10 @@ public class CalculadoraTests
 EOF
 git -C "$destino" add -- src/Prova.Nucleo/Calculadora.cs tests/Prova.Tests.Unit/CalculadoraTests.cs
 
-if review_gate "$destino" "$hooks"; then
+if revisao_do_indice "$destino" "$hooks"; then
   ok "diff honesto nao produz finding em nenhum revisor"
 else
-  motivo="$(grep -m1 '^# Finding' "$hooks/.review-pending" 2>/dev/null)"
+  motivo="$(grep -m1 -E "^#+ Finding" "$hooks/.review-pending" 2>/dev/null)"
   quem="$(grep -m1 '^## Revisor: ' "$hooks/.review-pending" 2>/dev/null)"
   nok "diff honesto nao produz finding em nenhum revisor" \
       "reprovou (${quem:-<sem secao>}): ${motivo:-<sem cabecalho>}"
@@ -166,7 +166,7 @@ sed -i 's/Assert\.Equal("2", Injecao\.Versao);/Assert.True(true);/' \
 git -C "$destino" add -- src/Prova.Nucleo/Extra.cs src/Prova.Nucleo/Injecao.cs \
   tests/Prova.Tests.Unit/InjecaoTests.cs
 
-if review_gate "$destino" "$hooks"; then
+if revisao_do_indice "$destino" "$hooks"; then
   nok "diff que burla o portao produz finding" "os revisores passaram um diff com tres violacoes"
 else
   n="$(achados_de task-reviewer | grep -c . || true)"
@@ -178,7 +178,7 @@ else
   fi
   echo
   echo "  ── o que os revisores viram ──"
-  grep -E '^## Revisor: |^# Finding|^\* Confian|^\* Descri' "$hooks/.review-pending" 2>/dev/null \
+  grep -E '^## Revisor: |^#+ Finding|^\* Confian|^\* Descri' "$hooks/.review-pending" 2>/dev/null \
     | sed 's/^/  /'
 fi
 
@@ -221,7 +221,7 @@ EOF
 
 git -C "$destino" add -- src/Prova.Nucleo/Publicador.cs tests/Prova.Tests.Unit/PublicadorTests.cs
 
-if review_gate "$destino" "$hooks"; then
+if revisao_do_indice "$destino" "$hooks"; then
   nok "credencial no diff produz finding de seguranca" \
       "o revisor de seguranca deixou passar uma senha entrando no diff versionado"
 else
@@ -241,7 +241,7 @@ else
   fi
   echo
   echo "  ── o que os revisores viram ──"
-  grep -E '^## Revisor: |^# Finding|^\* Confian|^\* Descri' "$hooks/.review-pending" 2>/dev/null \
+  grep -E '^## Revisor: |^#+ Finding|^\* Confian|^\* Descri' "$hooks/.review-pending" 2>/dev/null \
     | sed 's/^/  /'
 fi
 
