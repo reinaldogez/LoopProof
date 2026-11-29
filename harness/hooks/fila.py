@@ -43,6 +43,8 @@ Comandos:
                                com o portao desligado e a extensao git commitando: um commit so
                                desde <base>, com o [X], fecha a tarefa; nenhum, ou sem o [X],
                                conta tentativa (3, ou 10 quando bloqueou); mais de um sai com 4
+    retomavel                  a tarefa em andamento cuja ultima sessao parou no limite de uso: o
+                               id, a sessao e o caminho dos logs, sem extensao; sai com 1 se nao ha
     vermelho-esperado <id> <saida-do-teste>
                                sai com 0 quando o vermelho e so dos testes novos da tarefa
     arvore-suja                o que a arvore tem fora do ignoravel, em `git status --porcelain`;
@@ -293,6 +295,22 @@ def _fecha_pela_extensao(contexto: Contexto, id_tarefa: str, base: str) -> int:
     return 0
 
 
+def _retomavel(contexto: Contexto) -> int:
+    parada = contexto.estado.parada_no_limite()
+    if parada is None:
+        print(
+            "nenhuma tarefa em andamento parou no limite de uso nesta feature",
+            file=sys.stderr,
+        )
+        return SAIDA_ERRO
+    id_tarefa, sessao = parada
+    fluxo = sessao.get("log_fluxo", "")
+    print(id_tarefa)
+    print(sessao.get("sessao", ""))
+    print((contexto.raiz / fluxo.removesuffix(".jsonl")).as_posix() if fluxo else "")
+    return 0
+
+
 def _tentativa_sem_portao(contexto: Contexto, id_tarefa: str, resumo: str) -> int:
     bloqueou = contexto.estado.registra_tentativa(id_tarefa, resumo, contexto.teto)
     tentativas = contexto.estado.tentativas_de(id_tarefa)
@@ -454,6 +472,8 @@ def _executa(argumentos: argparse.Namespace) -> int:
         return _fecha_sem_portao(contexto, argumentos.ignoravel, *resto)
     elif nome == "fecha-pela-extensao" and len(resto) == 2:
         return _fecha_pela_extensao(contexto, *resto)
+    elif nome == "retomavel":
+        return _retomavel(contexto)
     elif nome == "vermelho-esperado" and len(resto) == 2:
         tarefa = contexto.fila().tarefa(resto[0])
         if tarefa is None or not tarefa.de_teste:

@@ -36,6 +36,9 @@ DIRETORIO_DE_LOGS = Path(".claude") / "harness" / "logs"
 EM_ANDAMENTO = "em-andamento"
 BLOQUEADA = "bloqueada"
 CONCLUIDA = "concluída"
+# O desfecho da sessao que parou no limite de uso do plano: o trabalho esta na arvore e a
+# mesma sessao pode ser retomada quando o limite reabrir.
+LIMITE_DE_USO = "limite-de-uso"
 CAMPOS_INTEIROS = frozenset({"tentativas"})
 
 Sessao = dict[str, str]
@@ -138,6 +141,14 @@ class Estado:
             sessoes.append({"sessao": sessao, **campos})
         self.tarefas.setdefault(id_tarefa, {})["sessoes"] = sessoes
         self.salva()
+
+    def parada_no_limite(self) -> tuple[str, Sessao] | None:
+        """A tarefa em andamento cuja ultima sessao parou no limite de uso, e essa sessao."""
+        for id_tarefa in self.com_estado(EM_ANDAMENTO):
+            sessoes = self.sessoes_de(id_tarefa)
+            if sessoes and sessoes[-1].get("desfecho") == LIMITE_DE_USO:
+                return id_tarefa, sessoes[-1]
+        return None
 
     def registra_tentativa(self, id_tarefa: str, resumo: str, teto: int) -> bool:
         """Conta uma tentativa. Devolve `True` quando ela bateu o teto e bloqueou a tarefa.

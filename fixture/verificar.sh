@@ -144,7 +144,8 @@ rm -rf "$duble_dir"
 mkdir -p "$duble_dir"
 cp "$here/duble-agente.sh" "$duble_dir/claude"
 cp "$here/duble-gitleaks.sh" "$duble_dir/gitleaks"
-chmod +x "$duble_dir/claude" "$duble_dir/gitleaks"
+cp "$here/duble-sleep.sh" "$duble_dir/sleep"
+chmod +x "$duble_dir/claude" "$duble_dir/gitleaks" "$duble_dir/sleep"
 
 gitleaks_dir="${destino_base}-${chave_auxiliar}-duble-gitleaks"
 rm -rf "$gitleaks_dir"
@@ -303,7 +304,7 @@ for perfil in "${perfis[@]}"; do
     rm -f "$estado_dir"/*.json
     rm -f "$hooks/.build-pending" "$hooks/.turn-task" "$hooks/.stop-reentradas" \
       "$hooks/.review-pending" "$hooks/.gitleaks-pending" "$hooks/.commit-do-portao" \
-      "$hooks/.lembrete-do-x"
+      "$hooks/.lembrete-do-x" "$hooks/.limite-de-uso"
   }
 
   sessao_propria="sessao-da-travessia"
@@ -331,7 +332,10 @@ for perfil in "${perfis[@]}"; do
   # laco — uma iteracao do laco com o duble do agente registrando a chamada. O duble guarda os
   # argumentos e copia, no instante em que e chamado, o marcador de turno e os arquivos de
   # estado: e o que a sessao encontraria ao comecar. LACO_ITERACOES pede mais de uma iteracao,
-  # e PROVA_DUBLE_MODO com virgulas da um modo a cada sessao, na ordem.
+  # PROVA_DUBLE_MODO com virgulas da um modo a cada sessao, na ordem, e LACO_OPCOES leva as
+  # opcoes do laco, separadas por espaco. O `sleep` do caminho de busca e o duble: as esperas do
+  # laco ficam registradas em vez de dormidas.
+  # shellcheck disable=SC2086 # as opcoes do laco sao palavras separadas de proposito
   laco() {
     rm -rf "$registro_dir" "$tmp_laco"
     mkdir -p "$tmp_laco"
@@ -343,8 +347,19 @@ for perfil in "${perfis[@]}"; do
     PROVA_DUBLE_COMMIT_DO_PORTAO="$hooks/.commit-do-portao" \
     PROVA_DUBLE_FILA="$fila" \
     TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
-      bash "$ralph" "${LACO_ITERACOES:-1}" > "$saida" 2>&1
+      bash "$ralph" ${LACO_OPCOES:-} "${LACO_ITERACOES:-1}" > "$saida" 2>&1
     echo $?
+  }
+  esperas() { tr -d '\r' < "$registro_dir/sleep" 2>/dev/null; }
+  sessao_do_estado() { # <id> — o id da ultima sessao que o estado registra para a tarefa
+    uv run --no-project --quiet python -c '
+import json, sys
+sessoes = json.load(open(sys.argv[1], encoding="utf-8"))["tarefas"][sys.argv[2]]["sessoes"]
+print(len(sessoes), sessoes[-1]["sessao"], sessoes[-1].get("desfecho", "-"))
+' "$estado_arq" "$1" 2>/dev/null | tr -d '\r'
+  }
+  argv_depois() { # <opcao> — o valor que a ultima sessao recebeu depois da opcao
+    grep -A1 -x -- "$1" "$registro_dir/argv" 2>/dev/null | sed -n '2p' | tr -d '\r'
   }
   sessoes_abertas() { cat "$registro_dir/.chamadas" 2>/dev/null || echo 0; }
   sessao_chamada() { [ -f "$registro_dir/argv" ]; }
@@ -1401,6 +1416,102 @@ EOF
   st="$(PROVA_DUBLE_MODO=laco-fim-limpo laco)"
   espera_saida 1 "$st" "fim limpo sem commit continua sendo falha de tarefa"
   espera_texto "$saida" "não produziu commit" "fim limpo sem commit mantem a mensagem indistinta"
+  nega_texto "$saida" "pausado até" "limite permitido no fluxo nao pausa nada"
+
+  # ---- 19c. limite de uso: o laco pausa ate reabrir e retoma a mesma sessao --------------
+  # A sessao parada no limite nao e a tarefa falhando: o trabalho esta na arvore. Dentro da
+  # espera maxima, o laco dorme ate a reabertura e retoma a mesma sessao, sem contar tentativa;
+  # alem dela, encerra dizendo quando reabre e como retomar. A espera e do duble de `sleep`.
+  rearma nenhum
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(PROVA_DUBLE_MODO=laco-limite-perto,laco-commita laco)"
+  espera_saida 0 "$st" "limite com reabertura proxima: a rodada pausa, retoma e fecha a tarefa"
+  espera_texto "$saida" "pausado até [0-9]{2}:[0-9]{2}" "a pausa e anunciada com o horario da reabertura"
+  espera="$(esperas | sed -n '1p')"
+  if [ -n "$espera" ] && [ "$espera" -gt 300 ] && [ "$espera" -le 360 ]; then
+    ok "a espera vai ate a reabertura declarada, com folga"
+  else
+    nok "a espera vai ate a reabertura declarada, com folga" "o laco pediu '${espera:-<nenhuma>}' segundos"
+  fi
+  if [ "$(sessoes_abertas)" = "2" ]; then ok "a retomada e uma segunda chamada do agente"; else
+    nok "a retomada e uma segunda chamada do agente" "$(sessoes_abertas) chamada(s)"; fi
+  read -r n_sessoes sid_estado desfecho_limite <<< "$(sessao_do_estado "$T_PRIMEIRA")"
+  if [ "$(argv_depois --resume)" = "$sid_estado" ] && ! grep -qx -- '--session-id' "$registro_dir/argv"; then
+    ok "a retomada e da mesma sessao, pelo id dela"
+  else
+    nok "a retomada e da mesma sessao, pelo id dela" "--resume '$(argv_depois --resume)', estado '$sid_estado'"
+  fi
+  if [ "$n_sessoes" = "1" ] && [ "$desfecho_limite" = "commit" ]; then
+    ok "o estado registra uma sessao so, fechada com commit"
+  else
+    nok "o estado registra uma sessao so, fechada com commit" "$n_sessoes sessao(oes), desfecho '$desfecho_limite'"
+  fi
+  espera_estado "$T_PRIMEIRA" tentativas "" "corte por limite nao conta tentativa"
+  head_andou "$head_antes" "a tarefa retomada fecha com commit"
+
+  rearma nenhum
+  st="$(PROVA_DUBLE_MODO=laco-limite-longe laco)"
+  espera_saida 2 "$st" "limite alem da espera maxima encerra como ambiente"
+  espera_texto "$saida" "reabre às [0-9]{2}:[0-9]{2}" "o encerramento diz quando o limite reabre"
+  espera_texto "$saida" "ralph\.sh --retomar" "o encerramento diz como retomar"
+  if [ -z "$(esperas)" ]; then ok "alem da espera maxima o laco nao dorme"; else
+    nok "alem da espera maxima o laco nao dorme" "pediu $(esperas | tr '\n' ' ')"; fi
+  read -r _ sid_cortada desfecho_limite <<< "$(sessao_do_estado "$T_PRIMEIRA")"
+  if [ "$desfecho_limite" = "limite-de-uso" ]; then ok "o estado registra a sessao parada no limite"; else
+    nok "o estado registra a sessao parada no limite" "desfecho '$desfecho_limite'"; fi
+  espera_estado "$T_PRIMEIRA" tentativas "" "a sessao parada no limite nao conta tentativa"
+  espera_estado "$T_PRIMEIRA" estado "em-andamento" "a tarefa parada no limite segue em andamento"
+
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(PROVA_DUBLE_MODO=laco-commita LACO_OPCOES=--retomar laco)"
+  espera_saida 0 "$st" "--retomar continua a sessao parada, com o trabalho dela na arvore"
+  if [ "$(argv_depois --resume)" = "$sid_cortada" ]; then ok "--retomar retoma a sessao que parou no limite"; else
+    nok "--retomar retoma a sessao que parou no limite" "--resume '$(argv_depois --resume)', esperava '$sid_cortada'"; fi
+  read -r n_sessoes _ desfecho_limite <<< "$(sessao_do_estado "$T_PRIMEIRA")"
+  if [ "$n_sessoes" = "1" ] && [ "$desfecho_limite" = "commit" ]; then
+    ok "a sessao retomada fecha o mesmo registro com commit"
+  else
+    nok "a sessao retomada fecha o mesmo registro com commit" "$n_sessoes sessao(oes), desfecho '$desfecho_limite'"
+  fi
+  head_andou "$head_antes" "a tarefa retomada pelo --retomar fecha com commit"
+
+  rearma nenhum
+  st="$(LACO_OPCOES=--retomar laco)"
+  espera_saida 1 "$st" "--retomar sem sessao parada no limite recusa"
+  nega_chamada "--retomar sem nada a retomar nao abre sessao"
+
+  rearma nenhum
+  st="$(PROVA_DUBLE_MODO=laco-limite-perto LACO_OPCOES='--espera-maxima 0' laco)"
+  espera_saida 2 "$st" "espera maxima zero desliga a retomada"
+  espera_texto "$saida" "além da espera máxima \(0\)" "o encerramento cita a espera maxima pedida"
+
+  rearma nenhum
+  st="$(PROVA_DUBLE_MODO=laco-limite-sem-reabertura laco)"
+  espera_saida 2 "$st" "limite sem reabertura declarada encerra como ambiente"
+  espera_texto "$saida" "não diz quando reabre" "o laco diz que nao soube quando reabre"
+  if [ -z "$(esperas)" ]; then ok "sem reabertura declarada o laco nao adivinha uma espera"; else
+    nok "sem reabertura declarada o laco nao adivinha uma espera" "pediu $(esperas | tr '\n' ' ')"; fi
+
+  # ---- 19d. horario de inicio: as pre-condicoes rodam ja, a rodada espera ate o horario ----
+  rearma nenhum
+  st="$(PROVA_DUBLE_MODO=laco-commita LACO_OPCOES='--iniciar-em 23:59' laco)"
+  espera_saida 0 "$st" "com horario de inicio a rodada espera e comeca"
+  espera_texto "$saida" "a rodada começa às 23:59" "o laco anuncia o horario de inicio"
+  espera="$(esperas | sed -n '1p')"
+  if [ -n "$espera" ] && [ "$espera" -ge 0 ] && [ "$espera" -le 86400 ]; then
+    ok "a espera do horario de inicio e de no maximo um dia"
+  else
+    nok "a espera do horario de inicio e de no maximo um dia" "o laco pediu '${espera:-<nenhuma>}'"
+  fi
+  rearma nenhum
+  st="$(LACO_OPCOES='--iniciar-em 25:00' laco)"
+  espera_saida 1 "$st" "horario de inicio invalido impede a rodada"
+  espera_texto "$saida" "horario invalido" "a recusa diz que o horario e invalido"
+  nega_chamada "horario invalido nao abre sessao"
+  rearma nenhum
+  st="$(LACO_OPCOES='--espera-maxima seis' laco)"
+  espera_saida 1 "$st" "espera maxima invalida impede a rodada"
+  nega_chamada "espera maxima invalida nao abre sessao"
 
   # ---- 19b. a classificacao e o fluxo legivel nao dependem do jq ------------------------
   # O laco classifica o fim e traduz o fluxo pela mesma leitura com ou sem `jq` na maquina:

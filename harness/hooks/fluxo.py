@@ -19,6 +19,8 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import TextIO
 
+import limite
+
 TAMANHO_DO_RESULTADO = 150
 CAMPOS_DO_ALVO = ("file_path", "command", "pattern", "path")
 
@@ -36,7 +38,23 @@ def renderiza(evento: dict[str, object]) -> str:
         return _sistema(evento)
     if tipo == "result":
         return _fim(evento)
+    if tipo == "rate_limit_event":
+        return _limite(evento)
     return ""
+
+
+def _limite(evento: dict[str, object]) -> str:
+    """So o limite estourado interessa a quem le; o permitido vem em toda sessao."""
+    declarado = limite.do_evento(evento)
+    if declarado is None or not declarado.estourado:
+        return ""
+    janela = f" ({declarado.tipo})" if declarado.tipo else ""
+    quando = (
+        f", reabre às {limite.legivel(declarado.reabre)}"
+        if declarado.reabre is not None
+        else ", sem dizer quando reabre"
+    )
+    return f"\n⏸ limite de uso estourado{janela}{quando}\n"
 
 
 def legivel(linhas: Iterable[str]) -> Iterator[str]:

@@ -5,7 +5,14 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from estado import BLOQUEADA, EM_ANDAMENTO, Estado, base_do_log, caminho
+from estado import (
+    BLOQUEADA,
+    EM_ANDAMENTO,
+    LIMITE_DE_USO,
+    Estado,
+    base_do_log,
+    caminho,
+)
 
 RESUMO_DO_WINDOWS = (
     r"C:\Users\a b\src\Calculadora.cs(7,9): error CS0117: x=y nao existe"
@@ -100,3 +107,20 @@ def test_desbloquear_preserva_as_sessoes(tmp_path: Path) -> None:
     estado.grava("T002", estado="pendente", tentativas=0)
 
     assert [s["sessao"] for s in Estado.carrega(arquivo).sessoes_de("T002")] == ["s1"]
+
+
+def test_a_sessao_parada_no_limite_e_a_retomavel(tmp_path: Path) -> None:
+    estado = Estado.carrega(caminho(tmp_path, "001-x"))
+    assert estado.parada_no_limite() is None
+    estado.abre_sessao("T002", {"sessao": "s1", "log_fluxo": "logs/s1.jsonl"})
+    estado.fecha_sessao("T002", "s1", desfecho=LIMITE_DE_USO)
+    assert estado.parada_no_limite() == (
+        "T002",
+        {"sessao": "s1", "log_fluxo": "logs/s1.jsonl", "desfecho": LIMITE_DE_USO},
+    )
+    # Uma sessao nova depois da parada, ou a tarefa fora de andamento, ja nao e retomada.
+    estado.abre_sessao("T002", {"sessao": "s2"})
+    assert estado.parada_no_limite() is None
+    estado.fecha_sessao("T002", "s2", desfecho=LIMITE_DE_USO)
+    estado.grava("T002", estado=BLOQUEADA, bloqueio="motivo")
+    assert estado.parada_no_limite() is None

@@ -1,12 +1,42 @@
 #!/usr/bin/env bash
 # Laço de execução da fila. Uma tarefa por iteração, processo novo a cada volta.
 #
+# Uso: ralph.sh [--iniciar-em HH:MM] [--espera-maxima 6h] [--retomar] [iterações]
+#
+#   --iniciar-em HH:MM     espera no próprio processo até o horário local e então começa; as
+#                          pré-condições rodam antes da espera, para a falha aparecer já.
+#   --espera-maxima D      quanto o laço aceita esperar quando o limite de uso do plano estoura
+#                          (6h, 90m, 1h30m; padrão 6h). Dentro dela, pausa até o limite reabrir e
+#                          retoma a mesma sessão; além dela, ou com 0, encerra dizendo quando
+#                          reabre.
+#   --retomar              começa pela sessão que parou no limite de uso, com o trabalho dela na
+#                          árvore, em vez de exigir árvore limpa.
+#
 # Dependências: `git`, `claude` e `uv`. O `uv` roda o leitor da fila do Spec Kit, o estado do
 # laço, a tradução legível do fluxo de eventos e a classificação do fim da iteração; sem ele o
-# laço não começa, porque não teria como escolher tarefa nem contar tentativa.
+# laço não começa, porque não teria como escolher tarefa nem contar tentativa. As esperas são
+# `sleep` do próprio processo, igual nos três sistemas: a máquina precisa ficar ligada e sem
+# suspender até lá.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+max=8
+iniciar_em=""
+espera_maxima="6h"
+retomar=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --iniciar-em) iniciar_em="${2:-}"; shift 2 || shift ;;
+    --iniciar-em=*) iniciar_em="${1#*=}"; shift ;;
+    --espera-maxima) espera_maxima="${2:-}"; shift 2 || shift ;;
+    --espera-maxima=*) espera_maxima="${1#*=}"; shift ;;
+    --retomar) retomar=1; shift ;;
+    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "ralph: opção desconhecida: $1 (veja ralph.sh --help)" >&2; exit 1 ;;
+    *) max="$1"; shift ;;
+  esac
+done
 
 # shellcheck source=hooks/lib-profile.sh
 . "$here/hooks/lib-profile.sh"
@@ -15,7 +45,6 @@ perfil_exige "$here"
 . "$here/hooks/lib-tasks.sh"
 
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-max="${1:-8}"
 stamp="$(date +%Y%m%d-%H%M%S)"
 rascunho="${TMPDIR:-/tmp}/ralph-$stamp"; mkdir -p "$rascunho"
 sessions="${TMPDIR:-/tmp}/ralph-sessoes.log"
@@ -91,6 +120,31 @@ fi
 aviso_versao="$(fila_aviso_de_versao 2>/dev/null || true)"
 [ -n "$aviso_versao" ] && echo "ralph: aviso — $aviso_versao" >&2
 
+# limite <argumentos> — a leitura do limite de uso e as contas de espera, em `limite.py`.
+limite() {
+  PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$here/hooks/limite.py" "$@"
+}
+if ! espera_maxima_s="$(limite duracao "$espera_maxima" 2>"$rascunho/limite.err")"; then
+  echo "ralph: --espera-maxima — $(cat "$rascunho/limite.err")" >&2
+  exit 1
+fi
+if [ -n "$iniciar_em" ] && ! limite ate "$iniciar_em" >/dev/null 2>"$rascunho/limite.err"; then
+  echo "ralph: --iniciar-em — $(cat "$rascunho/limite.err")" >&2
+  exit 1
+fi
+# O portão grava aqui o evento de limite quando um revisor não pôde rodar por ele: o commit
+# espera a reabertura como esperaria uma sessão cortada.
+limite_do_portao="$here/hooks/.limite-de-uso"
+
+# A sessão a retomar, quando pedida: a tarefa em andamento cuja última sessão parou no limite.
+retomada=""
+if [ "$retomar" -eq 1 ]; then
+  if ! retomada="$(fila_retomavel 2>"$rascunho/fila.err")"; then
+    echo "ralph: --retomar — $(cat "$rascunho/fila.err")." >&2
+    exit 1
+  fi
+fi
+
 # O laço escolhe a tarefa e o implement do Spec Kit a executa, na forma que o repositório
 # instalou. Sem nenhuma das formas não há o que chamar.
 if ! implement="$(fila_implement 2>"$rascunho/fila.err")"; then
@@ -163,7 +217,11 @@ fi
 # diretórios do harness nunca entram num commit de tarefa, então encontrá-los na árvore não
 # é motivo para recusar a rodada. Fossem os dois critérios diferentes, um diretório de saída
 # de compilação impediria toda rodada de começar sem poder sujar commit nenhum.
-if [ -z "${RALPH_PERMITIR_SUJO:-}" ]; then
+#
+# A retomada é a exceção: o que está na árvore é o trabalho da sessão que parou no limite.
+confere_arvore_limpa() {
+  [ -n "${RALPH_PERMITIR_SUJO:-}" ] && return 0
+  [ -n "$retomada" ] && return 0
   if ! sujo="$(fila_arvore_suja 2>"$rascunho/fila.err")" && [ -z "$sujo" ]; then
     echo "ralph: não consegui ler a árvore de trabalho — $(cat "$rascunho/fila.err")" >&2
     exit 1
@@ -174,7 +232,8 @@ if [ -z "${RALPH_PERMITIR_SUJO:-}" ]; then
     echo "ralph: commite, guarde ou descarte o que está acima. Para ignorar, RALPH_PERMITIR_SUJO=1." >&2
     exit 1
   fi
-fi
+}
+confere_arvore_limpa
 
 # Pré-condição de rodada: a branch. O modo do perfil pode levar a rodada para uma branch do
 # laço, e branch protegida no perfil não recebe commit de tarefa nenhuma.
@@ -196,6 +255,16 @@ empurra_ao_fim() {
 }
 trap empurra_ao_fim EXIT
 
+# O horário de início espera depois das pré-condições, para quem soltou a rodada ver a falha
+# enquanto ainda está na frente da máquina, e confere a árvore de novo ao acordar: alguém pode
+# ter mexido nela durante a espera.
+if [ -n "$iniciar_em" ]; then
+  inicio="$(limite ate "$iniciar_em")"
+  echo "ralph: a rodada começa às $(printf '%s\n' "$inicio" | sed -n '2p') — aguardando; a máquina precisa ficar ligada e sem suspender até lá."
+  sleep "$(printf '%s\n' "$inicio" | sed -n '1p')"
+  echo "ralph: horário de início atingido."
+  confere_arvore_limpa
+fi
 
 # registra_sessao <rotulo> <sid> <desfecho> <detalhe> — uma linha no índice da rodada.
 #
@@ -241,70 +310,146 @@ if [ "$so_laco" -eq 1 ]; then
   echo "ralph: segredo nem conferência do [X] roda; o laço commita a tarefa que ganhar o [X]."
 fi
 
-for i in $(seq 1 "$max"); do
-  # O que a fila permite agora, pelas regras de ordem do Spec Kit. Tarefa bloqueada ou
-  # manual só deixa passar a seguinte quando a seguinte é paralela, de outra história e não
-  # depende dela; quando não deixa, a rodada termina aqui, dizendo por quê.
-  selecao="$(fila_seleciona 2>&1)" || {
-    echo "ralph: não consegui decidir a próxima tarefa — $selecao" >&2
-    exit 1
-  }
-  desfecho="$(printf '%s\n' "$selecao" | sed -n '1p')"
-  explicacao="$(printf '%s\n' "$selecao" | sed '1d')"
-  case "$desfecho" in
-    concluida)
-      echo; echo "ralph: fila de laço concluída na iteração $i."
-      if [ -n "$explicacao" ]; then
-        echo "ralph: o que ficou aberto não é do laço:"
-        printf '%s\n' "$explicacao" | sed 's/^/  /'
-      fi
-      exit 0
-      ;;
-    parada)
-      echo; echo "ralph: a fila parou na iteração $i — desbloqueio é humano:"
-      printf '%s\n' "$explicacao" | sed 's/^/  /'
-      exit 1
-      ;;
-  esac
-  [ -n "$explicacao" ] && printf 'ralph: %s\n' "$explicacao"
-  tarefa="${desfecho#executar }"
-  bloqueadas_antes="$(blocked_tasks "$queue" 2>/dev/null || true)"
-
-  # A tarefa é do laço desde antes de a sessão abrir: em andamento no estado, e o marcador de
-  # turno gravado com o id da sessão que o laço gera e passa ao agente. O portão só reconhece o
-  # turno da sessão que o marcador nomeia, então o vínculo nasce aqui, e não da primeira edição.
-  #
-  # O mesmo registro devolve onde ficam os logs da sessão: por feature e por tarefa, dentro do
-  # diretório do harness, onde nem o sistema nem o laço os apagam.
-  aberta="$(fila_abre "$queue" "$tarefa" "$stamp" 2>"$rascunho/fila.err")"
-  sid="$(printf '%s\n' "$aberta" | sed -n '1p')"
-  log="$(printf '%s\n' "$aberta" | sed -n '2p')"
-  if [ -z "$sid" ] || [ -z "$log" ]; then
-    echo "ralph: não consegui gravar $tarefa em andamento no estado do laço — $(cat "$rascunho/fila.err")" >&2
-    exit 1
+# roda_sessao nova|retomada — abre a sessão da iteração, ou retoma a mesma pelo id, com a mesma
+# configuração e o mesmo contrato. Cada parte vai também para um arquivo próprio: o fim e o
+# limite de uso se leem da parte que acabou de rodar, e o log da sessão acumula todas.
+roda_sessao() {
+  local -a abertura
+  local pedido
+  partes=$((partes + 1))
+  parte="$rascunho/iter-$i-parte-$partes.jsonl"
+  if [ "$1" = "nova" ]; then
+    abertura=(--session-id "$sid")
+    # O implement do Spec Kit faria a fila inteira numa sessão; o pedido o restringe à tarefa
+    # que o laço escolheu, e o portão recusa o turno se ele marcar outra.
+    pedido="$implement Execute somente a tarefa $tarefa. Não execute nenhuma outra tarefa. (ralph $stamp · iteração $i)"
+  else
+    abertura=(--resume "$sid")
+    pedido="O limite de uso reabriu. Continue a tarefa $tarefa de onde parou e encerre quando ela estiver feita. Não execute nenhuma outra tarefa. (ralph $stamp · iteração $i · retomada)"
   fi
-  mkdir -p "$(dirname "$log")"
-  # Sem portão não há quem leia o marcador de turno, e ele ficaria para a próxima rodada.
-  [ "$so_laco" -eq 1 ] || turno_grava "$here/hooks/.turn-task" "$tarefa" "$sid"
-  rm -f "$commit_do_portao"
-
-  head_before="$(git -C "$repo_root" rev-parse HEAD)"
-  echo; echo "═══ iteração $i · $tarefa ═══"
-
-  # O implement do Spec Kit faria a fila inteira numa sessão; o pedido o restringe à tarefa que
-  # o laço escolheu, e o portão recusa o turno se ele marcar outra.
-  prompt="$implement Execute somente a tarefa $tarefa. Não execute nenhuma outra tarefa."
-  claude -p "$prompt (ralph $stamp · iteração $i)" \
-      --session-id "$sid" \
+  claude -p "$pedido" \
+      "${abertura[@]}" \
       --settings "$configuracao_da_sessao" \
       --append-system-prompt-file "$contrato_da_sessao" \
       --permission-mode bypassPermissions \
       --model "$PERFIL_MODELO_LACO" \
       --output-format stream-json --verbose --include-partial-messages \
       --debug-file "$log.log" \
-    | tee "$log.jsonl" \
+    | tee -a "$log.jsonl" "$parte" \
     | render
   st="${PIPESTATUS[0]}"
+}
+
+for i in $(seq 1 "$max"); do
+  if [ "$i" -eq 1 ] && [ -n "$retomada" ]; then
+    # A retomada pedida: a tarefa, a sessão e os logs são os da sessão que parou no limite.
+    tarefa="$(printf '%s\n' "$retomada" | sed -n '1p')"
+    sid="$(printf '%s\n' "$retomada" | sed -n '2p')"
+    log="$(printf '%s\n' "$retomada" | sed -n '3p')"
+    echo "ralph: retomando $tarefa pela sessão $sid, que parou no limite de uso."
+    modo_da_sessao="retomada"
+  else
+    # O que a fila permite agora, pelas regras de ordem do Spec Kit. Tarefa bloqueada ou
+    # manual só deixa passar a seguinte quando a seguinte é paralela, de outra história e não
+    # depende dela; quando não deixa, a rodada termina aqui, dizendo por quê.
+    selecao="$(fila_seleciona 2>&1)" || {
+      echo "ralph: não consegui decidir a próxima tarefa — $selecao" >&2
+      exit 1
+    }
+    desfecho="$(printf '%s\n' "$selecao" | sed -n '1p')"
+    explicacao="$(printf '%s\n' "$selecao" | sed '1d')"
+    case "$desfecho" in
+      concluida)
+        echo; echo "ralph: fila de laço concluída na iteração $i."
+        if [ -n "$explicacao" ]; then
+          echo "ralph: o que ficou aberto não é do laço:"
+          printf '%s\n' "$explicacao" | sed 's/^/  /'
+        fi
+        exit 0
+        ;;
+      parada)
+        echo; echo "ralph: a fila parou na iteração $i — desbloqueio é humano:"
+        printf '%s\n' "$explicacao" | sed 's/^/  /'
+        exit 1
+        ;;
+    esac
+    [ -n "$explicacao" ] && printf 'ralph: %s\n' "$explicacao"
+    tarefa="${desfecho#executar }"
+
+    # A tarefa é do laço desde antes de a sessão abrir: em andamento no estado, e o marcador de
+    # turno gravado com o id da sessão que o laço gera e passa ao agente. O portão só reconhece
+    # o turno da sessão que o marcador nomeia, então o vínculo nasce aqui, e não da primeira
+    # edição.
+    #
+    # O mesmo registro devolve onde ficam os logs da sessão: por feature e por tarefa, dentro do
+    # diretório do harness, onde nem o sistema nem o laço os apagam.
+    aberta="$(fila_abre "$queue" "$tarefa" "$stamp" 2>"$rascunho/fila.err")"
+    sid="$(printf '%s\n' "$aberta" | sed -n '1p')"
+    log="$(printf '%s\n' "$aberta" | sed -n '2p')"
+    modo_da_sessao="nova"
+  fi
+  if [ -z "$sid" ] || [ -z "$log" ]; then
+    echo "ralph: não consegui gravar $tarefa em andamento no estado do laço — $(cat "$rascunho/fila.err")" >&2
+    exit 1
+  fi
+  bloqueadas_antes="$(blocked_tasks "$queue" 2>/dev/null || true)"
+  mkdir -p "$(dirname "$log")"
+  # Sem portão não há quem leia o marcador de turno, e ele ficaria para a próxima rodada.
+  [ "$so_laco" -eq 1 ] || turno_grava "$here/hooks/.turn-task" "$tarefa" "$sid"
+  rm -f "$commit_do_portao" "$limite_do_portao"
+
+  head_before="$(git -C "$repo_root" rev-parse HEAD)"
+  echo; echo "═══ iteração $i · $tarefa ═══"
+
+  partes=0
+  roda_sessao "$modo_da_sessao"
+
+  # Limite de uso do plano: da própria sessão, ou de um revisor que o portão não pôde rodar. A
+  # sessão parada no limite não é a tarefa falhando — o trabalho está na árvore e a tarefa
+  # continua em andamento —, então não conta tentativa: o laço espera a reabertura e retoma a
+  # mesma sessão. Com o commit feito, o limite que veio depois já não importa.
+  #
+  # Retomar mais de uma vez na mesma iteração é sinal de que a reabertura declarada não
+  # aconteceu; seguir só gastaria esperas.
+  retomadas=0
+  while [ "$(git -C "$repo_root" rev-parse HEAD)" = "$head_before" ]; do
+    espera="$(limite decide "$espera_maxima" "$parte" "$limite_do_portao" 2>/dev/null)" || break
+    decisao="$(printf '%s\n' "$espera" | sed -n '1p')"
+    segundos="$(printf '%s\n' "$espera" | sed -n '2p')"
+    quando="$(printf '%s\n' "$espera" | sed -n '3p')"
+    janela="$(printf '%s\n' "$espera" | sed -n '4p')"
+    case "$decisao" in
+      pausa)
+        if [ "$retomadas" -ge 2 ]; then
+          echo "ralph: o limite de uso estourou de novo depois de $retomadas retomadas — a rodada para."
+          echo "ralph: retome mais tarde com: ralph.sh --retomar"
+          encerra_sessao limite-de-uso "reabre $quando ($janela)"
+          exit 2
+        fi
+        retomadas=$((retomadas + 1))
+        echo "ralph: limite de uso ($janela) — pausado até $quando; a sessão de $tarefa é retomada depois, sem contar tentativa."
+        sleep "$segundos"
+        echo "ralph: retomando a sessão $sid."
+        rm -f "$limite_do_portao"
+        roda_sessao retomada
+        ;;
+      alem)
+        echo "ralph: limite de uso ($janela) — reabre às $quando, além da espera máxima ($espera_maxima)."
+        echo "  · o trabalho de $tarefa está na árvore, e a tarefa segue em andamento, sem tentativa contada."
+        echo "  · depois da reabertura, retome a mesma sessão com: ralph.sh --retomar"
+        encerra_sessao limite-de-uso "reabre $quando ($janela)"
+        exit 2
+        ;;
+      sem-reabertura)
+        echo "ralph: limite de uso estourado, e o evento não diz quando reabre — o laço não adivinha."
+        echo "  · o trabalho de $tarefa está na árvore, e a tarefa segue em andamento, sem tentativa contada."
+        echo "  · quando o limite reabrir, retome a mesma sessão com: ralph.sh --retomar"
+        encerra_sessao limite-de-uso "reabertura desconhecida"
+        exit 2
+        ;;
+      *) break ;;
+    esac
+  done
 
   if [ "$so_laco" -eq 1 ]; then
     echo; echo "  ── portão desligado ──"
@@ -436,7 +581,9 @@ for i in $(seq 1 "$max"); do
     # infraestrutura acima, e por isso o mesmo código de saída. O que muda é a mensagem:
     # nos dois casos o trabalho pode estar íntegro na árvore, e anunciar isso como tarefa
     # que falhou é o que leva alguém a refazer o que já está no disco.
-    fim="$(classifica_fim "$log.jsonl" 2>/dev/null)"
+    # O fim que conta é o da última parte: a retomada que terminou bem não foi cortada só porque
+    # a parte anterior parou no limite.
+    fim="$(classifica_fim "$parte" 2>/dev/null)"
     classe="$(printf '%s\n' "$fim" | sed -n '1p')"
     detalhe="$(printf '%s\n' "$fim" | sed -n '2p')"
     if [ "$classe" = "sem-inicio" ]; then

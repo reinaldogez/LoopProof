@@ -93,6 +93,17 @@ def test_o_que_nao_interessa_a_quem_le_some() -> None:
     assert list(legivel(linhas)) == []
 
 
+def test_so_o_limite_estourado_aparece() -> None:
+    def evento(status: str, **campos: object) -> dict[str, object]:
+        info = {"status": status, "rateLimitType": "five_hour", **campos}
+        return {"type": "rate_limit_event", "rate_limit_info": info}
+
+    assert renderiza(evento("allowed", resetsAt=1_800_000_000)) == ""
+    estourado = renderiza(evento("rejected", resetsAt=1_800_000_000))
+    assert "limite de uso estourado (five_hour), reabre às" in estourado
+    assert "sem dizer quando reabre" in renderiza(evento("rejected"))
+
+
 def test_arquivo_de_sessao_e_lido_inteiro(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

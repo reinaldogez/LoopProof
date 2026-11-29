@@ -114,13 +114,25 @@ escrito no repositório alvo, nem commit, nem ramo.
 
 ```bash
 cd /caminho/do/repo
-.claude/ralph.sh 8          # teto de 8 iterações
+.claude/harness/ralph.sh 8                        # teto de 8 iterações
+.claude/harness/ralph.sh --iniciar-em 02:00 8     # espera até as 02:00 e começa
+.claude/harness/ralph.sh --espera-maxima 2h 8     # pausa no limite de uso por até 2 h (padrão 6h)
+.claude/harness/ralph.sh --retomar                # continua a sessão que parou no limite de uso
 ```
 
 Solte de um Git Bash, não de dentro de uma sessão do agente — cada iteração já abre a sua.
 
 O laço recusa começar com a árvore de trabalho suja (`RALPH_PERMITIR_SUJO=1` ignora), e para
 nomeando a tarefa se encontrar alguma bloqueada.
+
+**Limite de uso do plano.** Toda sessão declara no fluxo de eventos o estado da janela de uso.
+Quando ela estoura, a sessão parada não é a tarefa falhando: o trabalho está na árvore, a tarefa
+segue em andamento e nenhuma tentativa é contada. Se a reabertura declarada cabe na espera
+máxima, o laço dorme até ela e retoma a mesma sessão (`claude --resume`), com a mesma
+configuração e o mesmo contrato; se não cabe — um limite semanal, ou `--espera-maxima 0` —, ele
+encerra dizendo quando reabre, e `--retomar` continua dali depois. Estouro sem horário de
+reabertura no evento encerra sem adivinhar. As esperas, inclusive a do `--iniciar-em`, são do
+próprio processo: a máquina precisa ficar ligada e sem suspender até lá.
 
 ### Tela de operação
 

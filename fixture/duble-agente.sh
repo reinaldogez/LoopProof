@@ -130,10 +130,36 @@ EOF
     # que impede os dois ramos acima de capturarem o caso que continua sendo da tarefa. O
     # `terminal_reason` vem como o agente de verdade o emite no fim normal: sem ele, o controle
     # deixava passar um classificador que le todo motivo de fim como erro.
+    # O evento de limite vem permitido, como em toda sessão de verdade: permitido não pausa nada.
     echo '{"type":"system","subtype":"init","session_id":"prova-limpo","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1795974600,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"status":"allowed","resetsAt":1795974600}}}}'
     printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"nada a fazer"}]}}'
     printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":3,"total_cost_usd":0.02}'
     exit 0
+    ;;
+
+  laco-limite-perto|laco-limite-longe|laco-limite-sem-reabertura)
+    # Sessão parada no limite de uso do plano, com trabalho já na árvore. A janela estourada vem
+    # em `unifiedWindows`, como o agente de verdade a declara, e o instante de reabertura é
+    # relativo ao relógio de agora: perto cabe na espera máxima padrão, longe passa dela, e sem
+    # reabertura é o formato que mudou. A espera em si é do dublê de `sleep`.
+    agora="$(date +%s)"
+    case "$modo" in
+      laco-limite-perto) reabre=$((agora + 300)) ;;
+      laco-limite-longe) reabre=$((agora + 8 * 3600)) ;;
+      *) reabre="" ;;
+    esac
+    echo '{"type":"system","subtype":"init","session_id":"prova-limite","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Edit","input":{"file_path":"src/Prova.Nucleo/Calculadora.cs"}}]}}'
+    printf '\n// trabalho parado no limite de uso\n' >> src/Prova.Nucleo/Calculadora.cs
+    if [ -n "$reabre" ]; then
+      printf '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":%s,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"status":"rejected","resetsAt":%s}}}}\n' \
+        "$reabre" "$reabre"
+    else
+      printf '%s\n' '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour"}}'
+    fi
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error","api_error_status":429,"error":"rate_limit","result":"limite de uso atingido","num_turns":7,"total_cost_usd":0.31}'
+    exit 1
     ;;
 
   laco-marca)

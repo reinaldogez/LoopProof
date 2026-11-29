@@ -133,3 +133,7 @@ fila_confere_mensagem() { _fila confere-mensagem; }
 # commit so desde <base>, com o [X], fecha a tarefa; nenhum, ou sem o [X], conta tentativa (3, ou
 # 10 quando bloqueou); mais de um sai com 4.
 fila_fecha_pela_extensao() { _fila fecha-pela-extensao "$1" "$2"; }
+
+# fila_retomavel — a tarefa em andamento cuja ultima sessao parou no limite de uso: o id, a
+# sessao e o caminho dos logs dela, sem extensao, um por linha; nao-zero quando nao ha.
+fila_retomavel() { _fila retomavel; }
