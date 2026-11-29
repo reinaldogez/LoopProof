@@ -141,8 +141,8 @@ Uma janela em PySide6 para quem opera, com quatro abas:
   (`claude --resume <sessão> --fork-session`), sem tocar na original.
 - **Modelos** — o modelo do agente do laço e dos dois revisores.
 - **Regras de commit** — como sai a mensagem do commit da tarefa (formato, id, tipo por seção
-  ou fase, rodapés), com a prévia numa tarefa de exemplo antes de gravar, e o autor e a
-  assinatura do commit.
+  ou fase, rodapés), com a prévia numa tarefa de exemplo antes de gravar; o autor e a
+  assinatura; a branch dos commits, as branches protegidas e o push.
 
 A tela só lê e grava o perfil instalado, num bloco próprio no fim dele, que a reinstalação
 conserva; editar o perfil à mão dá o mesmo resultado. O PySide6 vem declarado
@@ -188,6 +188,7 @@ O critério de aceite da portabilidade é **instalar num repositório novo sem e
 | `PERFIL_SO_LACO` | `1` roda só o laço, sem o harness: o portão inteiro sai (build, estilo, testes, vermelho esperado, procedência, segredo, revisores, conferência do `[X]`), a sessão continua sem poder commitar, e o laço commita a tarefa que ganhou o `[X]` com o rodapé `Portao: desligado`; sessão sem o `[X]` conta tentativa. O laço anuncia o modo a cada rodada e grava `portao: desligado` em cada sessão. Padrão: `0` |
 | `PERFIL_COMMIT_FORMATO` / `PERFIL_COMMIT_MODELO` / `PERFIL_COMMIT_ID` / `PERFIL_COMMIT_TIPOS` / `PERFIL_COMMIT_RODAPES` | a mensagem do commit da tarefa: `titulo` (a descrição, o padrão), `conventional` (`tipo: descrição`, com o tipo pela primeira regra `chave=tipo` contida na seção ou na fase; padrão `Tests=test`, `Setup=chore`, `*=feat`) ou `modelo` (texto livre com `{id}`, `{titulo}`, `{feature}`, `{historia}`, `{fase}`); `PERFIL_COMMIT_ID=1` põe o id da tarefa no título; os rodapés `tarefa` e `sessao` entram como trailer (`Tarefa: T002`, `Sessao: <id>`). Formato ou rodapé desconhecido torna o perfil inválido |
 | `PERFIL_COMMIT_AUTOR_NOME` / `PERFIL_COMMIT_AUTOR_EMAIL` / `PERFIL_COMMIT_ASSINATURA` | quem assina o commit da tarefa: vazio herda o `git config` de quem roda; declarados (os dois juntos), separam no histórico o que o laço commitou, como autor e como quem commita. Assinatura `herda` (o padrão), `nunca` ou `exigir`; com assinatura, o laço confere antes da rodada que ela funciona sem pedir senha, e não começa se não funcionar |
+| `PERFIL_COMMIT_BRANCH` / `PERFIL_BRANCHES_PROTEGIDAS` / `PERFIL_PUSH` / `PERFIL_PUSH_REMOTO` | em que branch o laço commita: `atual` (o padrão), `feature` (`laco/<feature>`, retomada nas rodadas seguintes) ou `rodada` (`laco/<feature>/<carimbo>`); em branch protegida (padrões de nome, como `main` ou `release/*`; vazio por omissão) a rodada não começa. O push é `nunca` (o padrão) ou `fim-da-rodada`, para o remoto declarado (`origin`), qualquer que seja o fim da rodada, e nunca para branch protegida |
 
 Se um `.sh` precisar de edição para instalar em algum repositório, o que forçou a edição ainda
 é perfil disfarçado de método, e vira item de trabalho.

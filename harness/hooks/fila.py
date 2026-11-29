@@ -26,6 +26,10 @@ Comandos:
     confere-marcas <id>        sai com 1, dizendo o que, se o tasks.md mudou fora da tarefa em
                                relacao ao HEAD; com 2 se nao ha HEAD com que comparar
     devolve <id>               a linha da tarefa volta para [ ] e ela fica em andamento
+    branch <carimbo>           poe a arvore na branch da rodada, pelo modo do perfil, e a imprime;
+                               sai com 1, dizendo por que, em branch protegida ou HEAD solto
+    empurra                    com PERFIL_PUSH=fim-da-rodada, envia a branch atual ao remoto e
+                               diz o que enviou; sai com 1 quando nao pode
     confere-assinatura         sai com 1, dizendo por que, quando o commit vai sair assinado e a
                                assinatura nao funciona sem pedir senha
     fecha-sem-portao <id> [sessao]
@@ -60,6 +64,7 @@ import arvore
 import estado as estado_do_laco
 import mensagem
 import perfil
+import ramo
 from elegibilidade import Desfecho, seleciona
 from extensao_git import CONFIGURACAO, eventos_que_commitam
 from feature import (
@@ -200,12 +205,45 @@ def _fecha_sem_portao(
     return 0
 
 
-def _regras_de_commit() -> mensagem.Regras:
-    """As regras de mensagem do perfil instalado ao lado; as padrao quando nao ha perfil."""
+def _perfil_instalado() -> perfil.Perfil:
+    """O perfil instalado ao lado; o padrao quando nao ha perfil."""
     try:
-        return perfil.exige(Path(__file__).resolve().parent).commit
+        return perfil.exige(Path(__file__).resolve().parent)
     except (perfil.PerfilAusente, perfil.PerfilInvalido):
-        return mensagem.Regras()
+        return perfil.Perfil()
+
+
+def _regras_de_commit() -> mensagem.Regras:
+    return _perfil_instalado().commit
+
+
+def _branch(contexto: Contexto, carimbo: str) -> int:
+    instalado = _perfil_instalado()
+    try:
+        nome = ramo.prepara(
+            contexto.raiz,
+            instalado.branch,
+            contexto.feature.nome,
+            carimbo,
+            instalado.branches_protegidas,
+        )
+    except ramo.RamoRecusado as recusa:
+        print(recusa, file=sys.stderr)
+        return SAIDA_ERRO
+    print(nome)
+    return 0
+
+
+def _empurra(raiz: Path) -> int:
+    instalado = _perfil_instalado()
+    if instalado.push != "fim-da-rodada":
+        return 0
+    try:
+        print(ramo.empurra(raiz, instalado.push_remoto, instalado.branches_protegidas))
+    except ramo.RamoRecusado as recusa:
+        print(recusa, file=sys.stderr)
+        return SAIDA_ERRO
+    return 0
 
 
 def _tentativa_sem_portao(contexto: Contexto, id_tarefa: str, resumo: str) -> int:
@@ -346,6 +384,10 @@ def _executa(argumentos: argparse.Namespace) -> int:
         return _confere_marcas(contexto, resto[0])
     elif nome == "devolve" and len(resto) == 1:
         _devolve(contexto, resto[0])
+    elif nome == "branch" and len(resto) == 1:
+        return _branch(contexto, resto[0])
+    elif nome == "empurra":
+        return _empurra(raiz)
     elif nome == "confere-assinatura":
         motivo = mensagem.confere_assinatura(_regras_de_commit(), raiz)
         if motivo:

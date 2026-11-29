@@ -146,6 +146,26 @@ if [ -z "${RALPH_PERMITIR_SUJO:-}" ]; then
   fi
 fi
 
+# Pré-condição de rodada: a branch. O modo do perfil pode levar a rodada para uma branch do
+# laço, e branch protegida no perfil não recebe commit de tarefa nenhuma.
+if ! ramo="$(fila_branch "$stamp" 2>"$rascunho/fila.err")"; then
+  echo "ralph: a rodada não começa — $(cat "$rascunho/fila.err")." >&2
+  exit 1
+fi
+echo "ralph: commits na branch $ramo"
+
+# O push, quando o perfil o pede, acontece ao fim da rodada, qualquer que seja o fim: o que foi
+# commitado até a parada também é trabalho a enviar. Ele nunca muda a saída do laço.
+empurra_ao_fim() {
+  local enviado
+  if enviado="$(fila_empurra 2>"$rascunho/push.err")"; then
+    [ -n "$enviado" ] && echo "ralph: push — $enviado"
+  else
+    echo "ralph: push não feito — $(cat "$rascunho/push.err")" >&2
+  fi
+}
+trap empurra_ao_fim EXIT
+
 
 # registra_sessao <rotulo> <sid> <desfecho> <detalhe> — uma linha no índice da rodada.
 #

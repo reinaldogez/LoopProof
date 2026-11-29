@@ -191,3 +191,23 @@ def test_regras_de_commit_vem_do_perfil(tmp_path: Path) -> None:
 def test_formato_de_commit_desconhecido_e_perfil_invalido(tmp_path: Path) -> None:
     with pytest.raises(PerfilInvalido, match="PERFIL_COMMIT_FORMATO"):
         carrega(_perfil(tmp_path, "PERFIL_COMMIT_FORMATO=livre\n"))
+
+
+def test_branch_e_push_vem_do_perfil_e_o_desconhecido_e_invalido(
+    tmp_path: Path,
+) -> None:
+    perfil = carrega(
+        _perfil(
+            tmp_path,
+            "PERFIL_COMMIT_BRANCH=feature\nPERFIL_PUSH=fim-da-rodada\n"
+            "PERFIL_BRANCHES_PROTEGIDAS=(main 'release/*')\n",
+        )
+    )
+    assert (perfil.branch, perfil.push, perfil.push_remoto) == (
+        "feature",
+        "fim-da-rodada",
+        "origin",
+    )
+    assert perfil.branches_protegidas == ("main", "release/*")
+    with pytest.raises(PerfilInvalido, match="PERFIL_PUSH"):
+        carrega(_perfil(tmp_path, "PERFIL_PUSH=sempre\n"))

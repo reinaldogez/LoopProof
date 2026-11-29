@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QMainWindow, QTabWidget, QWidget
+from PySide6.QtWidgets import QMainWindow, QScrollArea, QTabWidget, QWidget
 
 from operacao.aba_modelos import AbaModelos
 from operacao.aba_regras import AbaRegras
@@ -20,5 +20,13 @@ class Janela(QMainWindow):
         abas.addTab(AbaRodar(instalacao), "Rodar")
         abas.addTab(AbaTarefas(instalacao), "Tarefas")
         abas.addTab(AbaModelos(instalacao), "Modelos")
-        abas.addTab(AbaRegras(instalacao), "Regras de commit")
+        abas.addTab(_rolavel(AbaRegras(instalacao)), "Regras de commit")
         self.setCentralWidget(abas)
+
+
+def _rolavel(conteudo: QWidget) -> QScrollArea:
+    """A aba que cresce com cada regra cabe em qualquer tela: rola em vez de espremer."""
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setWidget(conteudo)
+    return area

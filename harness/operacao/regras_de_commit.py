@@ -105,6 +105,42 @@ def mudancas_de_autoria(atual: Autoria, escolhida: Autoria) -> dict[str, Escolha
     return novas
 
 
+ROTULOS_DA_BRANCH = {
+    "atual": "A branch atual",
+    "feature": "Uma por feature (laco/<feature>)",
+    "rodada": "Uma por rodada (laco/<feature>/<carimbo>)",
+}
+ROTULOS_DO_PUSH = {"nunca": "Nunca", "fim-da-rodada": "Ao fim da rodada"}
+
+
+@dataclass(frozen=True)
+class Ramo:
+    modo: str
+    protegidas: tuple[str, ...]
+    push: str
+    remoto: str
+
+    @classmethod
+    def do_perfil(cls, perfil: Perfil) -> Ramo:
+        return cls(
+            perfil.branch, perfil.branches_protegidas, perfil.push, perfil.push_remoto
+        )
+
+
+def mudancas_de_ramo(atual: Ramo, escolhido: Ramo) -> dict[str, Escolha]:
+    novas: dict[str, Escolha] = {}
+    if escolhido.modo != atual.modo:
+        novas["PERFIL_COMMIT_BRANCH"] = escolhido.modo
+    if escolhido.protegidas != atual.protegidas:
+        novas["PERFIL_BRANCHES_PROTEGIDAS"] = escolhido.protegidas
+    if escolhido.push != atual.push:
+        novas["PERFIL_PUSH"] = escolhido.push
+    remoto = escolhido.remoto.strip() or "origin"
+    if remoto != atual.remoto:
+        novas["PERFIL_PUSH_REMOTO"] = remoto
+    return novas
+
+
 def exemplo(mensagem: Mensagem) -> str:
     """Como sai a mensagem de uma tarefa de teste de exemplo, com os rodapes pedidos."""
     tarefa = le_fila(EXEMPLO_DE_FILA).tarefa("T003")

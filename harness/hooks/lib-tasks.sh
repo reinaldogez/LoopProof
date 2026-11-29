@@ -116,3 +116,11 @@ fila_fecha_sem_portao() { _fila fecha-sem-portao "$@"; }
 # fila_confere_assinatura — sai com 1, dizendo por que, quando o commit da tarefa vai sair
 # assinado e a assinatura nao funciona sem pedir senha.
 fila_confere_assinatura() { _fila confere-assinatura; }
+
+# fila_branch <carimbo> — poe a arvore na branch da rodada, pelo modo do perfil, e a imprime;
+# sai com 1, dizendo por que, em branch protegida ou com o HEAD solto.
+fila_branch() { _fila branch "$1"; }
+
+# fila_empurra — com PERFIL_PUSH=fim-da-rodada, envia a branch atual ao remoto; sai com 1 quando
+# nao pode, dizendo por que.
+fila_empurra() { _fila empurra; }

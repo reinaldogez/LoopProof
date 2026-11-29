@@ -424,3 +424,20 @@ def test_esvaziar_o_autor_volta_a_herdar(instalacao: Instalacao) -> None:
     vazia = regras_de_commit.Autoria("", "", atual.assinatura)
     instalacao.grava(regras_de_commit.mudancas_de_autoria(atual, vazia))
     assert instalacao.perfil().commit.autor_nome == ""
+
+
+def test_branch_e_push_so_gravam_o_que_mudou(instalacao: Instalacao) -> None:
+    atual = regras_de_commit.Ramo.do_perfil(instalacao.perfil())
+    assert atual == regras_de_commit.Ramo("atual", (), "nunca", "origin")
+    escolhido = regras_de_commit.Ramo("feature", ("main", "release/*"), "nunca", " ")
+    novas = regras_de_commit.mudancas_de_ramo(atual, escolhido)
+    assert novas == {
+        "PERFIL_COMMIT_BRANCH": "feature",
+        "PERFIL_BRANCHES_PROTEGIDAS": ("main", "release/*"),
+    }
+    instalacao.grava(novas)
+    perfil_lido = instalacao.perfil()
+    assert (perfil_lido.branch, perfil_lido.branches_protegidas) == (
+        "feature",
+        ("main", "release/*"),
+    )

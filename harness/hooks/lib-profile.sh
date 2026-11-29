@@ -73,6 +73,13 @@ PERFIL_COMMIT_ID="${PERFIL_COMMIT_ID:-0}"
 PERFIL_COMMIT_AUTOR_NOME="${PERFIL_COMMIT_AUTOR_NOME:-}"
 PERFIL_COMMIT_AUTOR_EMAIL="${PERFIL_COMMIT_AUTOR_EMAIL:-}"
 PERFIL_COMMIT_ASSINATURA="${PERFIL_COMMIT_ASSINATURA:-herda}"
+# Em que branch o laco commita: "atual" (a da rodada), "feature" (laco/<feature>) ou "rodada"
+# (laco/<feature>/<carimbo>). E o push: "nunca" (o padrao, e o unico ate o time escolher) ou
+# "fim-da-rodada", para PERFIL_PUSH_REMOTO. Push e sair da maquina; nunca vai para branch
+# protegida.
+PERFIL_COMMIT_BRANCH="${PERFIL_COMMIT_BRANCH:-atual}"
+PERFIL_PUSH="${PERFIL_PUSH:-nunca}"
+PERFIL_PUSH_REMOTO="${PERFIL_PUSH_REMOTO:-origin}"
 
 # Arrays so ganham valor padrao se o perfil nao os declarar; escrever conteudo aqui apagaria o
 # que o perfil declarou quando este lib for carregado duas vezes.
@@ -107,6 +114,9 @@ PERFIL_COMMIT_ASSINATURA="${PERFIL_COMMIT_ASSINATURA:-herda}"
 # sempre, declarado ou nao.
 [ -n "${PERFIL_COMMIT_TIPOS+x}" ]   || declare -a PERFIL_COMMIT_TIPOS=()
 [ -n "${PERFIL_COMMIT_RODAPES+x}" ] || declare -a PERFIL_COMMIT_RODAPES=()
+# Branches em que o laco nao comeca a rodada, em padrao de nome (`main`, `release/*`). Vazio por
+# omissao: protecao que o time nao declarou nao e adivinhada.
+[ -n "${PERFIL_BRANCHES_PROTEGIDAS+x}" ] || declare -a PERFIL_BRANCHES_PROTEGIDAS=()
 # O que a regra de nao-vazamento procura, por nome e por conteudo, nos arquivos rastreados.
 # So tem efeito com PERFIL_NAO_VAZAMENTO=1.
 [ -n "${PERFIL_NOMES_PLANEJAMENTO+x}" ] || declare -a PERFIL_NOMES_PLANEJAMENTO=(

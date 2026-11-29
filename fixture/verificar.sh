@@ -1494,6 +1494,42 @@ EOF
   nega_chamada "sem assinatura funcionando a rodada nao abre sessao"
   espera_texto "$saida" "assinatura do commit falhou" "o laco diz que o motivo e a assinatura"
 
+  # ---- 20c. branch do laco, branch protegida e push ao fim da rodada --------------------
+  # O remoto e um repositorio nu ao lado da copia: o push e provado sem sair da maquina.
+  ramo_inicial="$(git -C "$destino" symbolic-ref --short HEAD)"
+  ramo_do_laco="laco/$(basename "$feature")"
+  remoto="${destino%/}.remoto.git"
+  rm -rf "$remoto"
+  git init -q --bare "$remoto"
+  git -C "$destino" remote add origin "$remoto"
+  rearma nenhum 'PERFIL_COMMIT_BRANCH=feature' "PERFIL_BRANCHES_PROTEGIDAS=($ramo_inicial)" \
+    'PERFIL_PUSH=fim-da-rodada'
+  st="$(PROVA_DUBLE_MODO=laco-commita laco)"
+  espera_saida 0 "$st" "com branch do laco, a rodada commita"
+  if [ "$(git -C "$destino" symbolic-ref --short HEAD)" = "$ramo_do_laco" ]; then
+    ok "a rodada commita na branch do laco, e nao na protegida"
+  else
+    nok "a rodada commita na branch do laco, e nao na protegida" \
+      "HEAD em $(git -C "$destino" symbolic-ref --short HEAD)"
+  fi
+  if [ "$(git -C "$remoto" rev-parse --verify --quiet "refs/heads/$ramo_do_laco")" \
+      = "$(git -C "$destino" rev-parse HEAD)" ]; then
+    ok "ao fim da rodada a branch do laco vai para o remoto"
+  else
+    nok "ao fim da rodada a branch do laco vai para o remoto" "o remoto nao tem o commit"
+  fi
+  espera_texto "$saida" "push — $ramo_do_laco enviada para origin" "o laco diz o que enviou"
+  git -C "$destino" switch -q "$ramo_inicial"
+  git -C "$destino" branch -q -D "$ramo_do_laco"
+
+  rearma nenhum "PERFIL_BRANCHES_PROTEGIDAS=($ramo_inicial)"
+  st="$(laco)"
+  espera_saida 1 "$st" "branch protegida impede a rodada"
+  nega_chamada "em branch protegida a rodada nao abre sessao"
+  espera_texto "$saida" "protegida no perfil" "o laco diz que a branch e protegida"
+  git -C "$destino" remote remove origin
+  rm -rf "$remoto"
+
   rm -rf "$tmp_laco" "$registro_dir"
 done
 

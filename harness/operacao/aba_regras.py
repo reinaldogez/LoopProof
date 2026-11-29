@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from operacao import regras_de_commit
 from operacao.instalacao import Instalacao
-from operacao.regras_de_commit import Autoria, Mensagem
+from operacao.regras_de_commit import Autoria, Mensagem, Ramo
 
 
 class GrupoMensagem(QGroupBox):
@@ -137,13 +137,55 @@ class GrupoAutoria(QGroupBox):
         )
 
 
+class GrupoRamo(QGroupBox):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("Branch e push", parent)
+        self.modo = QComboBox()
+        for chave, rotulo in regras_de_commit.ROTULOS_DA_BRANCH.items():
+            self.modo.addItem(rotulo, chave)
+        self.protegidas = QLineEdit()
+        self.protegidas.setPlaceholderText("main master release/*")
+        self.push = QComboBox()
+        for chave, rotulo in regras_de_commit.ROTULOS_DO_PUSH.items():
+            self.push.addItem(rotulo, chave)
+        self.remoto = QLineEdit()
+        aviso = QLabel(
+            "Em branch protegida o laço não começa a rodada, e o push nunca vai para ela. "
+            "Push é sair da máquina: fica desligado salvo escolha explícita."
+        )
+        aviso.setWordWrap(True)
+        formulario = QFormLayout(self)
+        formulario.addRow("Branch dos commits", self.modo)
+        formulario.addRow("Branches protegidas", self.protegidas)
+        formulario.addRow("Push", self.push)
+        formulario.addRow("Remoto", self.remoto)
+        formulario.addRow("", aviso)
+
+    def mostra(self, perfil: Perfil) -> None:
+        atual = Ramo.do_perfil(perfil)
+        self.modo.setCurrentIndex(self.modo.findData(atual.modo))
+        self.protegidas.setText(" ".join(atual.protegidas))
+        self.push.setCurrentIndex(self.push.findData(atual.push))
+        self.remoto.setText(atual.remoto)
+
+    def mudancas(self, perfil: Perfil) -> dict[str, Escolha]:
+        escolhido = Ramo(
+            self.modo.currentData(),
+            tuple(self.protegidas.text().split()),
+            self.push.currentData(),
+            self.remoto.text(),
+        )
+        return regras_de_commit.mudancas_de_ramo(Ramo.do_perfil(perfil), escolhido)
+
+
 class AbaRegras(QWidget):
     def __init__(self, instalacao: Instalacao, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.instalacao = instalacao
         self.mensagem = GrupoMensagem()
         self.autoria = GrupoAutoria()
-        self.grupos = (self.mensagem, self.autoria)
+        self.ramo = GrupoRamo()
+        self.grupos = (self.mensagem, self.autoria, self.ramo)
         self.situacao = QLabel()
         self.situacao.setWordWrap(True)
 

@@ -17,6 +17,7 @@ from pathlib import Path
 
 import casca
 import mensagem
+import ramo
 
 NOME = "perfil.sh"
 BIBLIOTECA = Path(__file__).resolve().with_name("lib-profile.sh")
@@ -50,6 +51,9 @@ _ESCALARES = (
     "PERFIL_COMMIT_AUTOR_NOME",
     "PERFIL_COMMIT_AUTOR_EMAIL",
     "PERFIL_COMMIT_ASSINATURA",
+    "PERFIL_COMMIT_BRANCH",
+    "PERFIL_PUSH",
+    "PERFIL_PUSH_REMOTO",
 )
 _LISTAS = (
     "PERFIL_PORTAO",
@@ -62,6 +66,7 @@ _LISTAS = (
     "PERFIL_NOMES_PLANEJAMENTO",
     "PERFIL_COMMIT_TIPOS",
     "PERFIL_COMMIT_RODAPES",
+    "PERFIL_BRANCHES_PROTEGIDAS",
 )
 
 # Cada valor sai separado por NUL, que nenhuma variavel de `bash` consegue conter. As listas
@@ -112,6 +117,10 @@ class Perfil:
     modelo_revisor_tarefa: str = ""
     so_laco: bool = False
     commit: mensagem.Regras = field(default_factory=mensagem.Regras)
+    branch: str = "atual"
+    push: str = "nunca"
+    push_remoto: str = "origin"
+    branches_protegidas: tuple[str, ...] = ()
     portao: tuple[str, ...] = ()
     suites: tuple[str, ...] = ()
     env: tuple[str, ...] = ()
@@ -172,6 +181,14 @@ def _inteiro(valores: Mapping[str, str], nome: str) -> int:
         raise PerfilInvalido(f"{nome} nao e um numero: {valores[nome]!r}") from erro
 
 
+def _escolha(valores: Mapping[str, str], nome: str, opcoes: tuple[str, ...]) -> str:
+    """Um valor que precisa ser uma das opcoes; o desconhecido e erro de quem declarou."""
+    valor = valores[nome] or opcoes[0]
+    if valor not in opcoes:
+        raise PerfilInvalido(f"{nome}={valor!r}: use {', '.join(opcoes)}")
+    return valor
+
+
 def de_valores(
     arquivo: Path | None,
     escalares: Mapping[str, str],
@@ -197,6 +214,10 @@ def de_valores(
         modelo_revisor_tarefa=escalares["PERFIL_MODELO_REVISOR_TAREFA"],
         so_laco=escalares["PERFIL_SO_LACO"] == "1",
         commit=regras_de_commit,
+        branch=_escolha(escalares, "PERFIL_COMMIT_BRANCH", ramo.MODOS),
+        push=_escolha(escalares, "PERFIL_PUSH", ramo.PUSHES),
+        push_remoto=escalares["PERFIL_PUSH_REMOTO"] or "origin",
+        branches_protegidas=listas["PERFIL_BRANCHES_PROTEGIDAS"],
         portao=listas["PERFIL_PORTAO"],
         suites=listas["PERFIL_SUITES"],
         env=listas["PERFIL_ENV"],
