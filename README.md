@@ -163,7 +163,10 @@ Uma janela em PySide6 para quem opera, com quatro abas:
 - **Rodar** — escolhe a feature e o teto de iterações e solta o laço, com a saída ao vivo. A
   feature viaja pela variável `SPECIFY_FEATURE_DIRECTORY` do Spec Kit: nada é escrito no
   repositório. A caixa "Só o laço, sem o harness" grava `PERFIL_SO_LACO`, depois de mostrar o
-  que deixa de ser verificado.
+  que deixa de ser verificado. "Começar às" passa `--iniciar-em`; "Retomar quando o limite de
+  uso reabrir" e a espera máxima passam `--espera-maxima` (desmarcada, zero); "Continuar a
+  sessão parada no limite" passa `--retomar`. Enquanto o laço espera — o horário de início ou a
+  reabertura do limite —, a aba conta o tempo que falta, lido do que o próprio laço anuncia.
 - **Tarefas** — as tarefas da feature com o estado do laço, as sessões de cada uma e a execução
   legível de cada sessão (o que o agente fez, o que o portão e os revisores decidiram); a
   sessão em andamento se atualiza sozinha. Uma sessão pode ser aberta no Claude Code numa cópia

@@ -3,15 +3,33 @@
 from __future__ import annotations
 
 import codecs
+import re
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import casca
+import limite
 from feature import VARIAVEL_FEATURE, FeatureNaoApontada, resolve
 
 from operacao.instalacao import Instalacao
 
 TETO_PADRAO = 8
+ESPERA_MAXIMA_PADRAO = 6
+
+# A maquina que suspende para o relogio do processo, e a espera acorda tarde ou nunca.
+MAQUINA_LIGADA = (
+    "A espera é do próprio laço: a máquina precisa ficar ligada e sem suspender até lá."
+)
+
+# As linhas do laco que mudam o que a tela diz da rodada. O instante vem como o laco o escreve,
+# em hora local.
+INSTANTE = r"(\d{2}:\d{2} de \d{2}/\d{2})"
+AGUARDANDO_O_INICIO = re.compile(r"ralph: a rodada começa às " + INSTANTE)
+INICIO_ATINGIDO = re.compile(r"ralph: horário de início atingido")
+PAUSADO = re.compile(r"ralph: limite de uso \(([^)]*)\) — pausado até " + INSTANTE)
+RETOMANDO = re.compile(r"ralph: retomando a sessão")
+ALEM_DA_ESPERA = re.compile(r"ralph: limite de uso \(([^)]*)\) — reabre às " + INSTANTE)
 
 # O que cada saida do `ralph.sh` quer dizer, para quem le a tela e nao o codigo do laco.
 SIGNIFICADO_DA_SAIDA = {
@@ -59,6 +77,26 @@ SEM_O_PORTAO = (
 )
 
 
+# As permissoes do agente do laco sao escolha do time, e nao da tela: ela so diz o que vale.
+PERMISSOES_EM_UMA_LINHA = "O agente do laço roda com bypassPermissions; as recusas são do harness e do repositório."
+PERMISSOES = (
+    "O agente do laço roda com bypassPermissions: durante a sessão ele pode rodar qualquer "
+    "comando, acessar a rede, ler e escrever fora do projeto (como ~/.ssh e ~/.aws) e instalar "
+    "pacote. O portão protege o histórico do repositório, não a máquina.\n\n"
+    "O harness recusa sempre, em toda sessão que o laço abre: git commit (quem commita a tarefa "
+    "é o portão) e editar a própria instalação — .claude/harness/, .claude/agents/, "
+    ".claude/settings*.json e .git/. O laço confere a instalação antes e depois de cada sessão, "
+    "e a sessão que a alterar para a rodada com o trabalho guardado.\n\n"
+    "O resto é do time: as recusas (deny) do .claude/settings.json do repositório valem também "
+    "para o laço, e uma regra ask vira recusa, porque não há ninguém para responder. O que "
+    "protege a máquina de verdade é rodar o laço num container ou numa VM, sem credencial de "
+    "nuvem nem chave SSH montada.\n\n"
+    "Mudar o perfil, um revisor ou o contrato de propósito, entre rodadas, é livre. O revisor "
+    "próprio do time é um agente com outro nome em .claude/agents/, apontado em "
+    "PERFIL_REVISORES."
+)
+
+
 def grava_so_laco(instalacao: Instalacao, ligado: bool) -> None:
     """Liga ou desliga o portao pelo perfil.
 
@@ -76,18 +114,117 @@ def significado(saida: int) -> str:
 
 @dataclass(frozen=True)
 class Pedido:
+    """A rodada pedida. As regras de espera e de retomada sao do laco; a tela so as passa.
+
+    `espera_maxima` em horas; zero desliga a retomada automatica pelo limite de uso.
+    """
+
     feature: str
     iteracoes: int = TETO_PADRAO
+    iniciar_em: str = ""
+    espera_maxima: int = ESPERA_MAXIMA_PADRAO
+    retomar: bool = False
 
     def programa(self) -> str:
         return casca.interpretador()
 
+    def opcoes(self) -> list[str]:
+        opcoes = []
+        if self.iniciar_em:
+            opcoes += ["--iniciar-em", self.iniciar_em]
+        if self.espera_maxima != ESPERA_MAXIMA_PADRAO:
+            espera = f"{self.espera_maxima}h" if self.espera_maxima else "0"
+            opcoes += ["--espera-maxima", espera]
+        if self.retomar:
+            opcoes.append("--retomar")
+        return opcoes
+
     def argumentos(self, instalacao: Instalacao) -> list[str]:
-        return [instalacao.laco.as_posix(), str(self.iteracoes)]
+        return [instalacao.laco.as_posix(), *self.opcoes(), str(self.iteracoes)]
+
+    def inicio(self, agora: datetime) -> datetime | None:
+        """Quando a rodada pedida comeca; `None` quando comeca ja."""
+        if not self.iniciar_em:
+            return None
+        return limite.segundos_ate(self.iniciar_em, agora)[1]
 
     def ambiente(self) -> dict[str, str]:
         """A feature viaja pela variavel do Spec Kit: nada e escrito no repositorio."""
         return {VARIAVEL_FEATURE: self.feature} if self.feature else {}
+
+
+@dataclass(frozen=True)
+class Espera:
+    """O laco esperando: o que ele espera e ate quando, para a tela contar o tempo."""
+
+    motivo: str
+    ate: datetime | None
+
+
+def instante(texto: str, agora: datetime) -> datetime | None:
+    """O instante `HH:MM de DD/MM` do laco, no ano em que ele cai a partir de agora."""
+    try:
+        # O ano entra na leitura: sem ele o 29 de fevereiro cai num ano que nao o tem.
+        lido = datetime.strptime(f"{agora.year} {texto}", "%Y %H:%M de %d/%m")
+    except ValueError:
+        return None
+    # Uma espera nunca fica para tras: dezembro esperando janeiro e o ano seguinte.
+    if lido < agora - timedelta(days=1):
+        lido = lido.replace(year=agora.year + 1)
+    return lido
+
+
+def espera_que_comeca(linha: str, agora: datetime) -> Espera | None:
+    """A espera que a linha do laco anuncia, ou `None` quando ela nao anuncia nenhuma."""
+    if casado := AGUARDANDO_O_INICIO.search(linha):
+        return Espera("aguardando o horário de início", instante(casado[1], agora))
+    if casado := PAUSADO.search(linha):
+        return Espera(
+            f"pausado pelo limite de uso ({casado[1]})", instante(casado[2], agora)
+        )
+    return None
+
+
+def espera_acabou(linha: str) -> bool:
+    return bool(INICIO_ATINGIDO.search(linha) or RETOMANDO.search(linha))
+
+
+def contagem(espera: Espera, agora: datetime) -> str:
+    """A frase da espera com o tempo que falta, em horas e minutos."""
+    if espera.ate is None:
+        return f"{espera.motivo.capitalize()}."
+    restante = max(0, int((espera.ate - agora).total_seconds()))
+    horas, resto = divmod(restante, 3600)
+    minutos, segundos = divmod(resto, 60)
+    falta = (
+        f"{horas} h {minutos:02d} min" if horas else f"{minutos} min {segundos:02d} s"
+    )
+    return (
+        f"{espera.motivo.capitalize()} até {espera.ate:%H:%M de %d/%m} — faltam {falta}. "
+        f"{MAQUINA_LIGADA}"
+    )
+
+
+def reabertura_alem(linha: str) -> str:
+    """A frase para quem le quando o laco encerrou por um limite alem da espera maxima."""
+    casado = ALEM_DA_ESPERA.search(linha)
+    if not casado:
+        return ""
+    return (
+        f"O limite de uso ({casado[1]}) reabre às {casado[2]}, além da espera máxima. "
+        'Depois disso, marque "Continuar a sessão parada no limite" e inicie de novo.'
+    )
+
+
+class Linhas:
+    """As linhas completas da saida do laco, a partir de pedacos de texto."""
+
+    def __init__(self) -> None:
+        self._resto = ""
+
+    def completas(self, texto: str) -> list[str]:
+        *linhas, self._resto = (self._resto + texto).split("\n")
+        return linhas
 
 
 class Decodificador:

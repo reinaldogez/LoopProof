@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QProcess, QProcessEnvironment
+from datetime import datetime
+
+from PySide6.QtCore import QProcess, QProcessEnvironment, QTime, QTimer
 from PySide6.QtGui import QFontDatabase, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -14,12 +16,16 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
+    QTimeEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from operacao import rodada
 from operacao.instalacao import Instalacao
+
+CONTINUAR = "Continuar a sessão parada no limite"
 
 
 class AbaRodar(QWidget):
@@ -48,6 +54,39 @@ class AbaRodar(QWidget):
         self.so_laco.setToolTip(rodada.SEM_O_PORTAO)
         self.so_laco.toggled.connect(self.troca_o_portao)
 
+        # Horario de inicio e retomada pelo limite de uso: a regra e do laco, a tela so passa as
+        # opcoes e conta o tempo que ele diz que vai esperar.
+        self.com_horario = QCheckBox("Começar às")
+        self.horario = QTimeEdit(QTime.currentTime().addSecs(3600))
+        self.horario.setDisplayFormat("HH:mm")
+        self.horario.setEnabled(False)
+        self.com_horario.toggled.connect(self.horario.setEnabled)
+        self.com_horario.toggled.connect(self.mostra_o_aviso_da_espera)
+        self.retoma = QCheckBox("Retomar quando o limite de uso reabrir")
+        self.retoma.setChecked(True)
+        self.espera_maxima = QSpinBox()
+        self.espera_maxima.setRange(1, 24)
+        self.espera_maxima.setValue(rodada.ESPERA_MAXIMA_PADRAO)
+        self.espera_maxima.setSuffix(" h de espera máxima")
+        self.retoma.toggled.connect(self.espera_maxima.setEnabled)
+        self.retoma.toggled.connect(self.mostra_o_aviso_da_espera)
+        self.continuar = QCheckBox(CONTINUAR)
+        self.continuar.setToolTip(
+            "Começa pela sessão que parou no limite de uso, com o trabalho dela na árvore, "
+            "em vez de exigir a árvore limpa."
+        )
+        self.permissoes = QToolButton()
+        self.permissoes.setText("ⓘ")
+        self.permissoes.setToolTip(rodada.PERMISSOES)
+        self.permissoes.clicked.connect(self.explica_as_permissoes)
+        self.aviso_da_espera = QLabel(rodada.MAQUINA_LIGADA)
+        self.aviso_da_espera.setWordWrap(True)
+        self.espera: rodada.Espera | None = None
+        self.relogio = QTimer(self)
+        self.relogio.setInterval(1000)
+        self.relogio.timeout.connect(self.conta_o_tempo)
+        self.linhas = rodada.Linhas()
+
         self.iniciar = QPushButton("Iniciar")
         self.iniciar.clicked.connect(self.inicia)
         self.parar = QPushButton("Parar")
@@ -66,6 +105,24 @@ class AbaRodar(QWidget):
         formulario.addRow("Feature", self.feature)
         formulario.addRow("Teto de iterações", self.iteracoes)
         formulario.addRow("", self.so_laco)
+        inicio = QHBoxLayout()
+        inicio.addWidget(self.com_horario)
+        inicio.addWidget(self.horario)
+        inicio.addStretch()
+        formulario.addRow("Início", inicio)
+        retomada = QHBoxLayout()
+        retomada.addWidget(self.retoma)
+        retomada.addWidget(self.espera_maxima)
+        retomada.addStretch()
+        formulario.addRow("Limite de uso", retomada)
+        formulario.addRow("", self.continuar)
+        formulario.addRow("", self.aviso_da_espera)
+        permissoes = QHBoxLayout()
+        permissoes.addWidget(QLabel(rodada.PERMISSOES_EM_UMA_LINHA))
+        permissoes.addWidget(self.permissoes)
+        permissoes.addStretch()
+        formulario.addRow("Permissões", permissoes)
+        self.mostra_o_aviso_da_espera()
         botoes = QHBoxLayout()
         botoes.addWidget(self.iniciar)
         botoes.addWidget(self.parar)
@@ -95,8 +152,26 @@ class AbaRodar(QWidget):
             else "Portão ligado."
         )
 
+    def explica_as_permissoes(self) -> None:
+        QMessageBox.information(self, "Permissões do agente do laço", rodada.PERMISSOES)
+
+    def mostra_o_aviso_da_espera(self) -> None:
+        self.aviso_da_espera.setVisible(
+            self.com_horario.isChecked() or self.retoma.isChecked()
+        )
+
     def pedido(self) -> rodada.Pedido:
-        return rodada.Pedido(self.feature.currentText(), self.iteracoes.value())
+        return rodada.Pedido(
+            self.feature.currentText(),
+            self.iteracoes.value(),
+            iniciar_em=(
+                self.horario.time().toString("HH:mm")
+                if self.com_horario.isChecked()
+                else ""
+            ),
+            espera_maxima=self.espera_maxima.value() if self.retoma.isChecked() else 0,
+            retomar=self.continuar.isChecked(),
+        )
 
     def inicia(self) -> None:
         pedido = self.pedido()
@@ -105,6 +180,7 @@ class AbaRodar(QWidget):
             ambiente.insert(nome, valor)
         self.processo.setProcessEnvironment(ambiente)
         self.decodificador = rodada.Decodificador()
+        self.linhas = rodada.Linhas()
         self.saida.clear()
         self.situacao.setText(
             f"Rodando {pedido.feature or 'a feature apontada'}, "
@@ -116,19 +192,42 @@ class AbaRodar(QWidget):
 
     def le_saida(self) -> None:
         pedaco = bytes(self.processo.readAllStandardOutput().data())
+        texto = self.decodificador.texto(pedaco)
         self.saida.moveCursor(QTextCursor.MoveOperation.End)
-        self.saida.insertPlainText(self.decodificador.texto(pedaco))
+        self.saida.insertPlainText(texto)
         self.saida.ensureCursorVisible()
+        for linha in self.linhas.completas(texto):
+            self.acompanha(linha)
+
+    def acompanha(self, linha: str) -> None:
+        """A situacao da rodada segue o que o laco diz: espera comecando, acabando, ou alem."""
+        espera = rodada.espera_que_comeca(linha, datetime.now())
+        if espera is not None:
+            self.espera = espera
+            self.conta_o_tempo()
+            self.relogio.start()
+        elif rodada.espera_acabou(linha):
+            self.espera = None
+            self.relogio.stop()
+            self.situacao.setText("Rodando.")
+        elif aviso := rodada.reabertura_alem(linha):
+            self.situacao.setText(aviso)
+
+    def conta_o_tempo(self) -> None:
+        if self.espera is not None:
+            self.situacao.setText(rodada.contagem(self.espera, datetime.now()))
 
     def terminou(self, saida: int, estado: QProcess.ExitStatus) -> None:
         self.iniciar.setEnabled(True)
         self.parar.setEnabled(False)
+        self.espera = None
+        self.relogio.stop()
         if estado == QProcess.ExitStatus.CrashExit:
             self.situacao.setText("O laço foi interrompido antes de terminar.")
             return
-        self.situacao.setText(
-            f"O laço terminou com {saida}: {rodada.significado(saida)}."
-        )
+        final = f"O laço terminou com {saida}: {rodada.significado(saida)}."
+        aviso = rodada.reabertura_alem(self.saida.toPlainText())
+        self.situacao.setText(f"{final} {aviso}" if aviso else final)
 
     def interrompe(self) -> None:
         resposta = QMessageBox.question(

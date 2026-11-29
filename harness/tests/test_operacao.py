@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import perfil
@@ -122,6 +123,114 @@ def test_o_pedido_passa_a_feature_pela_variavel_do_spec_kit(
     assert pedido.ambiente() == {"SPECIFY_FEATURE_DIRECTORY": "specs/002-relatorio"}
     assert pedido.argumentos(instalacao) == [instalacao.laco.as_posix(), "3"]
     assert rodada.Pedido("").ambiente() == {}
+
+
+def test_horario_espera_e_retomada_viram_opcoes_do_laco(instalacao: Instalacao) -> None:
+    pedido = rodada.Pedido("", 4, iniciar_em="02:30", espera_maxima=2, retomar=True)
+    assert pedido.argumentos(instalacao) == [
+        instalacao.laco.as_posix(),
+        "--iniciar-em",
+        "02:30",
+        "--espera-maxima",
+        "2h",
+        "--retomar",
+        "4",
+    ]
+    # A espera padrao nao vira opcao, e zero desliga a retomada.
+    assert rodada.Pedido("").opcoes() == []
+    assert rodada.Pedido("", espera_maxima=0).opcoes() == ["--espera-maxima", "0"]
+
+
+def test_o_inicio_pedido_e_a_proxima_vez_do_horario() -> None:
+    agora = datetime(2026, 11, 29, 23, 0)
+    assert rodada.Pedido("", iniciar_em="07:15").inicio(agora) == datetime(
+        2026, 11, 30, 7, 15
+    )
+    assert rodada.Pedido("").inicio(agora) is None
+
+
+def test_as_linhas_do_laco_comecam_e_acabam_a_espera() -> None:
+    agora = datetime(2026, 11, 29, 14, 0)
+    inicio = rodada.espera_que_comeca(
+        "ralph: a rodada começa às 23:59 de 29/11 — aguardando; a máquina precisa…",
+        agora,
+    )
+    assert inicio == rodada.Espera(
+        "aguardando o horário de início", datetime(2026, 11, 29, 23, 59)
+    )
+    pausa = rodada.espera_que_comeca(
+        "ralph: limite de uso (five_hour) — pausado até 18:40 de 29/11; a sessão…",
+        agora,
+    )
+    assert pausa == rodada.Espera(
+        "pausado pelo limite de uso (five_hour)", datetime(2026, 11, 29, 18, 40)
+    )
+    assert rodada.espera_que_comeca("═══ iteração 1 · T001 ═══", agora) is None
+    assert rodada.espera_acabou("ralph: retomando a sessão 3216a183.")
+    assert rodada.espera_acabou("ralph: horário de início atingido.")
+    assert not rodada.espera_acabou("ralph: teto de 1 iterações atingido.")
+
+
+def test_a_espera_de_dezembro_para_janeiro_cai_no_ano_seguinte() -> None:
+    agora = datetime(2026, 12, 31, 23, 50)
+    assert rodada.instante("00:10 de 01/01", agora) == datetime(2027, 1, 1, 0, 10)
+
+
+def test_a_contagem_diz_quanto_falta_e_que_a_maquina_fica_ligada() -> None:
+    espera = rodada.Espera(
+        "pausado pelo limite de uso (five_hour)", datetime(2026, 11, 29, 18, 40)
+    )
+    texto = rodada.contagem(espera, datetime(2026, 11, 29, 16, 35, 20))
+    assert texto.startswith("Pausado pelo limite de uso (five_hour) até 18:40 de 29/11")
+    assert "faltam 2 h 04 min" in texto
+    assert rodada.MAQUINA_LIGADA in texto
+    curta = rodada.contagem(espera, datetime(2026, 11, 29, 18, 38, 30))
+    assert "faltam 1 min 30 s" in curta
+
+
+def test_o_limite_alem_da_espera_diz_como_continuar() -> None:
+    linha = "ralph: limite de uso (seven_day) — reabre às 09:00 de 02/12, além da espera máxima (6h)."
+    assert "Continuar a sessão parada no limite" in rodada.reabertura_alem(linha)
+    assert rodada.reabertura_alem("ralph: qualquer outra") == ""
+
+
+def test_as_linhas_partidas_entre_pedacos_saem_inteiras() -> None:
+    linhas = rodada.Linhas()
+    assert linhas.completas("ralph: pausado") == []
+    assert linhas.completas(" até 18:40\nseguinte") == ["ralph: pausado até 18:40"]
+
+
+def test_a_aba_rodar_conta_o_tempo_da_pausa_que_o_laco_anuncia(
+    instalacao: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_rodar import AbaRodar
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    aba = AbaRodar(instalacao)
+    aba.com_horario.setChecked(True)
+    aba.retoma.setChecked(False)
+    pedido = aba.pedido()
+    assert pedido.iniciar_em == aba.horario.time().toString("HH:mm")
+    assert pedido.espera_maxima == 0
+
+    daqui_a_pouco = datetime.now() + timedelta(hours=1)
+    aba.acompanha(
+        f"ralph: limite de uso (five_hour) — pausado até {daqui_a_pouco:%H:%M de %d/%m}; …"
+    )
+    assert aba.relogio.isActive()
+    assert "Pausado pelo limite de uso (five_hour)" in aba.situacao.text()
+    aba.acompanha("ralph: retomando a sessão abc.")
+    assert not aba.relogio.isActive()
+    assert aba.situacao.text() == "Rodando."
+    # O i das permissoes explica o bypass, o que o harness recusa e onde o time recusa o resto.
+    assert "bypassPermissions" in aba.permissoes.toolTip()
+    assert ".claude/settings.json do repositório" in aba.permissoes.toolTip()
 
 
 def test_caractere_partido_entre_dois_pedacos_sai_inteiro() -> None:
