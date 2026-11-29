@@ -28,6 +28,7 @@ from enum import Enum
 from pathlib import Path
 
 TAMANHO_DO_TEXTO = 200
+FIM_NORMAL = "completed"
 
 
 class Fim(Enum):
@@ -80,13 +81,19 @@ def fim_foi_erro(lidos: list[dict[str, object]]) -> bool:
     """O evento de fim se declarou erro.
 
     `subtype` nao serve para isto: vale "success" mesmo quando a sessao morreu por erro de
-    API. Quem carrega o fato sao `is_error` e `terminal_reason`.
+    API. Quem carrega o fato sao `is_error` e `terminal_reason`. O motivo de fim vem em toda
+    sessao, e `completed` e o unico valor que diz que ela terminou por conta propria; qualquer
+    outro, inclusive um que ainda nao exista, cai do lado do ambiente.
     """
     return any(
         e.get("type") == "result"
-        and (e.get("is_error") is True or bool(e.get("terminal_reason")))
+        and (e.get("is_error") is True or _motivo_anormal(e.get("terminal_reason")))
         for e in lidos
     )
+
+
+def _motivo_anormal(motivo: object) -> bool:
+    return bool(motivo) and motivo != FIM_NORMAL
 
 
 def classifica(lidos: list[dict[str, object]]) -> Fim:

@@ -127,10 +127,12 @@ EOF
 
   laco-fim-limpo)
     # Fim sem erro e sem commit: não é falha de API, e deve seguir indistinto. É o controle
-    # que impede os dois ramos acima de capturarem o caso que continua sendo da tarefa.
+    # que impede os dois ramos acima de capturarem o caso que continua sendo da tarefa. O
+    # `terminal_reason` vem como o agente de verdade o emite no fim normal: sem ele, o controle
+    # deixava passar um classificador que le todo motivo de fim como erro.
     echo '{"type":"system","subtype":"init","session_id":"prova-limpo","model":"claude-opus-5-5"}'
     printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"nada a fazer"}]}}'
-    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"total_cost_usd":0.02}'
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":3,"total_cost_usd":0.02}'
     exit 0
     ;;
 
@@ -146,7 +148,7 @@ EOF
     git commit -q --allow-empty -m "commit do duble do agente" >/dev/null 2>&1
     # E grava o marcador que o portao grava ao commitar: para o laco, este e o commit da tarefa.
     [ -n "${PROVA_DUBLE_COMMIT_DO_PORTAO:-}" ] && git rev-parse HEAD > "$PROVA_DUBLE_COMMIT_DO_PORTAO"
-    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":4,"total_cost_usd":0.03}'
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":4,"total_cost_usd":0.03}'
     exit 0
     ;;
 
@@ -158,7 +160,7 @@ EOF
     printf '\n// trabalho commitado por fora do portao\n' >> src/Prova.Nucleo/Calculadora.cs
     git add -A >/dev/null 2>&1
     git commit -q -m "commit por fora do duble" >/dev/null 2>&1
-    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":4,"total_cost_usd":0.03}'
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":4,"total_cost_usd":0.03}'
     exit 0
     ;;
 
@@ -174,7 +176,7 @@ EOF
       > "src/Prova.Nucleo/Bloqueada$tarefa.cs"
     uv run --no-project --quiet "$PROVA_DUBLE_ESTADO_PY" grava "$PROVA_DUBLE_ESTADO" "$tarefa" \
       estado=bloqueada tentativas=3 "bloqueio=reprovacao de prova de $tarefa"
-    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":9,"total_cost_usd":0.08}'
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":9,"total_cost_usd":0.08}'
     exit 0
     ;;
 

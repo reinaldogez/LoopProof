@@ -18,7 +18,10 @@ FIM_CORTADO = (
     '{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error",'
     '"api_error_status":429,"error":"rate_limit","result":"limite de gasto atingido"}'
 )
-FIM_LIMPO = '{"type":"result","subtype":"success","is_error":false,"result":"feito"}'
+FIM_LIMPO = (
+    '{"type":"result","subtype":"success","is_error":false,'
+    '"terminal_reason":"completed","result":"feito"}'
+)
 
 
 def _fluxo(*linhas: str) -> list[dict[str, object]]:
@@ -35,6 +38,11 @@ def test_fim_que_se_declara_erro_e_sessao_cortada_mesmo_com_subtype_success() ->
 
 def test_fim_limpo_sem_commit_continua_indistinto() -> None:
     assert classifica(_fluxo(INICIO, ASSISTENTE, FIM_LIMPO)) is Fim.INDISTINTO
+
+
+def test_fim_sem_motivo_declarado_tambem_e_limpo() -> None:
+    antigo = '{"type":"result","subtype":"success","is_error":false,"result":"feito"}'
+    assert classifica(_fluxo(INICIO, ASSISTENTE, antigo)) is Fim.INDISTINTO
 
 
 def test_motivo_de_fim_que_ninguem_conhece_cai_do_lado_do_ambiente() -> None:
