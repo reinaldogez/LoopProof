@@ -92,6 +92,10 @@ fila_pendencias() { _fila pendencias; }
 # instalou; nao-zero, dizendo o que falta, quando nenhuma das formas esta instalada.
 fila_implement() { _fila implement; }
 
+# fila_commit_por_fora — os eventos do implement em que a extensao git do Spec Kit commitaria
+# sozinha, um por linha; nao-zero quando houver algum.
+fila_commit_por_fora() { _fila commit-por-fora; }
+
 # fila_abre <arquivo> <id> <carimbo> — grava a tarefa como em andamento no estado do laco,
 # registra a sessao que vai executa-la e imprime duas linhas: o id da sessao e o caminho dos
 # logs dela, sem extensao.

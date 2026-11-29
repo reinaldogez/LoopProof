@@ -15,6 +15,8 @@ Comandos:
     seleciona                  executar <id> | concluida | parada, e as linhas que explicam
     pendencias                 o que faria o implement parar para perguntar; sai com 1 se houver
     implement                  o comando que chama o implement na forma instalada
+    commit-por-fora            os eventos do implement em que a extensao git do Spec Kit
+                               commitaria; sai com 1 se houver
     abre <id> <carimbo>        grava a tarefa em andamento, registra a sessao que vai executa-la
                                e imprime o id dela e o caminho dos logs, sem extensao
     fecha <id> <sessao> <desfecho> [campo=valor ...]
@@ -41,6 +43,7 @@ from pathlib import Path
 
 import estado as estado_do_laco
 from elegibilidade import Desfecho, seleciona
+from extensao_git import CONFIGURACAO, eventos_que_commitam
 from feature import (
     Feature,
     FeatureNaoApontada,
@@ -190,6 +193,12 @@ def _executa(argumentos: argparse.Namespace) -> int:
     if nome == "implement":
         print(forma_do_implement(raiz))
         return 0
+
+    if nome == "commit-por-fora":
+        eventos = eventos_que_commitam(raiz)
+        for evento in eventos:
+            print(f"{CONFIGURACAO.as_posix()}: auto_commit.{evento}")
+        return SAIDA_ERRO if eventos else 0
 
     contexto = Contexto(raiz, argumentos.manual, argumentos.teto)
     if nome == "caminho":

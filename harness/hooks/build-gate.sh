@@ -695,6 +695,9 @@ if [ "$turn_loop" -eq 1 ]; then
       reter_ou_bloquear "commit recusado: $(printf '%s' "$commit_err" | head -n1)"
     fi
     echo "build-gate: commit de ${turn_task} — \"$msg\"." >&2
+    # O laco confere, ao fim da sessao, que o commit novo e este. Commit que aparecer por outro
+    # caminho nao passou por nada do que esta acima.
+    git -C "$repo_root" rev-parse HEAD > "$here/.commit-do-portao"
     # A tarefa sai de em andamento no estado do laco. A conclusao em si e o `[X]` que acabou
     # de entrar no commit; o estado so deixa de apontar a tarefa como a da vez.
     set_field "$queue" "$turn_task" Estado "concluída"

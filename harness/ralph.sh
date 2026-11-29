@@ -34,6 +34,9 @@ sessions="${TMPDIR:-/tmp}/ralph-sessoes.log"
 # e commitaria sozinha mesmo assim.
 configuracao_da_sessao="$here/settings.json"
 contrato_da_sessao="$here/contrato.md"
+# O portão grava aqui o commit que fez. É o que distingue o commit da tarefa de um commit que
+# apareceu na sessão por outro caminho.
+commit_do_portao="$here/hooks/.commit-do-portao"
 for necessario in "$configuracao_da_sessao" "$contrato_da_sessao"; do
   if [ ! -s "$necessario" ]; then
     echo "ralph: falta $necessario — a instalação do harness está incompleta; reinstale." >&2
@@ -80,6 +83,20 @@ if ! pendencias="$(fila_pendencias 2>"$rascunho/fila.err")"; then
   echo "ralph: a rodada não começa — o implement do Spec Kit pararia para perguntar, e não há quem responda:" >&2
   printf '%s\n' "$pendencias" | sed 's/^/  /' >&2
   echo "ralph: feche os itens de checklist e responda as dúvidas do planejamento, e rode de novo." >&2
+  exit 1
+fi
+
+# Pré-condição de rodada: o Spec Kit não commita por conta própria durante o implement. A
+# extensão `git` dele faz isso por um script, e a recusa de `git commit` ao agente não o
+# alcança: o commit sairia antes do portão, com tudo o que a árvore tivesse.
+if ! por_fora="$(fila_commit_por_fora 2>"$rascunho/fila.err")"; then
+  if [ -z "$por_fora" ]; then
+    echo "ralph: $(cat "$rascunho/fila.err")" >&2
+    exit 1
+  fi
+  echo "ralph: a rodada não começa — a extensão git do Spec Kit commitaria durante o implement, por fora do portão:" >&2
+  printf '%s\n' "$por_fora" | sed 's/^/  /' >&2
+  echo "ralph: ponha 'enabled: false' nesses eventos; quem commita a tarefa no laço é o portão." >&2
   exit 1
 fi
 
@@ -163,25 +180,43 @@ encerra_sessao() {
   fila_fecha "$queue" "$tarefa" "$sid" "$desfecho" "$@" 2>/dev/null || true
 }
 
-# guarda_trabalho <ref> <mensagem> — guarda o que a árvore tem de diferente do último commit
-# num commit fora da branch, apontado por <ref>, e só então devolve a árvore ao último commit.
-# Imprime o commit guardado, ou nada quando não havia o que guardar. Falhando antes de guardar,
-# sai com não-zero sem ter mexido na árvore.
+# commits_por_fora <base> — os commits entre <base> e o HEAD que não são o do portão, um por
+# linha. Vazio quando o HEAD não andou, ou quando o único commit novo é o que o portão gravou.
+commits_por_fora() {
+  local base="$1" novos do_portao
+  novos="$(git -C "$repo_root" rev-list "$base..HEAD")" || return 1
+  [ -n "$novos" ] || return 0
+  do_portao="$(tr -d '\r\n' < "$commit_do_portao" 2>/dev/null)"
+  [ "$novos" = "$do_portao" ] && return 0
+  git -C "$repo_root" log --oneline "$base..HEAD"
+}
+
+# guarda_trabalho <ref> <mensagem> [base] — guarda o que a árvore tem de diferente do último
+# commit num commit fora da branch, apontado por <ref>, e só então devolve a árvore a <base>, que
+# é o último commit quando omitida. Com uma <base> mais antiga, os commits entre ela e o HEAD vão
+# junto para <ref>. Imprime o commit guardado, ou nada quando não havia o que guardar. Falhando
+# antes de guardar, sai com não-zero sem ter mexido na árvore.
 #
 # O índice usado é uma cópia: o de verdade pode ter o que o portão preparou para um commit que
 # não aconteceu, e montar o commit guardado nele mudaria o que o humano encontra. O que o
 # controle de versão ignora — saída de compilação, o diretório do harness — fica de fora sozinho,
 # e a limpeza também não o toca.
 guarda_trabalho() {
-  local ref="$1" mensagem="$2" indice="$rascunho/indice-guardado" arvore commit
+  local ref="$1" mensagem="$2" base indice="$rascunho/indice-guardado" arvore commit
+  base="$(git -C "$repo_root" rev-parse "${3:-HEAD}")" || return 1
   cp "$(git -C "$repo_root" rev-parse --absolute-git-dir)/index" "$indice" || return 1
   GIT_INDEX_FILE="$indice" git -C "$repo_root" add -A || return 1
   arvore="$(GIT_INDEX_FILE="$indice" git -C "$repo_root" write-tree)" || return 1
   rm -f "$indice"
-  [ "$arvore" = "$(git -C "$repo_root" rev-parse 'HEAD^{tree}')" ] && return 0
-  commit="$(git -C "$repo_root" commit-tree "$arvore" -p HEAD -m "$mensagem")" || return 1
+  if [ "$arvore" != "$(git -C "$repo_root" rev-parse 'HEAD^{tree}')" ]; then
+    commit="$(git -C "$repo_root" commit-tree "$arvore" -p HEAD -m "$mensagem")" || return 1
+  elif [ "$base" != "$(git -C "$repo_root" rev-parse HEAD)" ]; then
+    commit="$(git -C "$repo_root" rev-parse HEAD)"
+  else
+    return 0
+  fi
   git -C "$repo_root" update-ref "$ref" "$commit" || return 1
-  git -C "$repo_root" reset -q --hard HEAD || return 1
+  git -C "$repo_root" reset -q --hard "$base" || return 1
   git -C "$repo_root" clean -fdq || return 1
   printf '%s\n' "$commit"
 }
@@ -234,6 +269,7 @@ for i in $(seq 1 "$max"); do
   fi
   mkdir -p "$(dirname "$log")"
   turno_grava "$here/hooks/.turn-task" "$tarefa" "$sid"
+  rm -f "$commit_do_portao"
 
   head_before="$(git -C "$repo_root" rev-parse HEAD)"
   echo; echo "═══ iteração $i · $tarefa ═══"
@@ -255,6 +291,28 @@ for i in $(seq 1 "$max"); do
 
   echo; echo "  ── gate ──"
   grep -h 'build-gate:\|^leak:\|^pre-commit:\|^review:' "$log.log" 2>/dev/null | tail -12 || true
+
+  # O commit da tarefa é um só, e é o do portão. Qualquer outro que tenha aparecido na sessão —
+  # um script que commita por dentro, um gancho do repositório, o agente por um caminho que a
+  # recusa não pegou — não passou pela verificação e não pode contar como a tarefa feita. Ele é
+  # guardado com o nome da tarefa, a branch volta para onde estava, e a rodada para: é defeito
+  # de configuração, não da tarefa, e repetir só produziria outro igual.
+  if por_fora="$(commits_por_fora "$head_before")" && [ -n "$por_fora" ]; then
+    echo "ralph: a sessão de $tarefa produziu commit que não passou pelo portão — a rodada para:" >&2
+    printf '%s\n' "$por_fora" | sed 's/^/  /' >&2
+    ref="refs/harness/fora-do-portao/$(basename "$(dirname "$queue")")/$tarefa/$sid"
+    if ! guarda_trabalho "$ref" "commits de $tarefa por fora do portao, sessao $sid" "$head_before" \
+      >/dev/null 2>"$rascunho/guarda.err"; then
+      echo "ralph: não consegui guardar esses commits — a branch ficou como a sessão deixou." >&2
+      cat "$rascunho/guarda.err" >&2
+      encerra_sessao commit-fora-do-portao "-"
+      exit 1
+    fi
+    echo "ralph: os commits ficaram guardados em $ref, e a branch voltou para $(git -C "$repo_root" rev-parse --short HEAD)." >&2
+    echo "ralph: descubra quem commitou (o log da sessão está em ${log#"$repo_root"/}.log) antes de rodar de novo." >&2
+    encerra_sessao commit-fora-do-portao "-" "trabalho_guardado=$ref"
+    exit 1
+  fi
 
   # Tarefa bloqueada nesta iteração não é iteração sem commit: o portão chegou ao teto e
   # liberou o turno de propósito. Ela é anunciada com o motivo, e a próxima volta decide pela

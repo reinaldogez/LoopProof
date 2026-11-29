@@ -54,7 +54,7 @@ sums="$registro/instalacao.sums"
 efemero() {
   case "$1" in
     hooks/.build-pending|hooks/.turn-task|hooks/.stop-reentradas) return 0 ;;
-    hooks/.review-pending|hooks/.gitleaks-pending) return 0 ;;
+    hooks/.review-pending|hooks/.gitleaks-pending|hooks/.commit-do-portao) return 0 ;;
     estado/*|logs/*) return 0 ;;
   esac
   return 1

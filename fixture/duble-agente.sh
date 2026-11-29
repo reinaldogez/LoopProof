@@ -144,6 +144,20 @@ EOF
     # bloqueada antes desta entrar no commit, se o laço o deixasse na árvore.
     git add -A >/dev/null 2>&1
     git commit -q --allow-empty -m "commit do duble do agente" >/dev/null 2>&1
+    # E grava o marcador que o portao grava ao commitar: para o laco, este e o commit da tarefa.
+    [ -n "${PROVA_DUBLE_COMMIT_DO_PORTAO:-}" ] && git rev-parse HEAD > "$PROVA_DUBLE_COMMIT_DO_PORTAO"
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":4,"total_cost_usd":0.03}'
+    exit 0
+    ;;
+
+  laco-commita-por-fora)
+    # Sessao em que algo commita sem passar pelo portao — um script de auto-commit, um gancho
+    # do repositorio. O commit existe, e o marcador do portao nao.
+    echo '{"type":"system","subtype":"init","session_id":"prova-por-fora","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"feito"}]}}'
+    printf '\n// trabalho commitado por fora do portao\n' >> src/Prova.Nucleo/Calculadora.cs
+    git add -A >/dev/null 2>&1
+    git commit -q -m "commit por fora do duble" >/dev/null 2>&1
     printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"num_turns":4,"total_cost_usd":0.03}'
     exit 0
     ;;

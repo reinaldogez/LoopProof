@@ -302,7 +302,7 @@ for perfil in "${perfis[@]}"; do
     for extra in "$@"; do printf '%s\n' "$extra" >> "$perfil_inst"; done
     rm -f "$estado_dir"/*.json
     rm -f "$hooks/.build-pending" "$hooks/.turn-task" "$hooks/.stop-reentradas" \
-      "$hooks/.review-pending" "$hooks/.gitleaks-pending"
+      "$hooks/.review-pending" "$hooks/.gitleaks-pending" "$hooks/.commit-do-portao"
   }
 
   sessao_propria="sessao-da-travessia"
@@ -339,6 +339,7 @@ for perfil in "${perfis[@]}"; do
     PROVA_DUBLE_OBSERVAR="$hooks/.turn-task"$'\n'"$estado_arq"$'\n'"$estado_dir/$(basename "$outra_feature").json" \
     PROVA_DUBLE_TURNO="$hooks/.turn-task" PROVA_DUBLE_ESTADO="$estado_arq" \
     PROVA_DUBLE_ESTADO_PY="$here/estado.py" \
+    PROVA_DUBLE_COMMIT_DO_PORTAO="$hooks/.commit-do-portao" \
     TMPDIR="$tmp_laco" PATH="$PATH_COM_DUBLE" \
       bash "$ralph" "${LACO_ITERACOES:-1}" > "$saida" 2>&1
     echo $?
@@ -1238,6 +1239,52 @@ EOF
   espera_saida 1 "$st" "NEEDS CLARIFICATION sobrando impede a rodada"
   espera_texto "$saida" "$arquivo_clarificacao" "o arquivo com a duvida aberta e nomeado"
   nega_chamada "duvida aberta nao abre sessao"
+
+  # ---- 17g. a extensao git do Spec Kit nao commita por fora do portao --------------------
+  # O auto-commit dela roda por um script, que a recusa de `git commit` ao agente nao alcanca.
+  # Ligado num evento do implement, o laco nao comeca; desligado, como vem no template, segue.
+  rearma nenhum
+  mkdir -p "$destino/.specify/extensions/git"
+  printf 'auto_commit:\n  default: false\n  after_implement:\n    enabled: true\n    message: "[Spec Kit] Implementation progress"\n' \
+    > "$destino/.specify/extensions/git/git-config.yml"
+  fila_commita "extensao git com auto-commit no fim do implement"
+  st="$(laco)"
+  espera_saida 1 "$st" "auto-commit do implement ligado impede a rodada"
+  espera_texto "$saida" "auto_commit\.after_implement" "o evento que commitaria e nomeado"
+  nega_chamada "auto-commit ligado nao abre sessao"
+
+  rearma nenhum
+  mkdir -p "$destino/.specify/extensions/git"
+  printf 'auto_commit:\n  default: false\n  after_implement:\n    enabled: false\n' \
+    > "$destino/.specify/extensions/git/git-config.yml"
+  fila_commita "extensao git com auto-commit desligado"
+  st="$(laco)"
+  espera_chamada "auto-commit desligado deixa a rodada seguir"
+
+  espera_texto "$inst/settings.json" 'auto-commit\.sh' \
+    "a configuracao da sessao recusa o script de auto-commit"
+
+  # ---- 17h. commit que nao passou pelo portao nao conta como a tarefa feita --------------
+  # O commit da tarefa e o que o portao grava. Um commit que aparece na sessao por outro
+  # caminho e guardado com o nome da tarefa, a branch volta para onde estava e a rodada para.
+  rearma nenhum
+  head_antes="$(git -C "$destino" rev-parse HEAD)"
+  st="$(PROVA_DUBLE_MODO=laco-commita-por-fora laco)"
+  espera_saida 1 "$st" "commit por fora do portao para a rodada"
+  espera_texto "$saida" "não passou pelo portão" "o commit por fora e anunciado"
+  head_igual "$head_antes" "a branch volta para onde estava antes da sessao"
+  ref_por_fora="$(git -C "$destino" for-each-ref --format='%(refname)' "refs/harness/fora-do-portao/")"
+  if [ -n "$ref_por_fora" ] && git -C "$destino" log --format=%s "$ref_por_fora" | grep -q 'commit por fora do duble'; then
+    ok "o commit por fora fica guardado numa referencia com o nome da tarefa"
+  else
+    nok "o commit por fora fica guardado numa referencia com o nome da tarefa" "ref: '${ref_por_fora:-<nenhuma>}'"
+  fi
+  desfecho_por_fora="$(estado_cmd sessoes "$estado_arq" "$T_PRIMEIRA" | tail -n1 | cut -f1)"
+  if [ "$desfecho_por_fora" = "commit-fora-do-portao" ]; then
+    ok "o estado registra a sessao como commit por fora do portao"
+  else
+    nok "o estado registra a sessao como commit por fora do portao" "veio '$desfecho_por_fora'"
+  fi
 
   # ---- 17e. versao e formato do Spec Kit ------------------------------------------------
   rearma nenhum
