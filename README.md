@@ -122,6 +122,20 @@ Solte de um Git Bash, não de dentro de uma sessão do agente — cada iteraçã
 O laço recusa começar com a árvore de trabalho suja (`RALPH_PERMITIR_SUJO=1` ignora), e para
 nomeando a tarefa se encontrar alguma bloqueada.
 
+### Tela de operação
+
+```bash
+cd /caminho/do/repo
+uv run .claude/harness/tela.py
+```
+
+Uma janela em PySide6 para quem opera: hoje, o modelo de cada ferramenta (o agente do laço e
+os dois revisores). A tela só lê e grava o perfil instalado, num bloco próprio no fim dele, que
+a reinstalação conserva; editar o perfil à mão dá o mesmo resultado. O PySide6 vem declarado
+no próprio script, e o `uv` o baixa uma vez (~200 MB) num ambiente isolado. O laço não depende
+da tela. No Linux, o Qt 6 pode pedir a biblioteca `xcb-cursor`: a tela avisa o comando de
+instalação antes de abrir.
+
 ### Abrir uma conversa num repositório instalado
 
 Sessão que só pergunta, lê ou revisa não cumpre tarefa de fila, e o portão não tem turno a

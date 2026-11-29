@@ -22,6 +22,8 @@ import pytest
 
 RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ / "harness" / "hooks"))
+# A tela de operacao e um pacote ao lado dos ganchos, importado pela raiz do harness.
+sys.path.insert(0, str(RAIZ / "harness"))
 
 CACHE = Path(
     os.environ.get(

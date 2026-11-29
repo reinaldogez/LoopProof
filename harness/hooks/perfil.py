@@ -8,6 +8,8 @@ ja tem um, e o perfil que funcionasse num e nao no outro faria o laco e o portao
 
 from __future__ import annotations
 
+import re
+import shlex
 import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -238,3 +240,68 @@ def exige(diretorio: Path) -> Perfil:
     if arquivo is None:
         raise PerfilAusente(diretorio)
     return carrega(arquivo)
+
+
+# ---- Escolhas de quem opera -------------------------------------------------------------
+#
+# A tela de operacao grava o que muda num bloco proprio no fim do perfil instalado, e so nele.
+# No fim, porque no `bash` a ultima atribuicao vale; num bloco, porque o resto do arquivo e do
+# time ou do instalador e ninguem mais o reescreve. Quem edita o perfil a mao obtem o mesmo
+# efeito escrevendo a mesma linha em qualquer lugar depois da declaracao.
+
+INICIO_DAS_ESCOLHAS = "# >>> tela: escolhas de quem opera (a tela reescreve este bloco)"
+FIM_DAS_ESCOLHAS = "# <<< tela"
+_ATRIBUICAO = re.compile(r"^(PERFIL_[A-Z0-9_]+)=(.*)$")
+
+
+def separa_escolhas(texto: str) -> tuple[list[str], list[str]]:
+    """As linhas do perfil fora do bloco de escolhas, e as de dentro, sem os marcadores."""
+    fora: list[str] = []
+    dentro: list[str] = []
+    no_bloco = False
+    for linha in texto.splitlines():
+        if linha == INICIO_DAS_ESCOLHAS:
+            no_bloco = True
+        elif linha == FIM_DAS_ESCOLHAS:
+            no_bloco = False
+        elif no_bloco:
+            dentro.append(linha)
+        else:
+            fora.append(linha)
+    return fora, dentro
+
+
+def escolhas(texto: str) -> dict[str, str]:
+    """O que o bloco atribui, lido no formato que `com_escolhas` escreve."""
+    lidas: dict[str, str] = {}
+    for linha in separa_escolhas(texto)[1]:
+        casou = _ATRIBUICAO.match(linha)
+        if casou:
+            partes = shlex.split(casou.group(2))
+            lidas[casou.group(1)] = partes[0] if partes else ""
+    return lidas
+
+
+def com_escolhas(texto: str, mudancas: Mapping[str, str | None]) -> str:
+    """O perfil com o bloco de escolhas reescrito; `None` tira a variavel do bloco."""
+    fora, _ = separa_escolhas(texto)
+    atuais = escolhas(texto)
+    for nome, valor in mudancas.items():
+        if valor is None:
+            atuais.pop(nome, None)
+        else:
+            atuais[nome] = valor
+    while fora and not fora[-1].strip():
+        fora.pop()
+    if not atuais:
+        return "\n".join(fora) + "\n"
+    bloco = [f"{nome}={shlex.quote(valor)}" for nome, valor in atuais.items()]
+    return "\n".join([*fora, "", INICIO_DAS_ESCOLHAS, *bloco, FIM_DAS_ESCOLHAS]) + "\n"
+
+
+def grava_escolhas(arquivo: Path, mudancas: Mapping[str, str | None]) -> None:
+    """Reescreve o bloco no arquivo, de uma vez: o laco pode ler o perfil a qualquer momento."""
+    texto = arquivo.read_text(encoding="utf-8")
+    temporario = arquivo.with_name(arquivo.name + ".novo")
+    temporario.write_text(com_escolhas(texto, mudancas), encoding="utf-8", newline="\n")
+    temporario.replace(arquivo)

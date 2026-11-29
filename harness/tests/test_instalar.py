@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import perfil
 import pytest
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -225,3 +226,27 @@ def test_reinstalar_substitui_a_skill_em_vez_de_aninhar(
         p.relative_to(instalada).as_posix() for p in instalada.rglob("*")
     ) == ["SKILL.md"]
     assert (instalada / "SKILL.md").read_text(encoding="utf-8") == "v3"
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_a_tela_de_operacao_vai_junto_e_fica_fora_do_git(repo: Path) -> None:
+    assert instalar.main(["speckit", str(repo)]) == 0
+    harness = repo / ".claude" / "harness"
+    assert (harness / "tela.py").is_file()
+    assert (harness / "operacao" / "janela.py").is_file()
+    assert _git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_reinstalar_conserva_as_escolhas_de_quem_opera(repo: Path) -> None:
+    assert instalar.main(["speckit", str(repo)]) == 0
+    instalado = repo / ".claude" / "harness" / "perfil.sh"
+    perfil.grava_escolhas(
+        instalado, {"PERFIL_MODELO_REVISOR_TAREFA": "claude-haiku-5-5"}
+    )
+    assert instalar.main(["speckit", str(repo)]) == 0
+    assert perfil.escolhas(instalado.read_text(encoding="utf-8")) == {
+        "PERFIL_MODELO_REVISOR_TAREFA": "claude-haiku-5-5"
+    }
+    tarefa = repo / ".claude" / "agents" / "task-reviewer.md"
+    assert "\nmodel: claude-haiku-5-5\n" in tarefa.read_text(encoding="utf-8")

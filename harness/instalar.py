@@ -210,6 +210,11 @@ class Instalacao:
             self.excluir.append(f".claude/agents/{agente.name}")
         _copia(AQUI / "ralph.sh", self.alvo / "ralph.sh")
         _executavel(self.alvo / "ralph.sh")
+        # A tela de quem opera vai junto, para ser aberta de dentro do repositorio consumidor.
+        # O PySide6 que ela declara nao e instalado aqui: o `uv` o resolve na primeira abertura.
+        _copia(AQUI / "tela.py", self.alvo / "tela.py")
+        for modulo in sorted((AQUI / "operacao").glob("*.py")):
+            _copia(modulo, self.alvo / "operacao" / modulo.name)
         _copia(
             AQUI / "ralph-como-achar-a-conversa.md",
             self.alvo / "ralph-como-achar-a-conversa.md",
@@ -217,7 +222,18 @@ class Instalacao:
         # Os ganchos e a recusa de `git commit` das sessoes do laco: o `ralph.sh` a passa por
         # `--settings`, e ela se soma a do projeto so nas sessoes que ele abre.
         _copia(AQUI / "settings.json", self.alvo / "settings.json")
-        _copia(self.perfil_de_origem, self.alvo / "perfil.sh")
+        # O perfil instalado e copia do declarado, mais as escolhas que quem opera gravou pela
+        # tela. Reinstalar traz o declarado de novo e conserva as escolhas: elas sao da maquina
+        # que roda o laco, e perde-las em silencio trocaria o modelo de uma rodada sem aviso.
+        instalado = self.alvo / "perfil.sh"
+        anteriores = (
+            perfil_do_repositorio.escolhas(instalado.read_text(encoding="utf-8"))
+            if instalado.is_file()
+            else {}
+        )
+        _copia(self.perfil_de_origem, instalado)
+        if anteriores:
+            perfil_do_repositorio.grava_escolhas(instalado, anteriores)
         if self.precedentes_de_origem.is_file():
             _copia(self.precedentes_de_origem, self.alvo / "precedentes.md")
         else:
@@ -331,7 +347,7 @@ class Instalacao:
         self.confere()
         perfil = perfil_do_repositorio.carrega(self.perfil_de_origem)
         self.copia_o_harness()
-        self.escreve_os_modelos(perfil)
+        self.escreve_os_modelos(perfil_do_repositorio.carrega(self.alvo / "perfil.sh"))
         self.copia_as_skills()
         self.monta_o_contrato()
         self.instala_o_pre_commit(perfil)

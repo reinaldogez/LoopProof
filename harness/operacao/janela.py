@@ -1,0 +1,18 @@
+"""A janela principal da tela de operacao: uma aba por opcao."""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import QMainWindow, QTabWidget, QWidget
+
+from operacao.aba_modelos import AbaModelos
+from operacao.instalacao import Instalacao
+
+
+class Janela(QMainWindow):
+    def __init__(self, instalacao: Instalacao, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"LoopProof — {instalacao.repositorio.name}")
+        self.resize(720, 480)
+        abas = QTabWidget()
+        abas.addTab(AbaModelos(instalacao), "Modelos")
+        self.setCentralWidget(abas)
