@@ -1,0 +1,361 @@
+"""Instala o harness num repositorio consumidor.
+
+Uso, pela casca `instalar.sh`:
+    uv run --no-project --quiet instalar.py <perfil> <caminho-do-repositorio>
+    uv run --no-project --quiet instalar.py --listar
+
+O que a instalacao faz, e por que cada parte:
+  * copia os ganchos, o laco, o perfil e a configuracao de sessao para `<repo>/.claude/harness/`;
+  * copia os revisores para `<repo>/.claude/agents/`, que e onde o agente os acha pelo nome;
+  * monta o contrato do laco em `<repo>/.claude/harness/contrato.md`, juntando o contrato de
+    metodo, identico em todo repositorio, ao contrato daquele repositorio;
+  * instala o gancho nativo de pre-commit so quando o perfil liga a regra de nao-vazamento;
+  * exclui do controle de versao, localmente, exatamente os arquivos que gravou.
+
+O que ela nao faz e tao importante quanto: nao escreve no `CLAUDE.md` nem no
+`.claude/settings.json`. Os dois sao do time, versionados, e lidos por toda sessao aberta no
+repositorio. Contrato e ganchos chegam so as sessoes do laco, pela linha de comando que o
+`ralph.sh` monta.
+
+A exclusao e sempre local, nunca por arquivo de ignore rastreado: o time nao precisa saber que o
+laco existe. E ela e por arquivo, e nao por diretorio: `.claude/` e `.specify/` guardam o que o
+time versiona, e excluir o diretorio inteiro esconderia do `git status` o arquivo novo que
+alguem do time criasse ali.
+
+O criterio de aceite da portabilidade e que este instalador baste: instalar num repositorio
+novo sem editar nenhum arquivo do harness. Se algum precisar de edicao, o que forcou a edicao
+ainda e perfil disfarcado de metodo.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+AQUI = Path(__file__).resolve().parent
+sys.path.insert(0, str(AQUI / "hooks"))
+
+import casca
+import perfil as perfil_do_repositorio
+
+GANCHOS_EM_BASH = (
+    "build-gate.sh",
+    "lib-tasks.sh",
+    "lib-profile.sh",
+    "mark-build-pending.sh",
+)
+INICIO_DO_BLOCO = (
+    "# >>> harness: arquivos gravados pelo instalador (reinstalar reescreve este bloco)"
+)
+FIM_DO_BLOCO = "# <<< harness"
+# Versoes anteriores excluiam diretorios inteiros, soltos no arquivo. Os dois primeiros escondem
+# o planejamento versionado e saem; quem os quiser de volta os declara no perfil.
+LEGADO = re.compile(r"^(\.claude/|\.specify/|CLAUDE\.md|CLAUDE\.md\.anterior)$")
+MARCA_DO_PRE_COMMIT = "guarda de nao-vazamento"
+
+INSTRUCAO_GITLEAKS = """\
+instalar: AVISO — gitleaks nao esta no caminho de busca desta maquina.
+instalar: o portao exige a varredura de segredo e e fail-closed: enquanto o binario
+instalar: faltar na maquina que roda o laco, nenhum turno fecha com commit.
+instalar: instale-o antes da primeira rodada —
+instalar:   macOS ....... brew install gitleaks
+instalar:   Linux ....... pacote da distribuicao, ou o binario das releases
+instalar:   Windows ..... winget install gitleaks   (ou scoop install gitleaks)
+instalar:   releases .... https://github.com/gitleaks/gitleaks/releases
+instalar: se este repositorio realmente nao deve exigi-lo, declare PERFIL_GITLEAKS=0
+instalar: no perfil, com a razao escrita."""
+
+
+class Recusa(Exception):
+    """A instalacao para, com a mensagem dita a quem instala."""
+
+
+@dataclass(frozen=True)
+class Origens:
+    """De onde vem o perfil, o contrato do repositorio e os precedentes.
+
+    O repositorio de prova tem os seus, fora da arvore do harness; apontar para eles por
+    variavel evita misturar perfil de teste com perfil de repositorio real.
+    """
+
+    perfis: Path
+    contratos: Path
+
+    @classmethod
+    def do_ambiente(cls, ambiente: dict[str, str]) -> Origens:
+        return cls(
+            perfis=Path(
+                casca.caminho_nativo(ambiente.get("HARNESS_PERFIS_DIR", ""))
+                or AQUI / "perfis"
+            ),
+            contratos=Path(
+                casca.caminho_nativo(ambiente.get("HARNESS_CONTRATOS_DIR", ""))
+                or AQUI / "contratos"
+            ),
+        )
+
+    def perfis_disponiveis(self) -> list[str]:
+        return sorted(
+            p.name.removesuffix(".perfil.sh") for p in self.perfis.glob("*.perfil.sh")
+        )
+
+
+def _avisa(texto: str) -> None:
+    print(texto, file=sys.stderr)
+
+
+def _git(destino: Path, *argumentos: str) -> str:
+    concluido = subprocess.run(
+        ["git", "-C", str(destino), *argumentos], capture_output=True, check=False
+    )
+    return concluido.stdout.decode("utf-8", errors="replace").strip()
+
+
+def _caminho_do_git(destino: Path, relativo: str) -> Path:
+    caminho = Path(
+        casca.caminho_nativo(_git(destino, "rev-parse", "--git-path", relativo))
+    )
+    return caminho if caminho.is_absolute() else destino / caminho
+
+
+def _copia(origem: Path, destino: Path) -> None:
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(origem, destino)
+
+
+def _executavel(arquivo: Path) -> None:
+    arquivo.chmod(arquivo.stat().st_mode | 0o111)
+
+
+@dataclass
+class Instalacao:
+    nome_do_perfil: str
+    destino: Path
+    origens: Origens
+    excluir: list[str] = field(
+        default_factory=lambda: [".claude/harness/", ".claude/settings.local.json"]
+    )
+
+    @property
+    def alvo(self) -> Path:
+        return self.destino / ".claude" / "harness"
+
+    @property
+    def perfil_de_origem(self) -> Path:
+        return self.origens.perfis / f"{self.nome_do_perfil}.perfil.sh"
+
+    @property
+    def contrato_de_origem(self) -> Path:
+        return self.origens.contratos / f"contrato-{self.nome_do_perfil}.md"
+
+    @property
+    def precedentes_de_origem(self) -> Path:
+        return self.origens.perfis / f"precedentes-{self.nome_do_perfil}.md"
+
+    def confere(self) -> None:
+        if not self.perfil_de_origem.is_file():
+            raise Recusa(f"instalar: perfil desconhecido: {self.nome_do_perfil}")
+        if not self.contrato_de_origem.is_file():
+            raise Recusa(
+                f"instalar: falta o contrato do repositorio: {self.contrato_de_origem}"
+            )
+        if not (self.destino / ".git").is_dir():
+            raise Recusa(
+                f"instalar: {self.destino} nao e a raiz de um repositorio git."
+            )
+        # A instalacao antiga, direto em `.claude/`, registrou o portao no `settings.json` e
+        # escreveu o contrato no `CLAUDE.md`: instalar por cima deixaria o portao rodando duas
+        # vezes em cada sessao do laco e uma vez em toda conversa do time. Os arquivos dela nao
+        # sao apagados daqui, porque dois deles podem ser do time.
+        antiga = self.destino / ".claude"
+        if (antiga / "hooks" / "build-gate.sh").is_file() or (
+            antiga / "ralph.sh"
+        ).is_file():
+            raise Recusa(
+                "instalar: ha uma instalacao antiga do harness direto em .claude/ — remova-a antes:\n"
+                "  .claude/hooks/, .claude/ralph.sh, .claude/perfil.sh, .claude/precedentes.md e\n"
+                "  .claude/ralph-como-achar-a-conversa.md;\n"
+                "  o .claude/settings.json, se foi o harness que o criou (git checkout dele, se e do time);\n"
+                "  o CLAUDE.md, se foi o harness que o criou (o original pode estar em CLAUDE.md.anterior)."
+            )
+
+    def copia_o_harness(self) -> None:
+        ganchos = self.alvo / "hooks"
+        ganchos.mkdir(parents=True, exist_ok=True)
+        # O gancho de pre-commit nao vai para ca: quando o perfil o pede, ele vai para o
+        # diretorio de ganchos do controle de versao.
+        for nome in GANCHOS_EM_BASH:
+            _copia(AQUI / "hooks" / nome, ganchos / nome)
+            _executavel(ganchos / nome)
+        # Os modulos Python vao todos, ao lado da casca que os chama: eles se importam pelo
+        # diretorio em que estao.
+        for modulo in sorted((AQUI / "hooks").glob("*.py")):
+            _copia(modulo, ganchos / modulo.name)
+        # Todas as definicoes de agente, e nao so as que o perfil invoca: definicao instalada e
+        # nao usada nao custa nada, e definicao ausente que o perfil nomeia cai em
+        # indisponibilidade e libera o turno sem veredito. Elas ficam fora de
+        # `.claude/harness/` porque o agente so acha subagente pelo nome em `.claude/agents/`, e
+        # sao excluidas uma a uma: o diretorio pode guardar agentes do time.
+        for agente in sorted((AQUI / "agents").glob("*.md")):
+            _copia(agente, self.destino / ".claude" / "agents" / agente.name)
+            self.excluir.append(f".claude/agents/{agente.name}")
+        _copia(AQUI / "ralph.sh", self.alvo / "ralph.sh")
+        _executavel(self.alvo / "ralph.sh")
+        _copia(
+            AQUI / "ralph-como-achar-a-conversa.md",
+            self.alvo / "ralph-como-achar-a-conversa.md",
+        )
+        # Os ganchos e a recusa de `git commit` das sessoes do laco: o `ralph.sh` a passa por
+        # `--settings`, e ela se soma a do projeto so nas sessoes que ele abre.
+        _copia(AQUI / "settings.json", self.alvo / "settings.json")
+        _copia(self.perfil_de_origem, self.alvo / "perfil.sh")
+        if self.precedentes_de_origem.is_file():
+            _copia(self.precedentes_de_origem, self.alvo / "precedentes.md")
+        else:
+            _avisa(
+                f"instalar: aviso — nao ha arquivo de precedentes para {self.nome_do_perfil}; "
+                "o revisor rodara sem."
+            )
+
+    def copia_as_skills(self, skills: Path = AQUI / "skills") -> None:
+        """As skills de referencia do perfil, quando existirem.
+
+        O destino e removido antes de copiar: copiar um diretorio por cima de um de mesmo nome
+        aninharia a origem dentro dele, e a copia de fora — a que o agente le — envelheceria
+        para sempre enquanto a de dentro recebe o texto novo.
+        """
+        if not skills.is_dir():
+            return
+        for skill in sorted(skills.iterdir()):
+            if not skill.is_dir() or not skill.name.startswith(
+                f"{self.nome_do_perfil}-"
+            ):
+                continue
+            destino = self.destino / ".claude" / "skills" / skill.name
+            if destino.exists():
+                shutil.rmtree(destino)
+            shutil.copytree(skill, destino)
+            self.excluir.append(f".claude/skills/{skill.name}/")
+
+    def monta_o_contrato(self) -> None:
+        """Metodo + repositorio. O `CLAUDE.md` do time, se houver, continua lido como sempre."""
+        metodo = (AQUI / "contratos" / "contrato-metodo.md").read_bytes()
+        repositorio = self.contrato_de_origem.read_bytes()
+        (self.alvo / "contrato.md").write_bytes(metodo + b"\n\n---\n\n" + repositorio)
+
+    def instala_o_pre_commit(self, perfil: perfil_do_repositorio.Perfil) -> None:
+        """So com a regra de nao-vazamento ligada, e nunca por cima de gancho alheio nem num
+        diretorio de ganchos configurado pelo repositorio, que costuma ser versionado."""
+        if not perfil.nao_vazamento:
+            return
+        if _git(self.destino, "config", "--get", "core.hooksPath"):
+            raise Recusa(
+                "instalar: o repositorio aponta core.hooksPath; o gancho de nao-vazamento nao "
+                "foi instalado.\n"
+                "instalar: encadeie harness/hooks/pre-commit-nao-vazamento.sh no pre-commit de la."
+            )
+        gancho = _caminho_do_git(self.destino, "hooks") / "pre-commit"
+        if gancho.is_file() and MARCA_DO_PRE_COMMIT not in gancho.read_text(
+            encoding="utf-8", errors="replace"
+        ):
+            raise Recusa(
+                "instalar: ja existe um gancho de pre-commit que nao e do harness — nao foi "
+                "sobrescrito.\n"
+                "instalar: encadeie harness/hooks/pre-commit-nao-vazamento.sh nele, ou desligue "
+                "a regra no perfil."
+            )
+        _copia(AQUI / "hooks" / "pre-commit-nao-vazamento.sh", gancho)
+        _executavel(gancho)
+
+    def exclui_localmente(self, perfil: perfil_do_repositorio.Perfil) -> None:
+        """Um bloco proprio no `info/exclude`, reescrito inteiro a cada instalacao.
+
+        Reescrever, e nao so acrescentar, e o que deixa a exclusao acompanhar o que o instalador
+        grava: o arquivo que ele deixou de gravar sai da exclusao em vez de ficar escondido para
+        sempre. Fora do bloco nada e tocado, alem das linhas de instalacao antiga.
+        """
+        exclude = _caminho_do_git(self.destino, "info/exclude")
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        linhas = (
+            exclude.read_text(encoding="utf-8").splitlines()
+            if exclude.is_file()
+            else []
+        )
+        legadas = [linha for linha in linhas if LEGADO.match(linha)]
+        if legadas:
+            _avisa(
+                "instalar: removidas da exclusao local as linhas de instalacao antiga: "
+                + " ".join(legadas)
+                + " "
+            )
+        restante: list[str] = []
+        dentro = False
+        for linha in linhas:
+            if linha == INICIO_DO_BLOCO:
+                dentro = True
+            elif linha == FIM_DO_BLOCO:
+                dentro = False
+            elif not dentro and not LEGADO.match(linha):
+                restante.append(linha)
+        bloco = list(dict.fromkeys([*self.excluir, *(e for e in perfil.excluir if e)]))
+        novo = [*restante, INICIO_DO_BLOCO, *bloco, FIM_DO_BLOCO]
+        temporario = exclude.with_name(exclude.name + ".novo")
+        temporario.write_text("\n".join(novo) + "\n", encoding="utf-8", newline="\n")
+        temporario.replace(exclude)
+
+    def executa(self) -> None:
+        self.confere()
+        perfil = perfil_do_repositorio.carrega(self.perfil_de_origem)
+        self.copia_o_harness()
+        self.copia_as_skills()
+        self.monta_o_contrato()
+        self.instala_o_pre_commit(perfil)
+        self.exclui_localmente(perfil)
+
+
+def _lista(origens: Origens) -> str:
+    return "Perfis disponiveis:\n" + "".join(
+        f"  {nome}\n" for nome in origens.perfis_disponiveis()
+    )
+
+
+def main(argv: list[str]) -> int:
+    origens = Origens.do_ambiente(dict(os.environ))
+    if argv == ["--listar"]:
+        print(_lista(origens), end="")
+        return 0
+    if len(argv) != 2 or not all(argv):
+        _avisa("uso: instalar.sh <perfil> <caminho-do-repositorio>")
+        _avisa(_lista(origens).rstrip("\n"))
+        return 1
+    instalacao = Instalacao(argv[0], Path(casca.caminho_nativo(argv[1])), origens)
+    try:
+        instalacao.executa()
+    except Recusa as recusa:
+        _avisa(str(recusa))
+        if str(recusa).startswith("instalar: perfil desconhecido"):
+            _avisa(_lista(origens).rstrip("\n"))
+        return 1
+    except perfil_do_repositorio.PerfilInvalido as erro:
+        _avisa(f"instalar: {erro}")
+        return 1
+    print(f"instalar: perfil {argv[0]} instalado em {argv[1]}")
+    print(
+        "instalar: verifique o HEAD antes da primeira rodada — "
+        f"{(AQUI / 'verificar-nao-vazamento.sh').as_posix()} {argv[1]}"
+    )
+    # Dependencia de ambiente, verificada por ultimo e sem abortar: a instalacao nao tem
+    # desfazer, e a pergunta que importa e se o binario existe na maquina onde o portao vai
+    # rodar, que pode ser outra. Quem cobra e o portao, a cada turno, e ele e fail-closed.
+    if not casca.existe("gitleaks"):
+        _avisa(INSTRUCAO_GITLEAKS)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

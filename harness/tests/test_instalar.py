@@ -1,0 +1,209 @@
+"""O instalador: o que ele grava, o que exclui localmente e o que se recusa a fazer."""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+RAIZ = Path(__file__).resolve().parents[2]
+PERFIS = RAIZ / "fixture" / "perfis"
+CONTRATOS = RAIZ / "fixture" / "contratos"
+
+
+def _carrega_instalador() -> ModuleType:
+    especificacao = importlib.util.spec_from_file_location(
+        "instalar", RAIZ / "harness" / "instalar.py"
+    )
+    assert especificacao is not None and especificacao.loader is not None
+    modulo = importlib.util.module_from_spec(especificacao)
+    sys.modules["instalar"] = modulo
+    especificacao.loader.exec_module(modulo)
+    return modulo
+
+
+instalar = _carrega_instalador()
+
+
+def _git(raiz: Path, *argumentos: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(raiz), *argumentos],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+
+@pytest.fixture
+def ambiente(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HARNESS_PERFIS_DIR", str(PERFIS))
+    monkeypatch.setenv("HARNESS_CONTRATOS_DIR", str(CONTRATOS))
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    raiz = tmp_path / "consumidor"
+    raiz.mkdir()
+    _git(raiz, "init", "-q")
+    _git(raiz, "config", "user.email", "t@l")
+    _git(raiz, "config", "user.name", "t")
+    (raiz / "CLAUDE.md").write_text("contrato do time\n", encoding="utf-8")
+    (raiz / ".claude").mkdir()
+    (raiz / ".claude" / "settings.json").write_text("{}\n", encoding="utf-8")
+    (raiz / ".claude" / "agents").mkdir()
+    (raiz / ".claude" / "agents" / "do-time.md").write_text(
+        "agente\n", encoding="utf-8"
+    )
+    _git(raiz, "add", "-A")
+    _git(raiz, "commit", "-q", "-m", "do time")
+    return raiz
+
+
+def _perfil_com(tmp_path: Path, nome: str, extra: str) -> Path:
+    perfis = tmp_path / "perfis"
+    perfis.mkdir(exist_ok=True)
+    base = (PERFIS / "speckit.perfil.sh").read_text(encoding="utf-8")
+    (perfis / f"{nome}.perfil.sh").write_text(base + "\n" + extra, encoding="utf-8")
+    contratos = tmp_path / "contratos"
+    contratos.mkdir(exist_ok=True)
+    (contratos / f"contrato-{nome}.md").write_text("# contrato\n", encoding="utf-8")
+    return perfis
+
+
+def _exclude(repo: Path) -> list[str]:
+    return (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_instalar_nao_toca_em_nada_versionado(repo: Path) -> None:
+    assert instalar.main(["speckit", str(repo)]) == 0
+    assert _git(repo, "status", "--porcelain") == ""
+    assert (repo / "CLAUDE.md").read_text(encoding="utf-8") == "contrato do time\n"
+    assert (repo / ".claude" / "settings.json").read_text(encoding="utf-8") == "{}\n"
+    harness = repo / ".claude" / "harness"
+    for gravado in ("perfil.sh", "ralph.sh", "settings.json", "contrato.md"):
+        assert (harness / gravado).is_file()
+    assert (harness / "hooks" / "portao.py").is_file()
+    assert (harness / "hooks" / "build-gate.sh").is_file()
+    assert not (harness / "hooks" / "pre-commit-nao-vazamento.sh").exists()
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_a_exclusao_e_por_arquivo_gravado_e_reescrita_a_cada_instalacao(
+    repo: Path,
+) -> None:
+    exclude = repo / ".git" / "info" / "exclude"
+    exclude.write_text("# do clone\n*.log\n.claude/\n.specify/\n", encoding="utf-8")
+
+    assert instalar.main(["speckit", str(repo)]) == 0
+    assert instalar.main(["speckit", str(repo)]) == 0
+
+    linhas = _exclude(repo)
+    assert linhas[:2] == ["# do clone", "*.log"]
+    assert ".claude/" not in linhas and ".specify/" not in linhas
+    assert linhas.count(instalar.INICIO_DO_BLOCO) == 1
+    bloco = linhas[linhas.index(instalar.INICIO_DO_BLOCO) + 1 : -1]
+    assert bloco[:2] == [".claude/harness/", ".claude/settings.local.json"]
+    assert ".claude/agents/task-reviewer.md" in bloco
+    assert ".claude/agents/do-time.md" not in bloco
+    assert linhas[-1] == instalar.FIM_DO_BLOCO
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_o_contrato_e_o_de_metodo_mais_o_do_repositorio(repo: Path) -> None:
+    instalar.main(["speckit", str(repo)])
+    contrato = (repo / ".claude" / "harness" / "contrato.md").read_bytes()
+    metodo = (RAIZ / "harness" / "contratos" / "contrato-metodo.md").read_bytes()
+    do_repo = (CONTRATOS / "contrato-speckit.md").read_bytes()
+    assert contrato == metodo + b"\n\n---\n\n" + do_repo
+
+
+def test_linhas_a_mais_do_perfil_entram_no_bloco(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    perfis = _perfil_com(tmp_path, "comextra", "PERFIL_EXCLUIR=('relatorios/*')\n")
+    monkeypatch.setenv("HARNESS_PERFIS_DIR", str(perfis))
+    monkeypatch.setenv("HARNESS_CONTRATOS_DIR", str(tmp_path / "contratos"))
+    assert instalar.main(["comextra", str(repo)]) == 0
+    assert "relatorios/*" in _exclude(repo)
+
+
+def test_pre_commit_so_entra_com_a_regra_ligada(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    perfis = _perfil_com(tmp_path, "ligada", "PERFIL_NAO_VAZAMENTO=1\n")
+    monkeypatch.setenv("HARNESS_PERFIS_DIR", str(perfis))
+    monkeypatch.setenv("HARNESS_CONTRATOS_DIR", str(tmp_path / "contratos"))
+    gancho = repo / ".git" / "hooks" / "pre-commit"
+    assert instalar.main(["ligada", str(repo)]) == 0
+    assert instalar.MARCA_DO_PRE_COMMIT in gancho.read_text(encoding="utf-8")
+
+
+def test_pre_commit_alheio_nao_e_sobrescrito(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    perfis = _perfil_com(tmp_path, "ligada", "PERFIL_NAO_VAZAMENTO=1\n")
+    monkeypatch.setenv("HARNESS_PERFIS_DIR", str(perfis))
+    monkeypatch.setenv("HARNESS_CONTRATOS_DIR", str(tmp_path / "contratos"))
+    gancho = repo / ".git" / "hooks" / "pre-commit"
+    gancho.parent.mkdir(parents=True, exist_ok=True)
+    gancho.write_text("#!/bin/sh\necho do time\n", encoding="utf-8")
+    assert instalar.main(["ligada", str(repo)]) == 1
+    assert gancho.read_text(encoding="utf-8") == "#!/bin/sh\necho do time\n"
+
+
+def test_core_hooks_path_recusa_o_pre_commit(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    perfis = _perfil_com(tmp_path, "ligada", "PERFIL_NAO_VAZAMENTO=1\n")
+    monkeypatch.setenv("HARNESS_PERFIS_DIR", str(perfis))
+    monkeypatch.setenv("HARNESS_CONTRATOS_DIR", str(tmp_path / "contratos"))
+    _git(repo, "config", "core.hooksPath", ".husky")
+    assert instalar.main(["ligada", str(repo)]) == 1
+    assert not (repo / ".husky").exists()
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_instalacao_antiga_direto_em_claude_para_a_instalacao(repo: Path) -> None:
+    (repo / ".claude" / "ralph.sh").write_text("antigo\n", encoding="utf-8")
+    assert instalar.main(["speckit", str(repo)]) == 1
+    assert not (repo / ".claude" / "harness").exists()
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_perfil_desconhecido_e_destino_que_nao_e_repositorio(
+    repo: Path, tmp_path: Path
+) -> None:
+    assert instalar.main(["nao-existe", str(repo)]) == 1
+    assert instalar.main(["speckit", str(tmp_path / "vazio")]) == 1
+    assert instalar.main(["speckit"]) == 1
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_listar_mostra_os_perfis_da_origem(capsys: pytest.CaptureFixture[str]) -> None:
+    assert instalar.main(["--listar"]) == 0
+    assert "  speckit-sem-testes" in capsys.readouterr().out
+
+
+def test_reinstalar_substitui_a_skill_em_vez_de_aninhar(
+    repo: Path, tmp_path: Path
+) -> None:
+    origem = tmp_path / "skills"
+    (origem / "speckit-referencia").mkdir(parents=True)
+    skill = origem / "speckit-referencia" / "SKILL.md"
+    instalacao = instalar.Instalacao(
+        "speckit", repo, instalar.Origens(PERFIS, CONTRATOS)
+    )
+    for versao in ("v1", "v2", "v3"):
+        skill.write_text(versao, encoding="utf-8")
+        instalacao.copia_as_skills(origem)
+
+    instalada = repo / ".claude" / "skills" / "speckit-referencia"
+    assert sorted(
+        p.relative_to(instalada).as_posix() for p in instalada.rglob("*")
+    ) == ["SKILL.md"]
+    assert (instalada / "SKILL.md").read_text(encoding="utf-8") == "v3"

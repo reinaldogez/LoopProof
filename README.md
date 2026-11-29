@@ -71,11 +71,12 @@ não há gate automático. O que existe é o produto (`harness/`), o lugar onde 
 | Ferramenta | Necessária? | Se faltar |
 |---|---|---|
 | `bash`, `git`, `awk`, `sed` | sim | nada roda |
+| `uv` | sim | o instalador não roda, o laço não começa e o portão **retém o turno**: portão, revisão, fila e instalador são Python |
 | `dotnet` | sim | o portão não tem o que executar |
 | `claude` no `PATH` | sim | o laço não roda, e a revisão degrada para "indisponível" **sem veredito** |
 | `jq` | não | o laço roda igual; a renderização legível do fluxo fica desligada |
 | `gitleaks` | sim, por omissão | o portão **retém o turno**: nenhum commit fecha. Dispensá-lo é ato explícito, `PERFIL_GITLEAKS=0` com a razão escrita ao lado |
-| `timeout` | recomendada | sem ela a revisão fica sem teto próprio e pode consumir o teto do portão |
+| `timeout` | recomendada | sem ela o teto de tempo da revisão vem do Python, que encerra o `bash` mas pode deixar o revisor rodando |
 
 ### Instalar num repositório
 
@@ -394,7 +395,7 @@ nome que já existe copia a origem *para dentro* dele. O estrago não era o arqu
 cópia de fora — a que o agente lê — nunca mais era alcançada, então ela envelhecia enquanto o
 texto novo ia parar na cópia de dentro, que nada lê. Reproduzido em três instalações seguidas
 antes do conserto: `v1` de fora, `v2` aninhado. O destino passa a ser removido antes da cópia
-([instalar.sh:118](harness/instalar.sh#L118)), e três instalações seguidas deixam um só
+([instalar.py:225](harness/instalar.py#L225)), e três instalações seguidas deixam um só
 `SKILL.md`, com o conteúdo da última origem. **Repositório que já reinstalou carrega o
 diretório aninhado e precisa apagá-lo à mão uma vez** — o conserto do script não desfaz o que
 a instalação anterior deixou. No `fcg-catalog` isso já foi feito, e o estado encontrado lá era
