@@ -37,10 +37,18 @@ UNIDADE_DO_GIT_BASH = re.compile(r"^/([A-Za-z])(/.*)?$")
 
 BASH: str | None = None
 
+# No Windows a busca de executavel olha a pasta atual antes do caminho de busca. Aberta de
+# dentro de um repositorio, a janela rodaria o `bash.exe`, o `git.exe` ou o `gitleaks.exe` que
+# estivesse na raiz dele no lugar do da maquina; aberta de `system32`, acharia o lancador do WSL
+# como `.\bash.EXE`. A variavel desliga essa busca para este processo e os filhos, como o
+# Claude Code ja faz nas sessoes dele.
+if os.name == "nt":
+    os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "1")
+
 
 def _lancador_do_wsl(caminho: str) -> bool:
     """O `bash.exe` do sistema e o da loja nao sao um bash: abrem o WSL, que pode nem existir."""
-    partes = {parte.lower() for parte in Path(caminho).parts}
+    partes = {parte.lower() for parte in Path(caminho).resolve().parts}
     return "system32" in partes or "windowsapps" in partes
 
 

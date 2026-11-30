@@ -64,3 +64,24 @@ def test_o_bash_do_caminho_de_busca_vale_quando_e_um_bash(
 def test_o_declarado_vale_antes_de_tudo(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(casca, "BASH", "/opt/bash")
     assert casca.interpretador() == "/opt/bash"
+
+
+def test_o_lancador_achado_na_pasta_atual_tambem_cede(
+    monkeypatch: pytest.MonkeyPatch, git_for_windows: Path, tmp_path: Path
+) -> None:
+    # Sem a variavel que desliga a busca na pasta atual, o Windows devolve `.\bash.EXE` quem
+    # roda de `system32`; o caminho relativo nao pode esconder o lancador.
+    sistema = tmp_path / "WINDOWS" / "system32"
+    sistema.mkdir(parents=True)
+    monkeypatch.chdir(sistema)
+    _caminho_de_busca(
+        monkeypatch,
+        {"bash": "bash.EXE", "git": str(git_for_windows / "cmd" / "git.exe")},
+    )
+    assert casca.interpretador() == str(git_for_windows / "bin" / "bash.exe")
+
+
+def test_a_busca_na_pasta_atual_fica_desligada_no_windows() -> None:
+    if casca.os.name != "nt":
+        pytest.skip("so o Windows procura executavel na pasta atual")
+    assert casca.os.environ.get("NoDefaultCurrentDirectoryInExePath") == "1"
