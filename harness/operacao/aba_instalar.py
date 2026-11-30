@@ -10,7 +10,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-import casca
 from PySide6.QtCore import QProcess, QProcessEnvironment, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
@@ -352,13 +351,16 @@ class AbaInstalar(QWidget):
             if motivo:
                 self.relato.appendPlainText(f"não instalei: {motivo}")
                 return
-        casca_do_instalador = preparo.instalador()
-        assert casca_do_instalador is not None
+        # O instalador roda no mesmo Python desta janela, e nao pela casca `instalar.sh`: a
+        # casca chama `uv run`, e pelo `uvx` o instalador mora no cache do `uv`, de onde o `uv`
+        # se recusa a rodar projeto.
+        self.relato.appendPlainText("instalando…")
         self._ao_terminar = self._terminou_a_instalacao
         self.processo.start(
-            casca.interpretador(),
+            sys.executable,
             [
-                casca_do_instalador.as_posix(),
+                str(ENTRADA),
+                "instalar",
                 instalar.DO_REPOSITORIO,
                 self.raiz.as_posix(),
             ],
@@ -367,7 +369,12 @@ class AbaInstalar(QWidget):
 
     def _terminou_a_instalacao(self, saida: int) -> None:
         if saida == 0 and self.raiz is not None:
+            self.relato.appendPlainText("instalado; abrindo as abas de operação.")
             self.instalado.emit(self.raiz)
+            return
+        self.relato.appendPlainText(
+            f"a instalação falhou (saída {saida}); o motivo está nas linhas acima."
+        )
 
     # ---- o processo -----------------------------------------------------------------------
 
