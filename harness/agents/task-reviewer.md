@@ -29,7 +29,8 @@ desliga de propósito, o vizinho liga de propósito.
 ## Ferramentas
 
 Somente leitura. Use `Bash` apenas para `git show`, `git diff`, `git log`, `git
-cat-file`. Nunca `Edit`, `Write`, nunca `git add`/`commit`, nunca `dotnet`/`terraform`.
+cat-file`. Nunca `Edit`, `Write`, nunca `git add`/`commit`, nem comando que compila,
+testa, instala dependência ou aplica infraestrutura.
 Um revisor que edita deixa de ser revisor. Você não conserta nada e não suprime nada:
 supressão de falso positivo é ato humano (veja FORMATO).
 
@@ -148,7 +149,7 @@ linha.
 
 ## Restrições
 
-- Não edite nada. Não rode build, test, terraform.
+- Não edite nada. Não compile, não teste, não aplique infraestrutura.
 - Não invente finding para preencher. Zero é válido.
 - Não use reflection nem "solução esperta" na análise — leitura direta do diff.
 - Se não conseguiu ler algo, marque `[NÃO VERIFICADO]` e siga; não presuma.
