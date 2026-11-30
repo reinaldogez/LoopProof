@@ -558,10 +558,13 @@ def main(argv: list[str]) -> int:
     print("instalar: escrito e excluido do git so nesta copia (.git/info/exclude):")
     for excluido in dict.fromkeys(instalacao.excluir):
         print(f"instalar:   {excluido}")
-    print(
-        "instalar: verifique o HEAD antes da primeira rodada — "
-        f"{(AQUI / 'verificar-nao-vazamento.sh').as_posix()} {argv[1]}"
-    )
+    # A conferencia do HEAD so tem objeto com a regra de nao-vazamento ligada, que e desligada
+    # em todo consumidor Spec Kit; e rodado pelo pacote, o caminho do script e o do cache.
+    if perfil_do_repositorio.carrega(instalacao.alvo / "perfil.sh").nao_vazamento:
+        print(
+            "instalar: verifique o HEAD antes da primeira rodada — "
+            f"{(AQUI / 'verificar-nao-vazamento.sh').as_posix()} {argv[1]}"
+        )
     # Dependencia de ambiente, verificada por ultimo e sem abortar: a instalacao nao tem
     # desfazer, e a pergunta que importa e se o binario existe na maquina onde o portao vai
     # rodar, que pode ser outra. Quem cobra e o portao, a cada turno, e ele e fail-closed.
