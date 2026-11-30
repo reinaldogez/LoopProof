@@ -214,7 +214,8 @@ def modelo_de_perfil(descoberta: Descoberta) -> str:
         'PERFIL_PRECEDENTES="precedentes.md"',
         "",
         '# Tarefas que o laco nunca executa, como "<feature>/<id>": os ids do Spec Kit',
-        "# recomecam a cada tasks.md, entao o id sozinho nomearia outra tarefa em cada feature.",
+        "# recomecam a cada feature, entao o id sozinho nomearia outra tarefa em cada uma. A",
+        "# razao de cada item vai num comentario ao lado dele.",
         "PERFIL_MANUAL=()",
         "",
     ]

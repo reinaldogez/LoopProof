@@ -169,3 +169,44 @@ def test_grava_os_tres_arquivos(tmp_path: Path) -> None:
     assert sorted(p.name for p in (tmp_path / ".loopproof").iterdir()) == sorted(
         proposta.ARQUIVOS
     )
+
+
+def test_comentario_do_perfil_que_cita_o_planejamento_e_recusado(
+    agente: Instala, tmp_path: Path
+) -> None:
+    agente(
+        _fluxo(_resposta(PERFIL + "# a FR-004 proibe mexer na api\nPERFIL_ENV=()\n"))
+    )
+    feita = proposta.propoe(tmp_path, DESCOBERTA)
+    assert feita.arquivos is None
+    assert "cita o planejamento" in feita.motivo and "FR-004" in feita.motivo
+
+
+def test_o_id_da_tarefa_manual_e_dado_e_a_razao_vai_ao_lado(
+    agente: Instala, tmp_path: Path
+) -> None:
+    manual = (
+        'PERFIL_MANUAL=(\n  "001-loja/T009"  # o endereco do broker so o time sabe\n)\n'
+    )
+    agente(_fluxo(_resposta(PERFIL.replace("PERFIL_MANUAL=()\n", manual))))
+    feita = proposta.propoe(tmp_path, DESCOBERTA)
+    assert feita.motivo == ""
+    assert feita.arquivos is not None
+
+
+@pytest.mark.parametrize(
+    ("contrato", "precedentes"),
+    [
+        ("# Contrato\n\n- A T008 se resolve com uma sobrecarga.\n", "# Precedentes\n"),
+        ("# Contrato\n\n- O plan.md diz para nao tocar na api.\n", "# Precedentes\n"),
+        (
+            "# Contrato\n",
+            "# Precedentes\n\n- Triplicar e o defeito que a US1 corrige.\n",
+        ),
+    ],
+)
+def test_contrato_e_precedentes_que_falam_da_fila_sao_recusados(
+    contrato: str, precedentes: str
+) -> None:
+    arquivos = proposta.Arquivos(PERFIL, contrato, precedentes)
+    assert "cita o planejamento" in proposta.confere(arquivos)

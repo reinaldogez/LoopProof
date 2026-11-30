@@ -8,6 +8,10 @@ proposta nao vem, e o motivo diz por que; a janela cai para os modelos com o des
 O perfil e `bash` que o portao carrega com `source`. Por isso, alem de carregar, o texto
 proposto so passa se for feito de atribuicoes e comentarios, sem substituicao de comando: um
 perfil escrito por modelo nunca roda nada ao ser lido, nem antes de alguem o revisar.
+
+E nenhum dos tres cita o planejamento — id de tarefa, requisito, historia, documento —, porque
+o agente do laco os le como regras do repositorio, e uma regra amarrada a fila de agora
+envelhece com ela e decide pelo time o que e de cada tarefa.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from pathlib import Path
 
 import casca
 import perfil as perfil_do_repositorio
+import procedencia
 import revisao
 
 from operacao.descoberta import (
@@ -104,13 +109,21 @@ marca sozinha na linha, nesta ordem, e nada fora das marcas:
    - `PERFIL_PORTAO`: os comandos que o repositório já usa para build e estilo;
    - `PERFIL_ENV`: só variáveis que o build ou o teste exigem e que o repositório declara;
    - `PERFIL_MANUAL`: tarefas que nenhum agente fecha sozinho (decisão do time, credencial,
-     acesso a ambiente real), como `"<feature>/<id>"`. Na dúvida, deixe de fora.
+     acesso a ambiente real), como `"<feature>/<id>"`, com a razão num comentário ao lado do
+     item. Na dúvida, deixe de fora.
    Comente cada escolha com a razão técnica. Não acrescente variável que o modelo não traz.
 2. `contrato.md` — o que o agente que executa uma tarefa precisa saber deste repositório e que
    a constituição não diz: como ele compila, o que não se afrouxa para o build passar, os
    arquivos que nenhuma tarefa altera. Parta do modelo abaixo; não repita a constituição.
 3. `precedentes.md` — decisões deliberadas que um revisor de diff tomaria por defeito, uma por
    item, com a razão. Sem nenhuma, só o título e a frase do modelo.
+
+Os três descrevem o repositório, e não a fila de agora: a fila avança, outras features chegam,
+e o que vale para uma tarefa envelhece com ela. Não registre tensão entre tarefas nem como
+resolver uma tarefa — isso é do time e da própria tarefa. Em nenhum dos três, fora dos itens de
+`PERFIL_MANUAL`, cite id de tarefa (`T012`), requisito ou critério (`FR-003`, `SC-002`),
+história (`US1`) ou documento do planejamento (`spec.md`, `plan.md`, `tasks.md`): diga a razão
+técnica, que continua verdadeira quando o documento muda. Proposta que cita é recusada.
 
 ## Modelo do perfil
 
@@ -188,12 +201,40 @@ def linhas_proibidas(perfil: str) -> list[str]:
     ]
 
 
+def citacoes(arquivos: Arquivos) -> list[str]:
+    """O que a proposta cita do planejamento em vez de dizer a razao.
+
+    No perfil vale a regra do portao: so comentario conta, e o id entre aspas de
+    `PERFIL_MANUAL` e dado. Contrato e precedentes sao lidos inteiros pelo agente do laco
+    como regra do repositorio, e la qualquer citacao amarra a regra a uma fila que avanca.
+    """
+    achadas = [
+        f"perfil.sh:{achado.linha}: {achado.referencia}"
+        for achado in procedencia.achados_no_texto(arquivos.perfil, "perfil.sh")
+    ]
+    for nome, texto in (
+        ("contrato.md", arquivos.contrato),
+        ("precedentes.md", arquivos.precedentes),
+    ):
+        for numero, linha in enumerate(texto.splitlines(), start=1):
+            achadas += [
+                f"{nome}:{numero}: {referencia.group(0)}"
+                for referencia in procedencia.REFERENCIA.finditer(linha)
+            ]
+    return achadas
+
+
 def confere(arquivos: Arquivos) -> str:
-    """Vazio quando o perfil proposto pode ser carregado; senao, o motivo."""
+    """Vazio quando a proposta pode ser mostrada como pronta; senao, o motivo."""
     proibidas = linhas_proibidas(arquivos.perfil)
     if proibidas:
         return "o perfil proposto tem linha que nao e atribuicao: " + "; ".join(
             proibidas[:3]
+        )
+    citadas = citacoes(arquivos)
+    if citadas:
+        return "a proposta cita o planejamento em vez da razao tecnica: " + "; ".join(
+            citadas[:4]
         )
     with tempfile.TemporaryDirectory() as pasta:
         arquivo = Path(pasta) / "perfil.sh"

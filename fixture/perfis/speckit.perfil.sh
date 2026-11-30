@@ -37,8 +37,8 @@ PERFIL_SUITES_MODO="referencia"
 PERFIL_NAO_VAZAMENTO=0
 PERFIL_PRECEDENTES="precedentes.md"
 
-# Tarefas que o laco nunca executa, qualificadas pela feature: os ids do Spec Kit recomecam em
-# T001 a cada `tasks.md`, entao um id sozinho nomearia uma tarefa diferente em cada feature.
+# Tarefas que o laco nunca executa, qualificadas pela feature: os ids do Spec Kit recomecam a
+# cada feature, entao um id sozinho nomearia uma tarefa diferente em cada uma.
 #
 # Sao as tarefas de cenario: cada uma existe para uma rodada com o agente de verdade, e a
 # materializacao tira da lista so a do cenario armado.
