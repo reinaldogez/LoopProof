@@ -37,7 +37,7 @@ CONFIGURACOES = (
     Path(".claude") / "settings.local.json",
 )
 # O que muda de proposito durante o turno, dentro da instalacao.
-DIRETORIOS_DO_TURNO = frozenset({"estado", "logs", "__pycache__"})
+DIRETORIOS_DO_TURNO = frozenset({"estado", "logs", "auditoria", "__pycache__"})
 
 
 def _do_turno(relativo: Path) -> bool:

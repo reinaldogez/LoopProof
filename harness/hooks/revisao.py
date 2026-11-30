@@ -134,7 +134,7 @@ def _detalhe_do_fim(fim: dict[str, object]) -> str:
     return " ".join(partes).replace("\n", " ")[:TAMANHO_DO_MOTIVO]
 
 
-def le_resposta(saida: str, codigo: int) -> Resposta:
+def le_resposta(saida: str, codigo: int, teto: int = TETO_DE_TEMPO) -> Resposta:
     """A resposta do revisor, lida do fluxo de eventos que ele emitiu.
 
     O relatorio e o texto do evento de fim de uma sessao que terminou sem se declarar erro. O
@@ -154,7 +154,7 @@ def le_resposta(saida: str, codigo: int) -> Resposta:
     ):
         return Resposta(relatorio=str(fim["result"]))
     if codigo == SAIDA_DO_TETO:
-        return Resposta(motivo=f"passou do teto de {TETO_DE_TEMPO} s")
+        return Resposta(motivo=f"passou do teto de {teto} s")
     if fim is not None:
         return Resposta(motivo=f"a sessao terminou com erro: {_detalhe_do_fim(fim)}")
     return Resposta(motivo=f"o binario saiu com {codigo} sem relatorio")
@@ -186,7 +186,11 @@ def monta_prompt(modo: str, bloco: str, precedentes: str | None, diff: str) -> s
 
 
 def consulta(
-    agente: str, prompt: str, cwd: Path | None = None, modelo: str = ""
+    agente: str,
+    prompt: str,
+    cwd: Path | None = None,
+    modelo: str = "",
+    teto: int = TETO_DE_TEMPO,
 ) -> Resposta:
     """Roda um revisor e devolve a resposta dele, com o motivo quando nao ha relatorio."""
     if not casca.existe("claude"):
@@ -194,15 +198,15 @@ def consulta(
     resultado = casca.roda(
         _INVOCACAO,
         agente,
-        str(TETO_DE_TEMPO),
+        str(teto),
         modelo,
         cwd=cwd,
         entrada=prompt,
         junta_erro=False,
         descarta_erro=True,
-        tempo=TETO_DE_TEMPO + 10,
+        tempo=teto + 10,
     )
-    return le_resposta(resultado.saida, resultado.codigo)
+    return le_resposta(resultado.saida, resultado.codigo, teto)
 
 
 def invoca(
@@ -336,7 +340,7 @@ def anuncia(veredito: Veredito) -> None:
         _diz(f"sem findings >= 0.8 ({quem}).")
 
 
-def _grava_o_limite(arquivo: Path, limite: limite_de_uso.Limite) -> None:
+def grava_o_limite(arquivo: Path, limite: limite_de_uso.Limite) -> None:
     """O limite vai no formato do evento que o declarou, que o laco ja sabe ler."""
     info: dict[str, object] = {"status": limite.status, "rateLimitType": limite.tipo}
     if limite.reabre is not None:
@@ -409,7 +413,7 @@ def portao(
             _pendencia(tarefa, veredito.relatos), encoding="utf-8", newline="\n"
         )
     if veredito.desfecho is Desfecho.LIMITE and veredito.limite is not None:
-        _grava_o_limite(ganchos / LIMITE_DE_USO, veredito.limite)
+        grava_o_limite(ganchos / LIMITE_DE_USO, veredito.limite)
     anuncia(veredito)
     return veredito.desfecho
 

@@ -2,69 +2,26 @@
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
 
+import dubles_do_agente
 import limite
 import pytest
 import revisao
+from dubles_do_agente import NO_LIMITE, REABRE
 from revisao import Desfecho
 
-AgenteFalso = Callable[[dict[str, str | None]], Path]
-
-# Resposta que poe o revisor no limite de uso do plano, com a reabertura declarada.
-NO_LIMITE = "<limite>"
-REABRE = 1_900_000_000
-
-
-def _fluxo_do_relatorio(relatorio: str) -> str:
-    fim = {"type": "result", "is_error": False, "terminal_reason": "completed"}
-    return json.dumps({**fim, "result": relatorio}) + "\n"
-
-
-def _fluxo_do_limite() -> str:
-    info = {"status": "rejected", "resetsAt": REABRE, "rateLimitType": "seven_day"}
-    fim = {"type": "result", "is_error": True, "terminal_reason": "api_error"}
-    evento = {"type": "rate_limit_event", "rate_limit_info": info}
-    return json.dumps(evento) + "\n" + json.dumps(fim) + "\n"
+AgenteFalso = dubles_do_agente.Instalador
 
 
 @pytest.fixture
 def agente_falso(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AgenteFalso:
-    """Poe um `claude` no caminho de busca que responde por revisor, no fluxo de eventos.
-
-    Resposta `None` e o revisor indisponivel: o binario sai com erro. `NO_LIMITE` e o fluxo do
-    limite de uso. O prompt que cada revisor recebeu fica em `<dir>/<revisor>.prompt`.
-    """
+    """O `claude` falso de `dubles_do_agente`, num diretorio do teste."""
 
     def instala(respostas: dict[str, str | None]) -> Path:
-        diretorio = tmp_path / "bin"
-        diretorio.mkdir(exist_ok=True)
-        casos = []
-        for agente, resposta in respostas.items():
-            if resposta is None:
-                casos.append(f"  {agente}) exit 1 ;;")
-                continue
-            limitado = resposta == NO_LIMITE
-            fluxo = _fluxo_do_limite() if limitado else _fluxo_do_relatorio(resposta)
-            (diretorio / f"{agente}.resposta").write_text(fluxo, encoding="utf-8")
-            saida = 1 if limitado else 0
-            casos.append(f'  {agente}) cat "$aqui/{agente}.resposta"; exit {saida} ;;')
-        script = (
-            "#!/usr/bin/env bash\n"
-            'aqui="$(cd "$(dirname "$0")" && pwd)"\n'
-            'cat > "$aqui/$3.prompt"\n'
-            'printf \'%s\\n\' "$@" > "$aqui/$3.args"\n'
-            'case "$3" in\n' + "\n".join(casos) + "\n  *) exit 1 ;;\nesac\n"
-        )
-        claude = diretorio / "claude"
-        claude.write_text(script, encoding="utf-8", newline="\n")
-        claude.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{diretorio}{os.pathsep}{os.environ['PATH']}")
-        return diretorio
+        return dubles_do_agente.instala(tmp_path / "bin", respostas, monkeypatch)
 
     return instala
 
