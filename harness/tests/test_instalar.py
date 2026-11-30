@@ -110,6 +110,7 @@ def test_a_exclusao_e_por_arquivo_gravado_e_reescrita_a_cada_instalacao(
     bloco = linhas[linhas.index(instalar.INICIO_DO_BLOCO) + 1 : -1]
     assert bloco[:2] == [".claude/harness/", ".claude/settings.local.json"]
     assert ".claude/agents/task-reviewer.md" in bloco
+    assert ".claude/agents/audit-input-flow.md" in bloco
     assert ".claude/agents/do-time.md" not in bloco
     assert linhas[-1] == instalar.FIM_DO_BLOCO
 
@@ -149,6 +150,25 @@ def test_o_revisor_instalado_leva_o_modelo_do_perfil(
     assert tarefa.count("model: ") == 1
     assert "\nmodel: claude-opus-5-5\n" in seguranca
     assert (agentes / "do-time.md").read_text(encoding="utf-8") == "agente\n"
+
+
+def test_os_agentes_da_auditoria_levam_o_modelo_do_perfil(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    perfis = _perfil_com(
+        tmp_path, "comauditoria", 'PERFIL_MODELO_AUDITORIA="claude-sonnet-5-5"\n'
+    )
+    monkeypatch.setenv("HARNESS_PERFIS_DIR", str(perfis))
+    monkeypatch.setenv("HARNESS_CONTRATOS_DIR", str(tmp_path / "contratos"))
+    assert instalar.main(["comauditoria", str(repo)]) == 0
+    agentes = repo / ".claude" / "agents"
+    for nome in (*perfil.EIXOS_DA_AUDITORIA, perfil.CONSOLIDADOR_DA_AUDITORIA):
+        texto = (agentes / f"{nome}.md").read_text(encoding="utf-8")
+        assert f"\nname: {nome}\n" in texto
+        assert "\nmodel: claude-sonnet-5-5\n" in texto
+        assert texto.count("model: ") == 1
+    seguranca = (agentes / "security-reviewer.md").read_text(encoding="utf-8")
+    assert "\nmodel: claude-opus-5-5\n" in seguranca
 
 
 @pytest.mark.usefixtures("ambiente")

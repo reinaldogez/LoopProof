@@ -30,6 +30,9 @@ ETAPAS_PADRAO = (
     "dotnet format style {alvo} --verify-no-changes",
 )
 REVISORES_PADRAO = ("task-reviewer", "security-reviewer")
+# Os agentes da auditoria de seguranca: um por eixo, e o que junta os tres relatorios.
+EIXOS_DA_AUDITORIA = ("audit-authz", "audit-input-flow", "audit-secrets-iac")
+CONSOLIDADOR_DA_AUDITORIA = "audit-consolidator"
 # Quem commita a tarefa no modo so o laco.
 QUEM_COMMITA_SO_LACO = ("laco", "extensao-git")
 
@@ -46,6 +49,7 @@ _ESCALARES = (
     "PERFIL_MODELO_LACO",
     "PERFIL_MODELO_REVISOR_SEGURANCA",
     "PERFIL_MODELO_REVISOR_TAREFA",
+    "PERFIL_MODELO_AUDITORIA",
     "PERFIL_SO_LACO",
     "PERFIL_SO_LACO_COMMIT",
     "PERFIL_COMMIT_FORMATO",
@@ -120,6 +124,7 @@ class Perfil:
     modelo_laco: str = ""
     modelo_revisor_seguranca: str = ""
     modelo_revisor_tarefa: str = ""
+    modelo_auditoria: str = ""
     so_laco: bool = False
     so_laco_commit: str = "laco"
     commit: mensagem.Regras = field(default_factory=mensagem.Regras)
@@ -153,6 +158,15 @@ class Perfil:
             "task-reviewer": self.modelo_revisor_tarefa,
             "security-reviewer": self.modelo_revisor_seguranca,
         }
+
+    def modelos_da_auditoria(self) -> dict[str, str]:
+        """O modelo de cada agente da auditoria: um so para os eixos e o consolidador."""
+        agentes = (*EIXOS_DA_AUDITORIA, CONSOLIDADOR_DA_AUDITORIA)
+        return dict.fromkeys(agentes, self.modelo_auditoria)
+
+    def modelos_dos_agentes(self) -> dict[str, str]:
+        """O modelo de toda definicao de agente que o harness traz."""
+        return self.modelos_dos_revisores() | self.modelos_da_auditoria()
 
     def ambiente(self) -> dict[str, str]:
         """As variaveis de `PERFIL_ENV`, que os comandos do portao recebem."""
@@ -220,6 +234,7 @@ def de_valores(
         modelo_laco=escalares["PERFIL_MODELO_LACO"],
         modelo_revisor_seguranca=escalares["PERFIL_MODELO_REVISOR_SEGURANCA"],
         modelo_revisor_tarefa=escalares["PERFIL_MODELO_REVISOR_TAREFA"],
+        modelo_auditoria=escalares["PERFIL_MODELO_AUDITORIA"],
         so_laco=escalares["PERFIL_SO_LACO"] == "1",
         so_laco_commit=_escolha(
             escalares, "PERFIL_SO_LACO_COMMIT", QUEM_COMMITA_SO_LACO

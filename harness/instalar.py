@@ -464,7 +464,7 @@ class Instalacao:
             if registro_arquivo.is_file()
             else {}
         )
-        modelos = perfil.modelos_dos_revisores()
+        modelos = perfil.modelos_dos_agentes()
         instalados: dict[str, str] = {}
         for origem in sorted((AQUI / "agents").glob("*.md")):
             texto = origem.read_text(encoding="utf-8")

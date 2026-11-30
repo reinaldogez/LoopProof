@@ -78,6 +78,21 @@ def test_perfil_vazio_fica_com_os_padroes_da_biblioteca(tmp_path: Path) -> None:
         "task-reviewer": "claude-sonnet-5-5",
         "security-reviewer": "claude-opus-5-5",
     }
+    assert perfil.modelo_auditoria == "claude-opus-5-5"
+    assert perfil.modelos_da_auditoria() == {
+        "audit-authz": "claude-opus-5-5",
+        "audit-input-flow": "claude-opus-5-5",
+        "audit-secrets-iac": "claude-opus-5-5",
+        "audit-consolidator": "claude-opus-5-5",
+    }
+
+
+def test_um_modelo_so_vale_para_todos_os_agentes_da_auditoria(tmp_path: Path) -> None:
+    perfil = carrega(_perfil(tmp_path, 'PERFIL_MODELO_AUDITORIA="claude-sonnet-5-5"\n'))
+    assert set(perfil.modelos_da_auditoria().values()) == {"claude-sonnet-5-5"}
+    agentes = perfil.modelos_dos_agentes()
+    assert agentes["audit-consolidator"] == "claude-sonnet-5-5"
+    assert agentes["security-reviewer"] == "claude-opus-5-5"
 
 
 def test_modelo_declarado_no_perfil_vale_sobre_o_padrao(tmp_path: Path) -> None:

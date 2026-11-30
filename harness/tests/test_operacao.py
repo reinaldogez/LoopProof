@@ -45,12 +45,13 @@ def test_fora_de_um_repositorio_instalado_nao_ha_instalacao(tmp_path: Path) -> N
     assert acha(tmp_path) is None
 
 
-def test_as_tres_ferramentas_mostram_o_modelo_do_perfil(instalacao: Instalacao) -> None:
+def test_as_ferramentas_mostram_o_modelo_do_perfil(instalacao: Instalacao) -> None:
     atuais = modelos.ferramentas(instalacao.perfil())
     assert [(f.variavel, f.modelo) for f in atuais] == [
         ("PERFIL_MODELO_LACO", "claude-opus-5-5"),
         ("PERFIL_MODELO_REVISOR_SEGURANCA", "claude-opus-5-5"),
         ("PERFIL_MODELO_REVISOR_TAREFA", "claude-sonnet-5-5"),
+        ("PERFIL_MODELO_AUDITORIA", "claude-opus-5-5"),
     ]
 
 

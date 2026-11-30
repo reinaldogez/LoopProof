@@ -24,7 +24,7 @@ class Ferramenta:
 
 
 def ferramentas(perfil: Perfil) -> list[Ferramenta]:
-    """As tres ferramentas, com o modelo que o perfil instalado da a cada uma hoje."""
+    """As ferramentas, com o modelo que o perfil instalado da a cada uma hoje."""
     return [
         Ferramenta("Agente do laço", "PERFIL_MODELO_LACO", perfil.modelo_laco),
         Ferramenta(
@@ -36,6 +36,11 @@ def ferramentas(perfil: Perfil) -> list[Ferramenta]:
             "Revisor de tarefa",
             "PERFIL_MODELO_REVISOR_TAREFA",
             perfil.modelo_revisor_tarefa,
+        ),
+        Ferramenta(
+            "Auditoria de segurança",
+            "PERFIL_MODELO_AUDITORIA",
+            perfil.modelo_auditoria,
         ),
     ]
 
