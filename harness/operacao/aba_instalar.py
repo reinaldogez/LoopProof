@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, Signal
+from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -33,6 +33,7 @@ import instalar
 from operacao import baixa_gitleaks, dependencias, modelos, preparo, proposta, terminal
 from operacao.dependencias import Estado
 from operacao.descoberta import descobre
+from operacao.ocupado import Ocupado
 
 ENTRADA = preparo.HARNESS / "entrada.py"
 SINAIS = {Estado.OK: "✔", Estado.AVISO: "⚠", Estado.FALTA: "✘"}
@@ -128,6 +129,7 @@ class AbaInstalar(QWidget):
 
         self.instalar = QPushButton("Instalar")
         self.instalar.clicked.connect(self.instala)
+        self.ocupado = Ocupado()
         self.relato = QPlainTextEdit()
         self.relato.setReadOnly(True)
 
@@ -137,6 +139,7 @@ class AbaInstalar(QWidget):
         coluna.addWidget(caixa_maquina)
         coluna.addWidget(self.caixa_perfil)
         coluna.addWidget(self.instalar)
+        coluna.addWidget(self.ocupado)
         coluna.addWidget(self.relato)
         if inicial is not None:
             self.carrega(inicial)
@@ -224,7 +227,11 @@ class AbaInstalar(QWidget):
     def _baixa_o_gitleaks(self) -> None:
         if self.raiz is None:
             return
-        baixado = baixa_gitleaks.baixa(self.raiz)
+        QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            baixado = baixa_gitleaks.baixa(self.raiz)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
         self.relato.appendPlainText(
             f"gitleaks {baixa_gitleaks.VERSAO} gravado em {baixado.caminho}"
             if baixado.caminho
@@ -292,6 +299,9 @@ class AbaInstalar(QWidget):
             else "preenchendo os modelos com o que a descoberta achou…"
         )
         self._ao_terminar = self._terminou_a_proposta
+        self.ocupado.comeca(
+            "Preenchendo os modelos" if sem_agente else "Propondo o perfil com o claude"
+        )
         self.processo.start(sys.executable, argumentos)
         self._atualiza_o_botao()
 
@@ -371,6 +381,7 @@ class AbaInstalar(QWidget):
         # se recusa a rodar projeto.
         self.relato.appendPlainText("instalando…")
         self._ao_terminar = self._terminou_a_instalacao
+        self.ocupado.comeca("Instalando")
         self.processo.start(
             sys.executable,
             [
@@ -400,5 +411,6 @@ class AbaInstalar(QWidget):
         self.relato.appendPlainText(texto.rstrip("\n"))
 
     def _terminou(self, saida: int, _estado: QProcess.ExitStatus) -> None:
+        self.ocupado.termina()
         self._ao_terminar(saida)
         self._atualiza_o_botao()

@@ -852,3 +852,34 @@ def test_a_aba_de_auditoria_mostra_o_relatorio_quando_termina(
     aba.terminou(1, QProcess.ExitStatus.NormalExit)
     assert "achado" in aba.situacao.text()
     assert "# Finding 1: AUTORIZACAO" in aba.saida.toPlainText()
+
+
+def test_o_relogio_de_quem_espera() -> None:
+    from operacao.ocupado import decorrido
+
+    assert decorrido(0) == "0:00"
+    assert decorrido(42.9) == "0:42"
+    assert decorrido(725) == "12:05"
+    assert decorrido(3723) == "1:02:03"
+
+
+def test_a_auditoria_mostra_que_esta_ocupada_enquanto_roda(
+    instalacao: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtCore import QProcess
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_auditoria import AbaAuditoria
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    aba = AbaAuditoria(instalacao)
+    assert not aba.ocupado.isVisibleTo(aba)
+    aba.ocupado.comeca("Auditando")
+    assert aba.ocupado.isVisibleTo(aba)
+    assert aba.ocupado.texto.text() == "Auditando… 0:00"
+    aba.terminou(0, QProcess.ExitStatus.NormalExit)
+    assert not aba.ocupado.isVisibleTo(aba)

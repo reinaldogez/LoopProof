@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from operacao import rodada
 from operacao.instalacao import Instalacao
+from operacao.ocupado import Ocupado
 
 CONTINUAR = "Continuar a sessão parada no limite"
 
@@ -93,6 +94,7 @@ class AbaRodar(QWidget):
         self.parar.setEnabled(False)
         self.parar.clicked.connect(self.interrompe)
 
+        self.ocupado = Ocupado()
         self.saida = QPlainTextEdit()
         self.saida.setReadOnly(True)
         self.saida.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
@@ -131,6 +133,7 @@ class AbaRodar(QWidget):
         coluna = QVBoxLayout(self)
         coluna.addLayout(formulario)
         coluna.addLayout(botoes)
+        coluna.addWidget(self.ocupado)
         coluna.addWidget(self.situacao)
         coluna.addWidget(self.saida, stretch=1)
 
@@ -188,6 +191,7 @@ class AbaRodar(QWidget):
         )
         self.iniciar.setEnabled(False)
         self.parar.setEnabled(True)
+        self.ocupado.comeca("Rodando")
         self.processo.start(pedido.programa(), pedido.argumentos(self.instalacao))
 
     def le_saida(self) -> None:
@@ -218,6 +222,7 @@ class AbaRodar(QWidget):
             self.situacao.setText(rodada.contagem(self.espera, datetime.now()))
 
     def terminou(self, saida: int, estado: QProcess.ExitStatus) -> None:
+        self.ocupado.termina()
         self.iniciar.setEnabled(True)
         self.parar.setEnabled(False)
         self.espera = None

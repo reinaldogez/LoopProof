@@ -580,3 +580,21 @@ def test_limite_no_laco_sai_com_4_e_fica_devendo(
     assert codigo == 4
     assert _registro(repositorio).pendente
     assert (repositorio / auditoria.DIRETORIO / auditoria.LIMITE_DE_USO).is_file()
+
+
+@pytest.mark.usefixtures("gitleaks")
+def test_cada_eixo_diz_quando_termina(
+    agente: dubles_do_agente.Instalador,
+    repositorio: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agente(_todos(LIMPO, audit_authz=ACHADO, audit_secrets_iac=None))
+
+    auditoria.audita(repositorio, Perfil())
+
+    erro = capsys.readouterr().err
+    assert "os tres eixos comecaram a ler" in erro
+    assert f"{AUTHZ} terminou em" in erro and "1 finding(s)" in erro
+    assert f"{ENTRADA} terminou em" in erro and "nada a sinalizar" in erro
+    assert f"{SEGREDOS} terminou em" in erro and "sem veredito" in erro
+    assert "o consolidador junta os relatorios" in erro

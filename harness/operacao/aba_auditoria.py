@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from operacao import auditar
 from operacao.instalacao import Instalacao
+from operacao.ocupado import Ocupado
 
 
 def _explicacao(pai: QWidget, titulo: str, texto: str) -> QToolButton:
@@ -101,6 +102,7 @@ class AbaAuditoria(QWidget):
         self.parar = QPushButton("Parar")
         self.parar.setEnabled(False)
         self.parar.clicked.connect(self.processo.kill)
+        self.ocupado = Ocupado()
         self.situacao = QLabel()
         self.situacao.setWordWrap(True)
         self.saida = QPlainTextEdit()
@@ -112,6 +114,7 @@ class AbaAuditoria(QWidget):
         coluna.addLayout(formulario)
         coluna.addLayout(_linha(gravar))
         coluna.addLayout(_linha(self.auditar, self.inteiro, self.parar))
+        coluna.addWidget(self.ocupado)
         coluna.addWidget(self.situacao)
         coluna.addWidget(self.saida, stretch=1)
         self.recarrega()
@@ -170,6 +173,7 @@ class AbaAuditoria(QWidget):
         self.situacao.setText(f"Auditando {sobre}.")
         self.auditar.setEnabled(False)
         self.parar.setEnabled(True)
+        self.ocupado.comeca(f"Auditando {sobre}")
         self.processo.start(programa, argumentos)
 
     def le_saida(self) -> None:
@@ -183,6 +187,7 @@ class AbaAuditoria(QWidget):
     def terminou(self, saida: int, estado: QProcess.ExitStatus) -> None:
         self.auditar.setEnabled(True)
         self.parar.setEnabled(False)
+        self.ocupado.termina()
         if estado == QProcess.ExitStatus.CrashExit:
             self.situacao.setText("A auditoria foi interrompida antes de terminar.")
             return

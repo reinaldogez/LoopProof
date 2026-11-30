@@ -41,8 +41,9 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -318,6 +319,7 @@ def consolida(
         f"\n\n=== AVISOS DO ORQUESTRADOR ===\n{chr(10).join(avisos) or '(nenhum)'}"
         f"\n\n=== RELATÓRIO DE CADA EIXO ===\n{''.join(veredito.relatos)}"
     )
+    _diz("ha achado: o consolidador junta os relatorios num so.")
     resposta = revisao.consulta(
         CONSOLIDADOR_DA_AUDITORIA, prompt, raiz, modelo, TETO_DO_CONSOLIDADOR
     )
@@ -334,19 +336,37 @@ def consolida(
 def _audita_os_eixos(
     raiz: Path, prompts: Mapping[str, str], modelos: Mapping[str, str]
 ) -> Veredito:
-    """Os tres eixos ao mesmo tempo: cada um e uma sessao propria, e nenhum depende do outro."""
+    """Os tres eixos ao mesmo tempo: cada um e uma sessao propria, e nenhum depende do outro.
+
+    Cada eixo diz quando termina: uma auditoria leva minutos, e quem espera na janela precisa
+    ver que ela anda.
+    """
 
     def consulta(eixo: str) -> revisao.Resposta:
         return revisao.consulta(
             eixo, prompts[eixo], raiz, modelos.get(eixo, ""), TETO_DO_EIXO
         )
 
+    _diz("os tres eixos comecaram a ler, cada um numa sessao propria.")
+    inicio = time.monotonic()
+    respostas: dict[str, revisao.Resposta] = {}
     with ThreadPoolExecutor(max_workers=len(EIXOS_DA_AUDITORIA)) as grupo:
-        respostas = dict(
-            zip(EIXOS_DA_AUDITORIA, grupo.map(consulta, EIXOS_DA_AUDITORIA))
-        )
+        futuros = {grupo.submit(consulta, eixo): eixo for eixo in EIXOS_DA_AUDITORIA}
+        for futuro in as_completed(futuros):
+            eixo = futuros[futuro]
+            resposta = respostas[eixo] = futuro.result()
+            segundos = int(time.monotonic() - inicio)
+            if resposta.relatorio is None:
+                _diz(
+                    f"{eixo} terminou em {segundos} s — sem veredito: {resposta.motivo}."
+                )
+            else:
+                achados = revisao.conta_findings(resposta.relatorio)
+                resumo = f"{achados} finding(s)" if achados else "nada a sinalizar"
+                _diz(f"{eixo} terminou em {segundos} s — {resumo}.")
     veredito = Veredito()
-    for eixo, resposta in respostas.items():
+    for eixo in EIXOS_DA_AUDITORIA:
+        resposta = respostas[eixo]
         if resposta.relatorio is None:
             veredito.indisponiveis[eixo] = resposta.motivo
             veredito.limite = limite_de_uso.o_que_trava(
