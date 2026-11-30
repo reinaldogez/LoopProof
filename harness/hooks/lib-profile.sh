@@ -58,6 +58,22 @@ PERFIL_MODELO_REVISOR_TAREFA="${PERFIL_MODELO_REVISOR_TAREFA:-claude-sonnet-5-5}
 # forte por omissao, pela mesma razao do revisor de seguranca, e porque a auditoria e a unica
 # leitura do efeito somado de varias tarefas.
 PERFIL_MODELO_AUDITORIA="${PERFIL_MODELO_AUDITORIA:-claude-opus-5-5}"
+# Quando o laco roda a auditoria de seguranca. O revisor do portao le o diff de uma tarefa; so a
+# auditoria le o que varias tarefas compuseram, e ela custa tres sessoes do modelo forte.
+#   sob-demanda ..... so pelo botao da janela; custo zero no laco (o padrao)
+#   checkpoint ...... ao fim de cada fase que o Spec Kit fecha com **Checkpoint**:, uma por
+#                     user story
+#   fim-da-feature .. quando a fila da feature acaba
+#   a-cada .......... a cada PERFIL_AUDITORIA_A_CADA tarefas commitadas
+PERFIL_AUDITORIA="${PERFIL_AUDITORIA:-sob-demanda}"
+PERFIL_AUDITORIA_A_CADA="${PERFIL_AUDITORIA_A_CADA:-0}"
+# O que ela le: "acumulado" (o padrao: o que mudou desde a ultima auditoria limpa e o codigo que
+# isso alcanca) ou "repositorio" (tudo, a cada vez, e mais caro).
+PERFIL_AUDITORIA_ESCOPO="${PERFIL_AUDITORIA_ESCOPO:-acumulado}"
+# O que o laco faz com um achado: "para" (o padrao: a rodada para com o relatorio) ou "segue" (o
+# relatorio fica em .claude/harness/auditoria/ para o time levar ao /speckit.tasks; o laco nao
+# escreve tarefa na fila).
+PERFIL_AUDITORIA_ACHADO="${PERFIL_AUDITORIA_ACHADO:-para}"
 # So o laco, sem o harness: 1 tira o portao inteiro — build, estilo, teste, vermelho esperado,
 # procedencia, segredo, revisores e a conferencia do `[X]` — e o laco passa a commitar sozinho a
 # tarefa que ganhou o `[X]`, com um rodape que diz que ela nao passou pelo portao. Desligado por

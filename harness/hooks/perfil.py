@@ -33,6 +33,11 @@ REVISORES_PADRAO = ("task-reviewer", "security-reviewer")
 # Os agentes da auditoria de seguranca: um por eixo, e o que junta os tres relatorios.
 EIXOS_DA_AUDITORIA = ("audit-authz", "audit-input-flow", "audit-secrets-iac")
 CONSOLIDADOR_DA_AUDITORIA = "audit-consolidator"
+# Quando o laco audita, o que a auditoria le e o que o laco faz com um achado; o primeiro de
+# cada um e o padrao.
+QUANDO_AUDITAR = ("sob-demanda", "checkpoint", "fim-da-feature", "a-cada")
+ESCOPOS_DA_AUDITORIA = ("acumulado", "repositorio")
+ACHADO_DA_AUDITORIA = ("para", "segue")
 # Quem commita a tarefa no modo so o laco.
 QUEM_COMMITA_SO_LACO = ("laco", "extensao-git")
 
@@ -50,6 +55,10 @@ _ESCALARES = (
     "PERFIL_MODELO_REVISOR_SEGURANCA",
     "PERFIL_MODELO_REVISOR_TAREFA",
     "PERFIL_MODELO_AUDITORIA",
+    "PERFIL_AUDITORIA",
+    "PERFIL_AUDITORIA_A_CADA",
+    "PERFIL_AUDITORIA_ESCOPO",
+    "PERFIL_AUDITORIA_ACHADO",
     "PERFIL_SO_LACO",
     "PERFIL_SO_LACO_COMMIT",
     "PERFIL_COMMIT_FORMATO",
@@ -125,6 +134,10 @@ class Perfil:
     modelo_revisor_seguranca: str = ""
     modelo_revisor_tarefa: str = ""
     modelo_auditoria: str = ""
+    auditoria: str = QUANDO_AUDITAR[0]
+    auditoria_a_cada: int = 0
+    auditoria_escopo: str = ESCOPOS_DA_AUDITORIA[0]
+    auditoria_achado: str = ACHADO_DA_AUDITORIA[0]
     so_laco: bool = False
     so_laco_commit: str = "laco"
     commit: mensagem.Regras = field(default_factory=mensagem.Regras)
@@ -220,6 +233,13 @@ def de_valores(
         regras_de_commit = mensagem.de_valores(escalares, listas)
     except ValueError as erro:
         raise PerfilInvalido(str(erro)) from erro
+    quando_auditar = _escolha(escalares, "PERFIL_AUDITORIA", QUANDO_AUDITAR)
+    a_cada = _inteiro(escalares, "PERFIL_AUDITORIA_A_CADA")
+    if quando_auditar == "a-cada" and a_cada < 1:
+        raise PerfilInvalido(
+            "PERFIL_AUDITORIA=a-cada pede PERFIL_AUDITORIA_A_CADA com o numero de tarefas, "
+            f"maior que zero (veio {a_cada})"
+        )
     return Perfil(
         arquivo=arquivo,
         nome=escalares["PERFIL_NOME"],
@@ -235,6 +255,14 @@ def de_valores(
         modelo_revisor_seguranca=escalares["PERFIL_MODELO_REVISOR_SEGURANCA"],
         modelo_revisor_tarefa=escalares["PERFIL_MODELO_REVISOR_TAREFA"],
         modelo_auditoria=escalares["PERFIL_MODELO_AUDITORIA"],
+        auditoria=quando_auditar,
+        auditoria_a_cada=a_cada,
+        auditoria_escopo=_escolha(
+            escalares, "PERFIL_AUDITORIA_ESCOPO", ESCOPOS_DA_AUDITORIA
+        ),
+        auditoria_achado=_escolha(
+            escalares, "PERFIL_AUDITORIA_ACHADO", ACHADO_DA_AUDITORIA
+        ),
         so_laco=escalares["PERFIL_SO_LACO"] == "1",
         so_laco_commit=_escolha(
             escalares, "PERFIL_SO_LACO_COMMIT", QUEM_COMMITA_SO_LACO

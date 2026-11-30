@@ -4,6 +4,8 @@ Uso:
     uv run --no-project --quiet auditoria.py roda --raiz <repo>
         [--escopo acumulado|repositorio] [--quem laco|pessoa]
 
+Sem `--escopo`, vale o `PERFIL_AUDITORIA_ESCOPO` do perfil instalado.
+
 Sai com 0 quando os tres eixos auditaram sem finding, ou quando nada mudou desde a ultima
 auditoria; com 1 quando ha finding, com o relatorio em `.claude/harness/auditoria/`; com 3
 quando algum eixo ficou sem veredito; com 4 quando foi pelo limite de uso do plano, com o evento
@@ -46,14 +48,17 @@ import limite as limite_de_uso
 import perfil as perfil_do_repositorio
 import revisao
 import segredo
-from perfil import CONSOLIDADOR_DA_AUDITORIA, EIXOS_DA_AUDITORIA
+from perfil import (
+    CONSOLIDADOR_DA_AUDITORIA,
+    EIXOS_DA_AUDITORIA,
+    ESCOPOS_DA_AUDITORIA,
+)
 from revisao import Desfecho, Veredito
 
 DIRETORIO = Path(".claude") / "harness" / "auditoria"
 REGISTRO = "registro.json"
 LIMITE_DE_USO = ".limite-de-uso"
 RESULTADO_DO_GITLEAKS = "gitleaks.json"
-ESCOPOS = ("acumulado", "repositorio")
 QUEM_LE = ("laco", "pessoa")
 EIXO_DE_SEGREDOS = "audit-secrets-iac"
 # Um eixo segue o dado por varios modulos; o teto do revisor, feito para o diff de uma tarefa,
@@ -523,7 +528,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("comando", choices=("roda",))
     parser.add_argument("--raiz", required=True)
-    parser.add_argument("--escopo", choices=ESCOPOS, default="acumulado")
+    parser.add_argument("--escopo", choices=ESCOPOS_DA_AUDITORIA)
     parser.add_argument("--quem", choices=QUEM_LE, default="laco")
     argumentos = parser.parse_args(argv)
     raiz = Path(argumentos.raiz).resolve()
@@ -532,7 +537,8 @@ def main(argv: list[str]) -> int:
     except perfil_do_repositorio.PerfilInvalido as erro:
         _diz(f"perfil invalido: {erro}")
         return 2
-    auditoria = audita(raiz, perfil, argumentos.escopo, argumentos.quem)
+    escopo = argumentos.escopo or perfil.auditoria_escopo
+    auditoria = audita(raiz, perfil, escopo, argumentos.quem)
     anuncia(auditoria)
     if auditoria.arquivo is not None:
         print(auditoria.arquivo.as_posix())

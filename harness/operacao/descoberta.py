@@ -218,6 +218,12 @@ def modelo_de_perfil(descoberta: Descoberta) -> str:
         "# razao de cada item vai num comentario ao lado dele.",
         "PERFIL_MANUAL=()",
         "",
+        "# Auditoria de seguranca do que varias tarefas compuseram. Omitidas, ela roda so pelo",
+        "# botao da janela, le o que mudou desde a ultima auditoria limpa, e um achado para a",
+        "# rodada. Quando: PERFIL_AUDITORIA (sob-demanda, checkpoint, fim-da-feature ou a-cada,",
+        "# com PERFIL_AUDITORIA_A_CADA tarefas); o que le: PERFIL_AUDITORIA_ESCOPO (acumulado",
+        "# ou repositorio); achado: PERFIL_AUDITORIA_ACHADO (para ou segue).",
+        "",
     ]
     return "\n".join(linhas)
 

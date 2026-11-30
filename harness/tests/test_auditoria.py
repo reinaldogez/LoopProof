@@ -401,3 +401,21 @@ def test_a_excecao_aponta_o_arquivo_que_vale_e_nao_a_copia_instalada(
     assert auditoria.onde_ficam_as_excecoes(repositorio).startswith(
         ".loopproof/precedentes.md (versionado"
     )
+
+
+@pytest.mark.usefixtures("gitleaks")
+def test_sem_escopo_na_linha_de_comando_vale_o_do_perfil(
+    agente: dubles_do_agente.Instalador,
+    repositorio: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agente(_todos(LIMPO))
+    auditoria.audita(repositorio, Perfil())
+    _commita(repositorio, "src/novo.py", "x = 1\n")
+    monkeypatch.setattr(
+        auditoria, "_do_perfil", lambda raiz: Perfil(auditoria_escopo="repositorio")
+    )
+
+    assert auditoria.main(["roda", "--raiz", str(repositorio)]) == 0
+
+    assert _registro(repositorio).ultima["escopo"] == "repositorio inteiro"

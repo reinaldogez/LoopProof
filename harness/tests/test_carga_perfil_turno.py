@@ -129,6 +129,47 @@ def test_teto_que_nao_e_numero_e_perfil_invalido(tmp_path: Path) -> None:
         carrega(_perfil(tmp_path, "PERFIL_TENTATIVAS_TETO=tres\n"))
 
 
+def test_auditoria_omitida_fica_sob_demanda_sobre_o_acumulado_e_para(
+    tmp_path: Path,
+) -> None:
+    perfil = carrega(_perfil(tmp_path, "PERFIL_NOME=x\n"))
+    assert perfil.auditoria == "sob-demanda"
+    assert perfil.auditoria_a_cada == 0
+    assert perfil.auditoria_escopo == "acumulado"
+    assert perfil.auditoria_achado == "para"
+
+
+def test_auditoria_declarada_vale_sobre_o_padrao(tmp_path: Path) -> None:
+    perfil = carrega(
+        _perfil(
+            tmp_path,
+            'PERFIL_AUDITORIA="a-cada"\nPERFIL_AUDITORIA_A_CADA=5\n'
+            'PERFIL_AUDITORIA_ESCOPO="repositorio"\nPERFIL_AUDITORIA_ACHADO="segue"\n',
+        )
+    )
+    assert perfil.auditoria == "a-cada"
+    assert perfil.auditoria_a_cada == 5
+    assert perfil.auditoria_escopo == "repositorio"
+    assert perfil.auditoria_achado == "segue"
+
+
+@pytest.mark.parametrize(
+    ("linha", "variavel"),
+    [
+        ('PERFIL_AUDITORIA="toda-hora"\n', "PERFIL_AUDITORIA="),
+        ('PERFIL_AUDITORIA="a-cada"\n', "PERFIL_AUDITORIA_A_CADA"),
+        ('PERFIL_AUDITORIA="a-cada"\nPERFIL_AUDITORIA_A_CADA=tres\n', "A_CADA"),
+        ('PERFIL_AUDITORIA_ESCOPO="diff"\n', "PERFIL_AUDITORIA_ESCOPO"),
+        ('PERFIL_AUDITORIA_ACHADO="ignora"\n', "PERFIL_AUDITORIA_ACHADO"),
+    ],
+)
+def test_auditoria_mal_declarada_e_perfil_invalido(
+    tmp_path: Path, linha: str, variavel: str
+) -> None:
+    with pytest.raises(PerfilInvalido, match=variavel):
+        carrega(_perfil(tmp_path, linha))
+
+
 def test_perfil_que_nao_carrega_no_bash_e_invalido(tmp_path: Path) -> None:
     with pytest.raises(PerfilInvalido):
         carrega(_perfil(tmp_path, "return 1\n"))
