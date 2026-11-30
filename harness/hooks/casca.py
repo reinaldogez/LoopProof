@@ -38,8 +38,43 @@ UNIDADE_DO_GIT_BASH = re.compile(r"^/([A-Za-z])(/.*)?$")
 BASH: str | None = None
 
 
+def _lancador_do_wsl(caminho: str) -> bool:
+    """O `bash.exe` do sistema e o da loja nao sao um bash: abrem o WSL, que pode nem existir."""
+    partes = {parte.lower() for parte in Path(caminho).parts}
+    return "system32" in partes or "windowsapps" in partes
+
+
+def _bash_do_git() -> str | None:
+    """O `bash` que o Git for Windows instala, achado a partir do `git` do caminho de busca.
+
+    O `git` fica em `<Git>/cmd/` ou em `<Git>/mingw64/bin/`; o `bash` em `<Git>/bin/`, que e o
+    embrulho que o atalho do Git Bash usa, e em `<Git>/usr/bin/`, que e o binario. O embrulho
+    vem antes: so chega aqui quem esta fora do Git Bash, e o binario sozinho nao tem no caminho
+    de busca nem o `dirname` que os scripts do harness usam; o embrulho o monta como o Git Bash.
+    """
+    git = shutil.which("git")
+    if git is None:
+        return None
+    pasta = Path(git).resolve().parent
+    for raiz in (pasta.parent, pasta.parent.parent):
+        for candidato in (raiz / "bin" / "bash.exe", raiz / "usr" / "bin" / "bash.exe"):
+            if candidato.is_file():
+                return str(candidato)
+    return None
+
+
 def interpretador() -> str:
-    return BASH or shutil.which("bash") or "bash"
+    """O `bash` que roda os comandos: o declarado, senao o primeiro do caminho de busca.
+
+    No Windows, aberto fora do Git Bash — pelo PowerShell, por um atalho —, o primeiro do
+    caminho de busca costuma ser o lancador do WSL; ai vale o do Git for Windows.
+    """
+    if BASH:
+        return BASH
+    achado = shutil.which("bash")
+    if os.name == "nt" and (achado is None or _lancador_do_wsl(achado)):
+        return _bash_do_git() or achado or "bash"
+    return achado or "bash"
 
 
 def roda(
