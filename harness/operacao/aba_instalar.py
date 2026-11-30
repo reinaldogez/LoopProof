@@ -254,6 +254,21 @@ class AbaInstalar(QWidget):
                 "O repositório já versiona o perfil em .loopproof/: a instalação usa esse, "
                 "e mudá-lo é um commit do time."
             )
+            return
+        # Atualizar parte do perfil local que ja esta aqui, e nao de um em branco: gerar de
+        # novo sobrescreveria o que foi ajustado nele desde a instalacao.
+        if self.raiz is None:
+            return
+        local = preparo.pasta_do_perfil(self.raiz, preparo.Lugar.LOCAL)
+        if (local / "perfil.sh").is_file():
+            for nome, texto in preparo.le_arquivos(local).como_dicionario().items():
+                self.textos[nome].setPlainText(texto)
+            self.local.setChecked(True)
+            self.do_time.setVisible(True)
+            self.do_time.setText(
+                "O perfil desta máquina já está aqui, em .claude/harness/perfil-local/: "
+                "atualizar o reinstala como está nas abas abaixo."
+            )
 
     def _roda_a_proposta(self, sem_agente: bool) -> None:
         if (

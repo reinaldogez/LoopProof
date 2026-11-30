@@ -715,3 +715,22 @@ def test_a_proposta_que_cita_trava_o_instalar_ate_ser_limpa(
     aba.textos["contrato.md"].setPlainText("# Contrato\n")
     assert aba.pendencias.isHidden()
     assert aba.instalar.isEnabled()
+
+
+def test_atualizar_parte_do_perfil_local_que_ja_esta_instalado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raiz = _consumidor_sem_harness(tmp_path)
+    local = raiz / ".claude" / "harness" / "perfil-local"
+    local.mkdir(parents=True)
+    ajustado = PERFIL_DO_FIXTURE.read_text(encoding="utf-8") + "# ajuste do time\n"
+    (local / "perfil.sh").write_bytes(ajustado.encode("utf-8"))
+    (local / "contrato.md").write_bytes(b"# Contrato\n")
+    (local / "precedentes.md").write_bytes(b"# Precedentes\n")
+    (raiz / ".claude" / "harness" / "perfil.sh").write_bytes(ajustado.encode("utf-8"))
+
+    aba = _aba_instalar(monkeypatch, raiz)
+    assert aba.instalar.text() == "Atualizar"
+    assert aba.textos["perfil.sh"].toPlainText() == ajustado
+    assert aba.local.isChecked()
+    assert aba.instalar.isEnabled()
