@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtWidgets import QMainWindow, QScrollArea, QTabWidget, QWidget
 
 from operacao import preparo
+from operacao.aba_auditoria import AbaAuditoria
 from operacao.aba_instalar import AbaInstalar
 from operacao.aba_modelos import AbaModelos
 from operacao.aba_regras import AbaRegras
@@ -25,6 +26,7 @@ class Janela(QMainWindow):
         abas.addTab(AbaTarefas(instalacao), "Tarefas")
         abas.addTab(AbaModelos(instalacao), "Modelos")
         abas.addTab(_rolavel(AbaRegras(instalacao)), "Regras de commit")
+        abas.addTab(AbaAuditoria(instalacao), "Auditoria")
         # Atualizar e reinstalar sao do pacote e do clone, que trazem o instalador; a copia
         # instalada no repositorio nao o traz.
         if preparo.instalador() is not None:

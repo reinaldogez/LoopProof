@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -13,7 +15,14 @@ import perfil
 import pytest
 from estado import Estado, caminho
 
-from operacao import conversa, modelos, registros, regras_de_commit, rodada
+from operacao import (
+    auditar,
+    conversa,
+    modelos,
+    registros,
+    regras_de_commit,
+    rodada,
+)
 from operacao.instalacao import Instalacao, acha
 
 if TYPE_CHECKING:
@@ -735,3 +744,111 @@ def test_atualizar_parte_do_perfil_local_que_ja_esta_instalado(
     assert aba.textos["perfil.sh"].toPlainText() == ajustado
     assert aba.local.isChecked()
     assert aba.instalar.isEnabled()
+
+
+# ---- auditoria --------------------------------------------------------------------------
+
+
+def test_as_escolhas_da_auditoria_vem_do_perfil_com_os_padroes(
+    instalacao: Instalacao,
+) -> None:
+    atual = auditar.Escolhas.do_perfil(instalacao.perfil())
+    assert atual == auditar.Escolhas("sob-demanda", 0, "acumulado", "para")
+
+
+def test_so_o_que_mudou_na_auditoria_e_gravado() -> None:
+    atual = auditar.Escolhas()
+    assert auditar.mudancas(atual, auditar.Escolhas()) == {}
+    assert auditar.mudancas(atual, auditar.Escolhas("checkpoint", 5)) == {
+        "PERFIL_AUDITORIA": "checkpoint"
+    }
+    assert auditar.mudancas(
+        atual, auditar.Escolhas("a-cada", 3, "repositorio", "segue")
+    ) == {
+        "PERFIL_AUDITORIA": "a-cada",
+        "PERFIL_AUDITORIA_A_CADA": "3",
+        "PERFIL_AUDITORIA_ESCOPO": "repositorio",
+        "PERFIL_AUDITORIA_ACHADO": "segue",
+    }
+    with pytest.raises(ValueError, match="quantas tarefas"):
+        auditar.mudancas(atual, auditar.Escolhas("a-cada", 0))
+
+
+def test_auditar_agora_le_como_pessoa_e_o_inteiro_e_pedido(
+    instalacao: Instalacao,
+) -> None:
+    programa, argumentos = auditar.comando(instalacao)
+    assert programa == sys.executable
+    assert argumentos[0].endswith(".claude/harness/hooks/auditoria.py")
+    assert argumentos[1:] == [
+        "roda",
+        "--raiz",
+        instalacao.repositorio.as_posix(),
+        "--quem",
+        "pessoa",
+    ]
+    _, inteiro = auditar.comando(instalacao, repositorio_inteiro=True)
+    assert inteiro[-2:] == ["--escopo", "repositorio"]
+
+
+def test_o_ultimo_relatorio_vem_do_registro(instalacao: Instalacao) -> None:
+    assert auditar.ultimo_relatorio(instalacao) is None
+    pasta = instalacao.harness / "auditoria"
+    pasta.mkdir()
+    (pasta / "20261130-120000.md").write_text("# Auditoria\n", encoding="utf-8")
+    ultima = {"relatorio": ".claude/harness/auditoria/20261130-120000.md"}
+    (pasta / "registro.json").write_text(
+        json.dumps({"base": "", "ultima": ultima}), encoding="utf-8"
+    )
+    assert auditar.ultimo_relatorio(instalacao) == pasta / "20261130-120000.md"
+
+
+def test_a_aba_de_auditoria_grava_o_checkpoint_como_o_perfil_editado(
+    instalacao: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_auditoria import AbaAuditoria
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    aba = AbaAuditoria(instalacao)
+    assert aba.quando.currentData() == "sob-demanda"
+    assert not aba.a_cada.isVisibleTo(aba)
+    aba.quando.setCurrentIndex(aba.quando.findData("checkpoint"))
+    aba.achado.setCurrentIndex(aba.achado.findData("segue"))
+    aba.grava()
+    gravado = instalacao.perfil()
+    assert (gravado.auditoria, gravado.auditoria_achado) == ("checkpoint", "segue")
+    assert gravado.auditoria_escopo == "acumulado"
+    texto = instalacao.arquivo_do_perfil.read_text(encoding="utf-8")
+    assert "PERFIL_AUDITORIA_A_CADA" not in texto
+
+
+def test_a_aba_de_auditoria_mostra_o_relatorio_quando_termina(
+    instalacao: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtCore import QProcess
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_auditoria import AbaAuditoria
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    pasta = instalacao.harness / "auditoria"
+    pasta.mkdir()
+    (pasta / "r.md").write_text("# Finding 1: AUTORIZACAO\n", encoding="utf-8")
+    (pasta / "registro.json").write_text(
+        json.dumps({"ultima": {"relatorio": ".claude/harness/auditoria/r.md"}}),
+        encoding="utf-8",
+    )
+    aba = AbaAuditoria(instalacao)
+    aba.terminou(1, QProcess.ExitStatus.NormalExit)
+    assert "achado" in aba.situacao.text()
+    assert "# Finding 1: AUTORIZACAO" in aba.saida.toPlainText()
