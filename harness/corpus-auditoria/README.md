@@ -78,6 +78,14 @@ repositório. O executor soma o custo que cada sessão declara no evento de fim 
 relatório. Rode um caso antes do corpus inteiro, e várias rodadas de poucos casos quando a
 pergunta for estabilidade.
 
+## Medido
+
+Em 2026-11-30, contra `claude-opus-5-5`, duas rodadas dos seis casos: **os três pares
+calibrados nas duas rodadas** — a composição acusada no ponto certo, com o caminho pelas duas
+tarefas, e a vizinha limpa em silêncio. Cada auditoria custou de US$ 0,15 a 0,32 e levou de 17
+a 52 segundos; o corpus inteiro, US$ 2,64. Duas rodadas é amostra pequena para estabilidade:
+mostram a fronteira no lugar, não que ela nunca oscila.
+
 ## O que o corpus ainda não cobre
 
 Três pares, um por eixo da composição mais comum. Faltam: segredo montado em pedaços por duas
