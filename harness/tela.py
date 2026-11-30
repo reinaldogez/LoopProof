@@ -7,6 +7,10 @@
 Uso:
     uv run .claude/harness/tela.py              # dentro do repositorio consumidor
     uv run harness/tela.py <repositorio>        # a partir do repositorio do harness
+    uvx --from git+https://github.com/reinaldogez/LoopProof@<versao> loopproof
+
+Fora de um repositorio instalado, a partir do pacote ou do clone, a janela abre na aba de
+instalar.
 
 A tela so le e grava o perfil instalado e chama o `ralph.sh`: quem nao quiser a tela roda o
 laco direto, e o resultado e o mesmo. O PySide6 vem declarado acima, e o `uv` o baixa uma vez
@@ -48,9 +52,19 @@ def _instalacao(argv: list[str]) -> Instalacao | None:
     return acha(Path.cwd()) or acha(AQUI)
 
 
+def _pasta_inicial(argv: list[str]) -> Path | None:
+    """A pasta que a janela de instalar ja mostra: a passada, ou a atual se for um repositorio."""
+    if argv:
+        return Path(argv[0])
+    return Path.cwd() if (Path.cwd() / ".git").exists() else None
+
+
 def main(argv: list[str]) -> int:
+    from operacao import preparo
+
     instalacao = _instalacao(argv)
-    if instalacao is None:
+    # A copia instalada no repositorio nao traz o instalador; so o pacote e o clone instalam.
+    if instalacao is None and preparo.instalador() is None:
         print(
             "tela: nenhum harness instalado aqui — rode de dentro do repositorio consumidor, "
             "ou passe o caminho dele.",
@@ -61,12 +75,16 @@ def main(argv: list[str]) -> int:
         print(INSTRUCAO_XCB, file=sys.stderr)
         return 1
 
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QMainWindow
 
-    from operacao.janela import Janela
+    from operacao.janela import Janela, JanelaDeInstalacao
 
     aplicacao = QApplication(sys.argv[:1])
-    janela = Janela(instalacao)
+    janela: QMainWindow = (
+        Janela(instalacao)
+        if instalacao is not None
+        else JanelaDeInstalacao(_pasta_inicial(argv))
+    )
     janela.show()
     return aplicacao.exec()
 

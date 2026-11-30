@@ -390,3 +390,13 @@ def test_repositorio_sem_perfil_diz_onde_grava_lo(
     assert instalar.main(["--do-repositorio", str(repo)]) == 1
     erro = capsys.readouterr().err
     assert ".loopproof/" in erro and ".claude/harness/perfil-local/" in erro
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_a_instalacao_registra_a_versao_do_harness(repo: Path) -> None:
+    assert instalar.main(["speckit", str(repo)]) == 0
+    registrada = (repo / ".claude" / "harness" / "versao.json").read_text(
+        encoding="utf-8"
+    )
+    assert registrada == '{"versao": "' + instalar.versao_do_harness() + '"}\n'
+    assert instalar.versao_do_harness()

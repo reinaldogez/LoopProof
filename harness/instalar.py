@@ -32,12 +32,14 @@ ainda e perfil disfarcado de metodo.
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -78,6 +80,7 @@ ARQUIVO_DO_PERFIL = "perfil.sh"
 ARQUIVO_DO_CONTRATO = "contrato.md"
 ARQUIVO_DOS_PRECEDENTES = "precedentes.md"
 DO_REPOSITORIO = "--do-repositorio"
+VERSAO_INSTALADA = "versao.json"
 
 INSTRUCAO_GITLEAKS = """\
 instalar: AVISO — gitleaks nao esta na instalacao nem no caminho de busca desta maquina.
@@ -186,6 +189,23 @@ def origem_do_repositorio(destino: Path) -> OrigemDoPerfil:
         f"{PERFIL_VERSIONADO.as_posix()}/ (versionado) ou em {PERFIL_LOCAL.as_posix()}/ "
         "(so nesta maquina)."
     )
+
+
+def versao_do_harness() -> str:
+    """A versao deste harness: a do `pyproject.toml` do clone, ou a do pacote instalado."""
+    projeto = AQUI.parent / "pyproject.toml"
+    if projeto.is_file():
+        try:
+            dados = tomllib.loads(projeto.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError:
+            dados = {}
+        declarado = dados.get("project", {})
+        if declarado.get("name") == "loopproof":
+            return str(declarado.get("version", ""))
+    try:
+        return importlib.metadata.version("loopproof")
+    except importlib.metadata.PackageNotFoundError:
+        return ""
 
 
 def _avisa(texto: str) -> None:
@@ -489,6 +509,15 @@ class Instalacao:
         self.monta_o_contrato()
         self.instala_o_pre_commit(perfil)
         self.exclui_localmente(perfil)
+        self.registra_a_versao()
+
+    def registra_a_versao(self) -> None:
+        """Qual harness esta instalado, para a janela mostrar a versao instalada e a oferecida."""
+        (self.alvo / VERSAO_INSTALADA).write_text(
+            json.dumps({"versao": versao_do_harness()}) + "\n",
+            encoding="utf-8",
+            newline="\n",
+        )
 
 
 def _lista(origens: Origens) -> str:
@@ -526,6 +555,9 @@ def main(argv: list[str]) -> int:
         _avisa(f"instalar: {erro}")
         return 1
     print(f"instalar: perfil {instalacao.origem.descricao} instalado em {argv[1]}")
+    print("instalar: escrito e excluido do git so nesta copia (.git/info/exclude):")
+    for excluido in dict.fromkeys(instalacao.excluir):
+        print(f"instalar:   {excluido}")
     print(
         "instalar: verifique o HEAD antes da primeira rodada — "
         f"{(AQUI / 'verificar-nao-vazamento.sh').as_posix()} {argv[1]}"

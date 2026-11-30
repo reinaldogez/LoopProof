@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import perfil
 import pytest
@@ -12,6 +15,9 @@ from estado import Estado, caminho
 
 from operacao import conversa, modelos, registros, regras_de_commit, rodada
 from operacao.instalacao import Instalacao, acha
+
+if TYPE_CHECKING:
+    from operacao.aba_instalar import AbaInstalar
 
 RAIZ = Path(__file__).resolve().parents[2]
 PERFIL_DO_FIXTURE = RAIZ / "fixture" / "perfis" / "speckit.perfil.sh"
@@ -592,3 +598,96 @@ def test_quem_commita_no_so_o_laco_e_gravado(instalacao: Instalacao) -> None:
     instalacao.grava(regras_de_commit.mudancas_de_quem_commita("laco", "extensao-git"))
     assert instalacao.perfil().so_laco_commit == "extensao-git"
     assert regras_de_commit.mudancas_de_quem_commita("laco", "laco") == {}
+
+
+def _consumidor_sem_harness(tmp_path: Path) -> Path:
+    destino = tmp_path / "Loja"
+    shutil.copytree(RAIZ / "fixture" / "consumidor" / "speckit", destino)
+    git = ["git", "-C", str(destino)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "config", "user.email", "t@l"], check=True)
+    subprocess.run([*git, "config", "user.name", "t"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "do time"], check=True)
+    return destino
+
+
+def _aba_instalar(monkeypatch: pytest.MonkeyPatch, pasta: Path) -> AbaInstalar:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication
+
+    from operacao import dependencias
+    from operacao.aba_instalar import AbaInstalar
+
+    # Nenhum binario de verdade e consultado: a conferencia tem teste proprio.
+    monkeypatch.setattr(
+        dependencias,
+        "confere",
+        lambda raiz, descoberta: [
+            dependencias.Dependencia(
+                "gitleaks",
+                dependencias.Estado.FALTA,
+                "falta",
+                "winget install gitleaks",
+            )
+        ],
+    )
+    _aplicacao = QApplication.instance() or QApplication([])
+    return AbaInstalar(pasta)
+
+
+def test_a_aba_instalar_recusa_pasta_que_nao_e_repositorio(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    aba = _aba_instalar(monkeypatch, tmp_path)
+    assert aba.situacao.text().startswith("Não dá para instalar aqui")
+    assert not aba.instalar.isEnabled()
+
+
+def test_a_aba_instalar_parte_do_modelo_e_instala_so_nesta_maquina(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raiz = _consumidor_sem_harness(tmp_path)
+    aba = _aba_instalar(monkeypatch, raiz)
+    instalados: list[Path] = []
+    aba.instalado.connect(instalados.append)
+    assert "Repositório Spec Kit" in aba.situacao.text()
+    assert not aba.instalar.isEnabled()
+
+    aba._roda_a_proposta(sem_agente=True)
+    assert aba.processo.waitForFinished(120_000)
+    assert 'PERFIL_ALVO="' in aba.textos["perfil.sh"].toPlainText()
+    # Sem escolher onde o perfil fica, nao instala: nao ha padrao.
+    assert not aba.instalar.isEnabled()
+
+    aba.local.setChecked(True)
+    assert aba.instalar.isEnabled()
+    aba.instala()
+    assert aba.processo.waitForFinished(300_000)
+    assert instalados == [raiz], aba.relato.toPlainText()
+    harness = raiz / ".claude" / "harness"
+    assert (harness / "perfil-local" / "perfil.sh").is_file()
+    assert (harness / "perfil.sh").is_file()
+    assert (harness / "versao.json").is_file()
+    status = subprocess.run(
+        ["git", "-C", str(raiz), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert status == ""
+
+
+def test_com_perfil_versionado_a_aba_usa_o_do_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raiz = _consumidor_sem_harness(tmp_path)
+    (raiz / ".loopproof").mkdir()
+    (raiz / ".loopproof" / "perfil.sh").write_bytes(PERFIL_DO_FIXTURE.read_bytes())
+    aba = _aba_instalar(monkeypatch, raiz)
+    assert not aba.do_time.isHidden()
+    assert not aba.propor.isEnabled()
+    assert aba.instalar.isEnabled()
