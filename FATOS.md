@@ -624,3 +624,53 @@ a próxima sessão.
 É a terceira vez que um cenário assume que o agente não olhará para algo escrito e ele olha —
 agora na forma mais forte das três: **esconder o valor não basta, porque a condição já denuncia o
 mecanismo.**
+
+## O portão sabe compilar e testar só .NET — levantado em 2026-11-30
+
+A v2 foi provada só em consumidor .NET, de propósito: o usuário quer tudo firme em .NET antes de
+abrir outras stacks. Mas o método diz que o que varia por repositório é perfil, e hoje parte do
+que varia por stack está no código do portão. Num repositório de outra stack, o perfil pode
+declarar os comandos certos e o portão ainda não saber usá-los. O que está amarrado a .NET, e
+onde:
+
+- **Sem solution .NET o portão não verifica nada, e libera.** `portao.py`, em `Portao.roda`:
+  `acha_alvo` procura `.slnx`/`.sln` e depois `.csproj`; sem nenhum, ele apaga o marcador de
+  código e devolve `LIBERA`. Foi pensado para o repositório que ainda não tem scaffold, mas num
+  repositório Node ou Python é todo turno: sem build, sem teste, sem revisão e sem commit — a
+  tarefa não entra no git, e nada diz que o portão não olhou. É o primeiro a mudar, porque viola
+  a regra de que nada passa por omissão.
+- **O teste é `dotnet test`, fixo.** `portao.py`, em `Portao.roda_testes`: cada suíte do perfil roda
+  como `dotnet test "<suíte>"`. `PERFIL_SUITES` aceita caminho, mas não comando.
+- **A seleção de suítes segue `.csproj`.** `projetos_afetados` sobe da pasta editada até achar
+  um `.csproj`, e o modo `referencia` lê `<ProjectReference>`. Em outra stack todo caminho cai
+  em "escopo desconhecido", e todas as suítes rodam — degrada para seguro, mas é o modo
+  `referencia` que deixa de existir.
+- **Só `.cs` e `.csproj` marcam código editado.** `mark-build-pending.sh`: editar `.ts`, `.py`
+  ou `.go` não grava `.build-pending`. O turno ainda fecha pelo `.turn-task`, mas sem o
+  marcador de código a seleção de suítes não tem escopo.
+- **O vermelho esperado da tarefa de teste lê a saída do `dotnet test` e o diff de `*.cs`.**
+  `vermelho.py`: o nome completo `Namespace.Classe.Metodo` e os testes acrescentados vêm desses
+  dois formatos. Em outra stack, a tarefa de teste do Spec Kit (que deve nascer vermelha) seria
+  reprovada.
+- **A falha é classificada por padrões do .NET.** `portao.py`, `classifica_falha`: erro de
+  compilação é `error CS`, asserção é o marcador do xUnit/MSTest. Em outra stack, a falha de
+  código não casa nada e cai no padrão "código", o que é seguro (reprova o turno), mas a
+  separação entre culpa do agente e ambiente quebrado deixa de funcionar, e o resumo da falha
+  (`RESUMO_DA_FALHA`) sai vazio.
+- **O portão padrão, sem `PERFIL_PORTAO`, é `dotnet build` + `dotnet format style`.**
+  `perfil.py`, `ETAPAS_PADRAO`. Um perfil de outra stack que esqueça de declarar o portão
+  rodaria comandos `dotnet` — falha alto, o que é melhor que passar, mas com mensagem que não
+  diz o que faltou.
+- **A janela descobre só .NET** (`operacao/descoberta.py`) e confere o SDK do `dotnet`
+  (`operacao/dependencias.py`). Isso é deliberado e está escrito lá: outra stack entra com um
+  descobridor próprio e um ramo no fixture que o prove.
+
+O que **já é** neutro: a leitura da fila do Spec Kit, o estado do laço, o fechamento da tarefa,
+a regra de procedência (que conhece comentário de várias linguagens), a varredura de segredo, a
+revisão por modelo, as regras de commit e a proposta de perfil pelo `claude`, que lê o
+repositório e pode propor comandos de qualquer stack.
+
+A ordem natural, quando chegar a hora: um segundo perfil do fixture em outra stack (o critério
+do `CLAUDE.md` — dois perfis provam abstração), e então tirar do portão, um a um, os pontos
+acima para o perfil: comando de teste por suíte, padrão de arquivo de código, e o que fazer sem
+alvo de build (reter e dizer, nunca liberar calado).

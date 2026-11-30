@@ -80,6 +80,11 @@ O trabalho é em `bash` e Python. Não há `.NET`, não há solution, não há p
 - **O critério de aceite da portabilidade é um só:** instalar o harness num repositório novo sem
   editar nenhum `.sh`. Só o arquivo de perfil e os dois contratos. Se algum `.sh` precisar de
   edição, o que forçou a edição ainda é perfil disfarçado de método, e vira item de trabalho.
+  **Hoje o portão só sabe compilar e testar .NET**, por escolha de ordem (firmar .NET antes de
+  abrir outra stack): sem solution ele libera o turno sem verificar nada, o teste é
+  `dotnet test` fixo, e a seleção e o vermelho esperado leem `.csproj` e `.cs`. A lista com o
+  lugar de cada ponto está em `FATOS.md`, seção "O portão sabe compilar e testar só .NET".
+  Consumidor de outra stack ainda não é suportado.
 - **A prova barata é o fixture.** Antes de instalar num repositório real, `fixture/verificar.sh`
   atravessa os ramos de decisão do gate sob os dois perfis, em minutos e quantas vezes for
   preciso. Verificar em produção foi como os defeitos anteriores escaparam.
