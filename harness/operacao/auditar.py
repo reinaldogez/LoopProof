@@ -50,41 +50,45 @@ POR_QUE = (
     "ou mais."
 )
 QUANDO = (
-    'Sob demanda (o padrão): só quando alguém aperta "Auditar agora". Custo zero no laço; '
-    "depende de alguém lembrar.\n\n"
-    "No checkpoint: ao fim de cada fase que o Spec Kit fecha com **Checkpoint**, em geral uma "
-    'por user story — a fronteira que o próprio Spec Kit declara como "esta história funciona '
-    'sozinha". Tarefa manual não segura o checkpoint.\n\n'
-    "No fim da feature: uma vez, quando a fila acaba. Mais barato, mas o achado chega depois de "
-    "todo o trabalho feito.\n\n"
-    "A cada N tarefas: depois de cada N tarefas commitadas.\n\n"
-    "Em todo modo automático, o fim da fila audita o que sobrou depois da última auditoria.\n\n"
-    "Custo: cada auditoria abre três sessões do modelo da auditoria (Opus por padrão, na aba "
-    "Modelos), quatro quando há achado, e cada uma lê muito mais que o diff de uma tarefa. É "
-    "das coisas que mais consomem o limite de uso do plano."
+    'Sob demanda (o padrão): só quando alguém aperta "Auditar agora". Não gasta nada '
+    "enquanto o laço roda, mas depende de alguém lembrar.\n\n"
+    "No checkpoint de cada fase: quando o laço termina uma fase que o Spec Kit fecha com a "
+    'linha "Checkpoint" — em geral uma por user story, o ponto em que a história funciona '
+    "sozinha. Tarefa manual da fase não segura a auditoria.\n\n"
+    "No fim da feature: uma vez, quando a fila acaba. Gasta menos, mas o problema só aparece "
+    "depois de todo o trabalho feito.\n\n"
+    "A cada N tarefas: depois de cada N tarefas concluídas.\n\n"
+    "Nos três modos automáticos, o fim da fila também audita o que sobrou desde a última "
+    "auditoria.\n\n"
+    "Quanto custa: cada auditoria abre três sessões do modelo escolhido na aba Modelos (Opus, "
+    "se ninguém mudou), quatro quando acha algo. Medido num repositório pequeno, uma auditoria "
+    "inteira gastou de US$ 0,15 a 0,42 do limite de uso; num repositório grande, gasta mais."
 )
 ESCOPO = (
-    "O que mudou desde a última auditoria limpa (o padrão): as mudanças e o código que elas "
-    "alcançam — inclusive código antigo que uma mudança nova passou a atravessar. Pega a "
-    "composição entre tarefas e custa bem menos.\n\n"
-    "O repositório inteiro: tudo, a cada vez. Mais caro; bom para rodar de vez em quando pelo "
-    "botão.\n\n"
-    "A primeira auditoria de um repositório é sempre do repositório inteiro."
+    "O que mudou desde a última auditoria limpa (o padrão): as mudanças desde a última "
+    "auditoria que não achou nada, e o código que elas alcançam — inclusive código antigo que "
+    "uma mudança nova passou a usar. É o que pega duas tarefas que juntas abrem uma falha, e "
+    "gasta bem menos que ler tudo.\n\n"
+    "O repositório inteiro: lê tudo, toda vez. Gasta mais; serve para uma conferência geral de "
+    "vez em quando, pelo botão.\n\n"
+    "A primeira auditoria de um repositório sempre lê o repositório inteiro."
 )
 ACHADO = (
-    "A rodada para (o padrão): ninguém segue construindo em cima de uma falha.\n\n"
-    "O laço segue: o relatório fica em .claude/harness/auditoria/ e alguém do time o leva ao "
-    "fluxo de vocês, como o /speckit.tasks. O harness nunca escreve tarefa na fila.\n\n"
-    "Nos dois casos, o achado volta em toda auditoria até ser corrigido: só uma auditoria limpa "
-    "move o ponto de partida. Se for decisão consciente, e não defeito, registre a exceção no "
-    "precedentes.md (pela aba Instalação ou no próprio arquivo), no formato `- **o caso** — a razão`, com o caso "
-    "específico: o item dispensa só o que descreve.\n\n"
-    "Sem veredito (um agente caiu, faltou o gitleaks, estourou o limite de uso), a auditoria "
-    "não conta como feita: o laço para e a próxima rodada começa por ela."
+    "A rodada para com o relatório (o padrão): ninguém continua construindo em cima de uma "
+    "falha.\n\n"
+    "O laço segue: o relatório fica guardado em .claude/harness/auditoria/ e alguém do time "
+    "decide o que fazer com ele — por exemplo, criar tarefas de correção com o /speckit.tasks. "
+    "O harness nunca escreve tarefa na fila.\n\n"
+    "Nos dois casos, o achado volta em toda auditoria até ser corrigido. Se for uma decisão "
+    "consciente do time, e não um defeito, registre a exceção no precedentes.md (pela aba "
+    "Instalação ou no próprio arquivo), uma linha por decisão: - **o caso** — a razão. Seja "
+    "específico (o arquivo, o recurso, a porta): a linha só dispensa o que descreve.\n\n"
+    "Se a auditoria não conseguir terminar (um agente caiu, faltou o gitleaks, acabou o limite "
+    "de uso), ela não conta como feita: o laço para, e a próxima rodada começa por ela."
 )
 CONFIRMA = (
-    "Abre três sessões do modelo da auditoria, quatro se houver achado, sobre {escopo}. "
-    "Consome limite de uso do plano e pode levar vários minutos. Auditar agora?"
+    "Vai abrir três sessões do modelo da auditoria, quatro se ela achar algo, para ler "
+    "{escopo}. Gasta limite de uso do plano e pode levar alguns minutos. Auditar agora?"
 )
 
 

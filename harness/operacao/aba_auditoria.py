@@ -69,11 +69,13 @@ class AbaAuditoria(QWidget):
             "O revisor do portão lê uma tarefa por vez; a auditoria lê o que várias "
             "tarefas compuseram."
         )
-        por_que.setWordWrap(True)
+        # A frase fica fora do formulario, numa linha propria e sem quebra: dentro dele, o
+        # rotulo que quebra linha ganha a largura da coluna de rotulos e sai cortado.
+        topo = QHBoxLayout()
+        topo.addWidget(por_que)
+        topo.addWidget(_explicacao(self, "Por que auditar", auditar.POR_QUE))
+        topo.addStretch()
         formulario = QFormLayout()
-        formulario.addRow(
-            _linha(por_que, _explicacao(self, "Por que auditar", auditar.POR_QUE))
-        )
         formulario.addRow(
             "Quando o laço audita",
             _linha(
@@ -106,6 +108,7 @@ class AbaAuditoria(QWidget):
         self.saida.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
 
         coluna = QVBoxLayout(self)
+        coluna.addLayout(topo)
         coluna.addLayout(formulario)
         coluna.addLayout(_linha(gravar))
         coluna.addLayout(_linha(self.auditar, self.inteiro, self.parar))
