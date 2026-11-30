@@ -75,11 +75,18 @@ def main(argv: list[str]) -> int:
         print(INSTRUCAO_XCB, file=sys.stderr)
         return 1
 
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication, QMainWindow
 
     from operacao.janela import Janela, JanelaDeInstalacao
 
+    # Sem um id proprio o Windows agrupa a janela sob o Python e mostra o icone dele.
+    if sys.platform == "win32":
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("loopproof.tela")
     aplicacao = QApplication(sys.argv[:1])
+    icone = AQUI / "operacao" / "icone.svg"
+    if icone.is_file():
+        aplicacao.setWindowIcon(QIcon(str(icone)))
     janela: QMainWindow = (
         Janela(instalacao)
         if instalacao is not None
