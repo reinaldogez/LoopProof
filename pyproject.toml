@@ -26,8 +26,10 @@ exclude = [
   "harness/tests",
   "harness/corpus",
   "harness/corpus-tarefa",
+  "harness/corpus-auditoria",
   "harness/aferir-revisor.py",
   "harness/aferir-revisor.sh",
+  "harness/aferir-auditoria.py",
   "harness/calibrar-revisor.sh",
 ]
 
