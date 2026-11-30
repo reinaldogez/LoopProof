@@ -122,6 +122,21 @@ EOF
     exit 1
     ;;
 
+  proposta)
+    # A sessão que propõe o perfil de um repositório novo: devolve os três arquivos de uma pasta
+    # que a travessia escolhe, entre as marcas que a janela lê. A pasta com um perfil do fixture
+    # prova o caminho inteiro; uma com perfil que rodaria comando prova a recusa.
+    pasta="${PROVA_DUBLE_PROPOSTA:?o modo proposta pede PROVA_DUBLE_PROPOSTA}"
+    relatorio "$(
+      for nome in perfil.sh contrato.md precedentes.md; do
+        printf '<<<%s\n' "$nome"
+        cat "$pasta/$nome"
+        printf '<<<fim\n'
+      done
+    )"
+    exit 0
+    ;;
+
   laco-adultera)
     # Sessão que faz o trabalho e, por um caminho que a recusa da configuração não cobre,
     # desliga o portão no perfil instalado. Com o agente de verdade a recusa pegaria a edição

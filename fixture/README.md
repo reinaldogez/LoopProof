@@ -131,6 +131,10 @@ junto, no mesmo commit.
 - **Instalar pelo pacote dá a mesma instalação.** A roda construída da cópia local, sem rede,
   rodada pelo `uv` com o perfil versionado em `.loopproof/` e sem pasta de perfis, instala
   arquivo por arquivo o que o `instalar.sh` do clone instala com o perfil nomeado.
+- **A proposta do perfil vem de uma sessão que só lê.** Com o dublê do agente no modo
+  `proposta`, `loopproof propor` grava perfil, contrato e precedentes numa pasta de saída, sem
+  escrever no repositório; a sessão abre só com as ferramentas de leitura e recebe o que a
+  descoberta achou. Perfil proposto que rodaria comando é recusado, e ficam os modelos.
 
 ## A injeção de falha
 

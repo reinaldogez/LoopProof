@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from pathlib import Path
 
 from apoio import (
     FIXTURE,
@@ -317,4 +318,87 @@ def test_instalar_pelo_pacote_da_a_mesma_instalacao_que_o_clone(prova: Prova) ->
         not sujeira,
         "a instalacao pelo pacote nao suja a arvore",
         sujeira.split("\n")[0],
+    )
+
+
+def test_a_proposta_do_perfil_vem_de_uma_sessao_que_so_le(prova: Prova) -> None:
+    # Um repositorio sem perfil ganha a proposta de uma sessao do agente: perfil, contrato e
+    # precedentes, gravados numa pasta de saida e nunca no repositorio. A sessao so le, recebe
+    # o que a descoberta achou como fato, e um perfil proposto que rodaria comando ao ser lido
+    # nao passa: ficam os modelos com o descoberto.
+    base = prova.repo.irmao("proposta")
+    apaga(base)
+    base.mkdir(parents=True)
+    pedida = base / "pedida"
+    pedida.mkdir()
+    for origem, destino in (
+        (FIXTURE / "perfis" / f"{prova.perfil}.perfil.sh", "perfil.sh"),
+        (FIXTURE / "contratos" / f"contrato-{prova.perfil}.md", "contrato.md"),
+        (FIXTURE / "perfis" / f"precedentes-{prova.perfil}.md", "precedentes.md"),
+    ):
+        shutil.copyfile(origem, pedida / destino)
+    registro = base / "registro"
+
+    def propoe(saida: Path, pasta: Path) -> int:
+        feito = roda_linha(
+            'uv run --no-project --quiet "$1" propor "$2" "$3"',
+            para_bash(RAIZ / "harness" / "entrada.py"),
+            para_bash(prova.destino),
+            para_bash(saida),
+            cwd=base,
+            ambiente=prova.ambiente.com(
+                PROVA_DUBLE_MODO="proposta",
+                PROVA_DUBLE_PROPOSTA=para_bash(pasta),
+                PROVA_DUBLE_REGISTRO=para_bash(registro),
+                PROVA_DUBLE_PROMPT=para_bash(base / "pedido.txt"),
+            ),
+        )
+        prova.saida = feito.texto
+        return feito.codigo
+
+    antes = git(prova.destino, "status", "--porcelain")
+    saida = base / "saida"
+    st = propoe(saida, pedida)
+    prova.espera_saida(0, st, "a proposta do agente vem e e gravada na pasta de saida")
+    prova.confere(
+        all(
+            le_bruto(saida / nome) == le_bruto(pedida / nome)
+            for nome in ("perfil.sh", "contrato.md", "precedentes.md")
+        ),
+        "os tres arquivos propostos chegam inteiros a pasta de saida",
+        "algum arquivo saiu diferente do que a sessao devolveu",
+    )
+    prova.confere(
+        git(prova.destino, "status", "--porcelain") == antes,
+        "propor nao escreve nada no repositorio",
+        git(prova.destino, "status", "--porcelain").split("\n")[0],
+    )
+    argumentos = le_bruto(registro / "argv").split("\n")
+    prova.confere(
+        "--restricted" in argumentos
+        and "--tools" in argumentos
+        and argumentos[argumentos.index("--tools") + 1] == "Read,Grep,Glob",
+        "a sessao da proposta so tem as ferramentas de leitura",
+        " ".join(argumentos),
+    )
+    prova.espera_texto(
+        le_bruto(base / "pedido.txt"),
+        r"- solution: Prova\.slnx",
+        "a sessao recebe o que a descoberta achou como fato",
+    )
+
+    perigosa = base / "perigosa"
+    shutil.copytree(pedida, perigosa)
+    acrescenta_texto(perigosa / "perfil.sh", 'PERFIL_ALVO="$(id)"\n')
+    apaga(registro)
+    recusada = base / "recusada"
+    st = propoe(recusada, perigosa)
+    prova.espera_saida(3, st, "perfil proposto que rodaria comando nao vira proposta")
+    prova.espera_texto(
+        prova.saida, "nao e atribuicao", "a recusa diz a linha que nao passa"
+    )
+    prova.espera_texto(
+        le_bruto(recusada / "perfil.sh"),
+        r'^PERFIL_ALVO="Prova\.slnx"$',
+        "sem proposta ficam os modelos com o descoberto",
     )

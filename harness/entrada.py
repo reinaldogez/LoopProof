@@ -3,6 +3,8 @@
 Uso:
     loopproof [repositorio]                      # abre a janela
     loopproof instalar <perfil> <repositorio>    # instala sem janela, como o instalar.sh
+    loopproof instalar --do-repositorio <repo>   # com o perfil que o repositorio traz
+    loopproof propor <repositorio> <saida>       # propoe perfil, contrato e precedentes
 
 Os modulos do harness se importam pelo diretorio em que estao, como fazem dentro do clone e
 dentro de uma instalacao; aqui o diretorio e o do pacote.
@@ -29,6 +31,10 @@ def main(argv: list[str] | None = None) -> int:
         import instalar
 
         return instalar.main(argumentos[1:])
+    if argumentos[:1] == ["propor"]:
+        from operacao import preparo
+
+        return preparo.main_propor(argumentos[1:])
     import tela
 
     return tela.main(argumentos)
