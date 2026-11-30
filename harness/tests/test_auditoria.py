@@ -391,7 +391,7 @@ def test_a_excecao_aponta_o_arquivo_que_vale_e_nao_a_copia_instalada(
     repositorio: Path,
 ) -> None:
     assert auditoria.onde_ficam_as_excecoes(repositorio) == (
-        "o arquivo de precedentes do perfil"
+        "o que o perfil declara em PERFIL_PRECEDENTES"
     )
     (repositorio / ".claude" / "harness" / "perfil-local").mkdir(parents=True)
     assert auditoria.onde_ficam_as_excecoes(repositorio).startswith(

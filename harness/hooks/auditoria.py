@@ -450,7 +450,7 @@ def onde_ficam_as_excecoes(raiz: Path) -> str:
     ):
         if (raiz / pasta).is_dir():
             return f"{(pasta / 'precedentes.md').as_posix()} ({como})"
-    return "o arquivo de precedentes do perfil"
+    return "o que o perfil declara em PERFIL_PRECEDENTES"
 
 
 def rodape(raiz: Path) -> str:
@@ -460,8 +460,8 @@ def rodape(raiz: Path) -> str:
         "**Este achado volta em toda auditoria até ser corrigido.** A auditoria seguinte parte "
         "do mesmo ponto desta, e não do commit atual: só uma auditoria limpa move o ponto de "
         "partida.\n\n"
-        "Se algum achado for decisão consciente do time, e não defeito, registre a exceção em "
-        f"{onde_ficam_as_excecoes(raiz)} — pela aba Instalação da janela (precedentes.md, "
+        "Se algum achado for decisão consciente do time, e não defeito, registre a exceção no "
+        f"arquivo de precedentes ({onde_ficam_as_excecoes(raiz)}) — pela aba Instalação da janela (precedentes.md, "
         "depois Atualizar) ou no próprio arquivo. Um item por decisão, no formato "
         "`- **o caso** — a razão`, com o caso específico (o arquivo, o recurso, a porta): o "
         "item dispensa só o que descreve. O revisor do portão lê o mesmo arquivo.\n"
