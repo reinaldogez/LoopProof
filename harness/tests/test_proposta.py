@@ -171,15 +171,25 @@ def test_grava_os_tres_arquivos(tmp_path: Path) -> None:
     )
 
 
-def test_comentario_do_perfil_que_cita_o_planejamento_e_recusado(
+def test_proposta_que_cita_vem_marcada_e_nao_grava(
     agente: Instala, tmp_path: Path
 ) -> None:
+    # A sessao nao se perde por uma citacao: os arquivos vem, com cada linha que cita, e quem
+    # instala os limpa. Gravar continua recusado enquanto resta alguma.
     agente(
         _fluxo(_resposta(PERFIL + "# a FR-004 proibe mexer na api\nPERFIL_ENV=()\n"))
     )
     feita = proposta.propoe(tmp_path, DESCOBERTA)
-    assert feita.arquivos is None
-    assert "cita o planejamento" in feita.motivo and "FR-004" in feita.motivo
+    assert feita.motivo == ""
+    assert feita.arquivos is not None
+    assert feita.citacoes == ("perfil.sh:11: FR-004",)
+    assert "cita o planejamento" in proposta.confere(feita.arquivos)
+    limpa = proposta.Arquivos(
+        feita.arquivos.perfil.replace("# a FR-004 proibe mexer na api\n", ""),
+        feita.arquivos.contrato,
+        feita.arquivos.precedentes,
+    )
+    assert proposta.confere(limpa) == ""
 
 
 def test_o_id_da_tarefa_manual_e_dado_e_a_razao_vai_ao_lado(

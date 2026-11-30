@@ -402,3 +402,25 @@ def test_a_proposta_do_perfil_vem_de_uma_sessao_que_so_le(prova: Prova) -> None:
         r'^PERFIL_ALVO="Prova\.slnx"$',
         "sem proposta ficam os modelos com o descoberto",
     )
+
+    citante = base / "citante"
+    shutil.copytree(pedida, citante)
+    acrescenta_texto(
+        citante / "contrato.md", "\n- A T008 se resolve com uma sobrecarga.\n"
+    )
+    apaga(registro)
+    marcada = base / "marcada"
+    st = propoe(marcada, citante)
+    prova.espera_saida(
+        4, st, "proposta que cita o planejamento vem marcada, sem se perder"
+    )
+    prova.espera_texto(
+        prova.saida,
+        r"contrato\.md:\d+: T008",
+        "cada linha que cita e apontada para quem instala limpar",
+    )
+    prova.confere(
+        le_bruto(marcada / "contrato.md") == le_bruto(citante / "contrato.md"),
+        "a proposta marcada fica como o agente a escreveu",
+        "o contrato saiu diferente do proposto",
+    )

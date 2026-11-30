@@ -134,7 +134,9 @@ junto, no mesmo commit.
 - **A proposta do perfil vem de uma sessão que só lê.** Com o dublê do agente no modo
   `proposta`, `loopproof propor` grava perfil, contrato e precedentes numa pasta de saída, sem
   escrever no repositório; a sessão abre só com as ferramentas de leitura e recebe o que a
-  descoberta achou. Perfil proposto que rodaria comando é recusado, e ficam os modelos.
+  descoberta achou. Perfil proposto que rodaria comando é recusado, e ficam os modelos;
+  proposta que cita o planejamento vem como foi escrita, com cada linha que cita apontada, e a
+  instalação só grava depois que quem instala a limpar.
 
 ## A injeção de falha
 

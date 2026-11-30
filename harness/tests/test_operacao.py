@@ -691,3 +691,27 @@ def test_com_perfil_versionado_a_aba_usa_o_do_time(
     assert not aba.do_time.isHidden()
     assert not aba.propor.isEnabled()
     assert aba.instalar.isEnabled()
+
+
+def test_a_proposta_que_cita_trava_o_instalar_ate_ser_limpa(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raiz = _consumidor_sem_harness(tmp_path)
+    aba = _aba_instalar(monkeypatch, raiz)
+    aba.local.setChecked(True)
+    perfil_limpo = PERFIL_DO_FIXTURE.read_text(encoding="utf-8")
+    aba.textos["perfil.sh"].setPlainText(perfil_limpo + "# ver FR-004\n")
+    aba.textos["contrato.md"].setPlainText("# Contrato\n\n- A T008 vira sobrecarga.\n")
+    aba.textos["precedentes.md"].setPlainText("# Precedentes\n")
+
+    assert not aba.instalar.isEnabled()
+    assert not aba.pendencias.isHidden()
+    assert (
+        "FR-004" in aba.pendencias.text()
+        and "contrato.md:3: T008" in aba.pendencias.text()
+    )
+
+    aba.textos["perfil.sh"].setPlainText(perfil_limpo)
+    aba.textos["contrato.md"].setPlainText("# Contrato\n")
+    assert aba.pendencias.isHidden()
+    assert aba.instalar.isEnabled()

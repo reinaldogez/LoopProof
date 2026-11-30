@@ -155,10 +155,15 @@ class Arquivos:
 
 @dataclass(frozen=True)
 class Proposta:
-    """Os tres arquivos propostos, ou por que eles nao vieram."""
+    """Os tres arquivos propostos, ou por que eles nao vieram.
+
+    Com citacoes, os arquivos vem e ficam por limpar: quem instala apaga ou reescreve as linhas
+    apontadas, e a instalacao so grava depois que nenhuma resta.
+    """
 
     arquivos: Arquivos | None = None
     motivo: str = ""
+    citacoes: tuple[str, ...] = ()
 
 
 def modelos(descoberta: Descoberta) -> Arquivos:
@@ -224,17 +229,16 @@ def citacoes(arquivos: Arquivos) -> list[str]:
     return achadas
 
 
-def confere(arquivos: Arquivos) -> str:
-    """Vazio quando a proposta pode ser mostrada como pronta; senao, o motivo."""
+def confere_a_forma(arquivos: Arquivos) -> str:
+    """Vazio quando o perfil e so atribuicao e carrega; senao, o motivo.
+
+    E a parte que recusa a proposta inteira: um perfil que rodaria comando ao ser lido nao e
+    mostrado para ninguem editar.
+    """
     proibidas = linhas_proibidas(arquivos.perfil)
     if proibidas:
         return "o perfil proposto tem linha que nao e atribuicao: " + "; ".join(
             proibidas[:3]
-        )
-    citadas = citacoes(arquivos)
-    if citadas:
-        return "a proposta cita o planejamento em vez da razao tecnica: " + "; ".join(
-            citadas[:4]
         )
     with tempfile.TemporaryDirectory() as pasta:
         arquivo = Path(pasta) / "perfil.sh"
@@ -243,6 +247,19 @@ def confere(arquivos: Arquivos) -> str:
             perfil_do_repositorio.carrega(arquivo)
         except perfil_do_repositorio.PerfilInvalido as erro:
             return f"o perfil proposto nao carrega: {erro}"
+    return ""
+
+
+def confere(arquivos: Arquivos) -> str:
+    """Vazio quando os tres podem ser gravados: forma certa e nenhuma citacao."""
+    motivo = confere_a_forma(arquivos)
+    if motivo:
+        return motivo
+    citadas = citacoes(arquivos)
+    if citadas:
+        return "a proposta cita o planejamento em vez da razao tecnica: " + "; ".join(
+            citadas[:4]
+        )
     return ""
 
 
@@ -266,7 +283,7 @@ def propoe(raiz: Path, descoberta: Descoberta, modelo: str = "") -> Proposta:
     arquivos = le_blocos(resposta.relatorio)
     if arquivos is None:
         return Proposta(motivo="a resposta nao trouxe os tres arquivos entre as marcas")
-    motivo = confere(arquivos)
+    motivo = confere_a_forma(arquivos)
     if motivo:
         return Proposta(motivo=motivo)
-    return Proposta(arquivos=arquivos)
+    return Proposta(arquivos=arquivos, citacoes=tuple(citacoes(arquivos)))

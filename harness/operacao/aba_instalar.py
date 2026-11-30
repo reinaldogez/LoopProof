@@ -119,6 +119,10 @@ class AbaInstalar(QWidget):
         coluna_perfil.addWidget(self.do_time)
         coluna_perfil.addLayout(botoes)
         coluna_perfil.addWidget(abas)
+        self.pendencias = QLabel()
+        self.pendencias.setWordWrap(True)
+        self.pendencias.setStyleSheet("color: #b3261e;")
+        coluna_perfil.addWidget(self.pendencias)
         coluna_perfil.addWidget(self.local)
         coluna_perfil.addWidget(self.versionado)
         coluna_perfil.addWidget(explica)
@@ -278,7 +282,7 @@ class AbaInstalar(QWidget):
         self._atualiza_o_botao()
 
     def _terminou_a_proposta(self, saida: int) -> None:
-        if saida in (0, preparo.SAIDA_SEM_PROPOSTA):
+        if saida in preparo.SAIDAS_COM_ARQUIVOS:
             arquivos = preparo.le_arquivos(self.saida_da_proposta)
             for nome, texto in arquivos.como_dicionario().items():
                 self.textos[nome].setPlainText(texto)
@@ -297,6 +301,30 @@ class AbaInstalar(QWidget):
 
     # ---- instalar -------------------------------------------------------------------------
 
+    def pendentes(self) -> list[str]:
+        """O que ainda impede gravar o texto editado: linha que nao e atribuicao e citacao.
+
+        So o que se confere sem rodar nada, porque roda a cada tecla; carregar o perfil fica
+        para a gravacao, que confere tudo de novo antes de escrever.
+        """
+        if not self.textos["perfil.sh"].toPlainText().strip():
+            return []
+        arquivos = self._arquivos()
+        return [
+            *(
+                f"perfil.sh: {linha}"
+                for linha in proposta.linhas_proibidas(arquivos.perfil)
+            ),
+            *proposta.citacoes(arquivos),
+        ]
+
+    def _mostra_pendencias(self, pendentes: list[str]) -> None:
+        self.pendencias.setVisible(bool(pendentes))
+        self.pendencias.setText(
+            "Antes de instalar, reescreva com a razão técnica, sem citar o planejamento:\n"
+            + "\n".join(f"• {pendente}" for pendente in pendentes)
+        )
+
     def _pronto(self) -> bool:
         if self.raiz is None or preparo.instalador() is None:
             return False
@@ -304,11 +332,14 @@ class AbaInstalar(QWidget):
             return False
         if dependencias.confere_a_raiz(self.raiz).versionado:
             return True
-        return self._lugar() is not None and bool(
-            self.textos["perfil.sh"].toPlainText().strip()
+        return (
+            self._lugar() is not None
+            and bool(self.textos["perfil.sh"].toPlainText().strip())
+            and not self.pendentes()
         )
 
     def _atualiza_o_botao(self) -> None:
+        self._mostra_pendencias(self.pendentes())
         self.instalar.setEnabled(self._pronto())
 
     def instala(self) -> None:

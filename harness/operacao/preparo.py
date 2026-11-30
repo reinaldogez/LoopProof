@@ -8,7 +8,9 @@ Uso, pelo comando do pacote:
     loopproof propor <repositorio> <pasta-de-saida> [--modelo <modelo>] [--sem-agente]
 
 `propor` grava os tres arquivos na pasta de saida — nunca no repositorio — e sai com 0 quando a
-proposta veio do agente, ou com 3 quando ficaram os modelos com o descoberto, dizendo por que.
+proposta veio do agente, com 3 quando ficaram os modelos com o descoberto, dizendo por que, ou
+com 4 quando a proposta veio mas cita o planejamento: os arquivos ficam como vieram, cada linha
+que cita e listada, e a instalacao so grava depois que quem instala as limpar.
 """
 
 from __future__ import annotations
@@ -24,6 +26,8 @@ from operacao.descoberta import descobre
 
 HARNESS = Path(__file__).resolve().parents[1]
 SAIDA_SEM_PROPOSTA = 3
+SAIDA_COM_CITACAO = 4
+SAIDAS_COM_ARQUIVOS = (0, SAIDA_SEM_PROPOSTA, SAIDA_COM_CITACAO)
 
 
 class Lugar(Enum):
@@ -88,12 +92,13 @@ def main_propor(argv: list[str]) -> int:
     descoberta = descobre(opcoes.repositorio)
     for fato in descoberta.fatos():
         print(f"propor: {fato}", file=sys.stderr)
+    citacoes: tuple[str, ...] = ()
     if opcoes.sem_agente:
         motivo = "proposta dispensada por quem instala"
         arquivos = None
     else:
         feita = proposta.propoe(opcoes.repositorio, descoberta, opcoes.modelo)
-        motivo, arquivos = feita.motivo, feita.arquivos
+        motivo, arquivos, citacoes = feita.motivo, feita.arquivos, feita.citacoes
     if arquivos is None:
         proposta.modelos(descoberta).grava(opcoes.saida)
         print(f"propor: sem proposta do agente — {motivo}", file=sys.stderr)
@@ -103,4 +108,13 @@ def main_propor(argv: list[str]) -> int:
         return SAIDA_SEM_PROPOSTA
     arquivos.grava(opcoes.saida)
     print("propor: proposta do agente gravada", file=sys.stderr)
+    if citacoes:
+        print(
+            "propor: a proposta cita o planejamento; reescreva com a razao tecnica antes de "
+            "instalar:",
+            file=sys.stderr,
+        )
+        for citacao in citacoes:
+            print(f"propor:   {citacao}", file=sys.stderr)
+        return SAIDA_COM_CITACAO
     return 0
