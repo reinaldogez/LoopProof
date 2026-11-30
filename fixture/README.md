@@ -20,6 +20,7 @@ fixture/verificar.sh
 fixture/verificar.sh speckit /c/tmp/prova-verificacao   # só um perfil
 fixture/verificar.sh "" "" -k limite                    # só os cenários com "limite" no nome
 VERIFICAR_SEQUENCIAL=1 fixture/verificar.sh              # num processo só
+fixture/provar.sh /c/tmp/prova-abc123                    # o índice inteiro: travessia + pytest + Qt
 ```
 
 A travessia é um teste do `pytest` por cenário, em [travessia/](travessia/), e `verificar.sh` só

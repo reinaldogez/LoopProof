@@ -83,6 +83,15 @@ O trabalho é em `bash` e Python. Não há `.NET`, não há solution, não há p
 - **A prova barata é o fixture.** Antes de instalar num repositório real, `fixture/verificar.sh`
   atravessa os ramos de decisão do gate sob os dois perfis, em minutos e quantas vezes for
   preciso. Verificar em produção foi como os defeitos anteriores escaparam.
+- **A prova vai em três níveis, pelo que a mudança toca.** Sempre `ruff` e o `pytest` do que foi
+  tocado; quando o assunto tem cenário no fixture, só esses (`fixture/verificar.sh "" "" -k
+  <assunto>`); a prova inteira (`fixture/provar.sh <pasta-nova>`, uns dez minutos) só para o
+  que todo cenário usa — `casca.py`, `perfil.py`, `portao.py`, `lib-*.sh`, `ralph.sh`,
+  `settings.json`, os dublês, a materialização — e ao fechar uma etapa, rodando em segundo
+  plano, sem segurar commit nem push.
+- **A janela se prova como o cliente a abre:** pelo `uvx` do repositório no GitHub e por um
+  PowerShell, não só a partir do clone pelo Git Bash. Fora do Git Bash o caminho de busca, o
+  `bash` achado e o cache do `uv` são outros, e foi lá que a janela quebrou quatro vezes.
 
 ## Invariantes de todo arquivo versionado
 
