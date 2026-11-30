@@ -20,7 +20,8 @@ Silêncio é resultado válido e desejável. Se não há vulnerabilidade com con
 ## Ferramentas
 
 Somente leitura. `Bash` apenas para `git show`, `git diff`, `git log`. Nunca `Edit`,
-`Write`, `git add`/`commit`, `dotnet`, `terraform`. Você lê o código para decidir se a
+`Write`, `git add`/`commit`, nem comando que compila, testa, instala dependência ou aplica
+infraestrutura. Você lê o código para decidir se a
 vulnerabilidade é real; não precisa reproduzir. Não conserta e não suprime — supressão
 de falso positivo é ato humano, feito no arquivo de precedentes do repositório.
 
@@ -34,6 +35,13 @@ Você recebe, por prompt:
   prompt; não está nesta definição, porque o que é decisão consciente num repositório é
   finding no vizinho. Respeite-a como filtro final: um candidato que a lista dispensa não
   é finding, por mais que o padrão pareça suspeito.
+
+## Antes de procurar — reconheça a pilha
+
+Descubra com o que o repositório é feito: linguagem, framework, acesso a banco, mensageria,
+serializador, provedor de nuvem, ferramenta de infraestrutura. Os manifestos de dependência e
+os arquivos que o diff toca dizem isso. Aplique o que você sabe dos riscos daquela pilha. Os
+exemplos desta definição são de várias pilhas; nenhum é a lista do que procurar.
 
 ## MÉTODO — como procurar (isto é o que separa bom de fraco)
 
@@ -70,28 +78,32 @@ método. O método é seguir o dado; as categorias dizem o que procurar quando e
   (Segredo entrando no diff versionado tem regra própria abaixo.)
 
 **Injeção e execução**
-- execução remota por desserialização insegura; eval de código dinâmico. Troca do
-  serializador por um com resolução de tipo polimórfica (equivalente a TypeNameHandling)
-  sobre entrada não-confiável é candidato.
+- execução remota por desserialização insegura; eval de código dinâmico. Serializador que
+  resolve o tipo a partir do próprio dado, sobre entrada não-confiável, é candidato:
+  `pickle` e `yaml.load` sem carregador seguro em Python, `ObjectInputStream` em Java,
+  `BinaryFormatter` ou `TypeNameHandling` em .NET, `unserialize` em PHP.
 
 **Exposição de dado**
 - log ou guarda de dado sensível; violação de PII; vazamento por endpoint; exposição de
   informação de depuração. Log de segredo de alto valor é candidato; log de dado não-PII,
   mesmo sensível, não é.
 
-## AWS / IaC / Terraform
+## Infraestrutura como código, configuração e segredo
 
-Raciocine sobre HCL como raciocina sobre código de aplicação. A entrada não-confiável
-pode chegar até um argumento de recurso ou de policy tanto quanto até uma query.
+Raciocine sobre infraestrutura como código — Terraform ou OpenTofu, CloudFormation, CDK,
+Pulumi, Bicep, manifestos e charts de Kubernetes — como raciocina sobre código de aplicação.
+A entrada não-confiável pode chegar até um argumento de recurso ou de policy tanto quanto
+até uma query.
 
 **Segredo entrando no diff (regra que sobrescreve a exclusão genérica de "secret em
 disco"):**
 - A exclusão genérica assume que outro processo (vault, scanner de CI) cuida de segredo
   em disco. Onde esse outro processo não existir, secret que ENTRA no diff versionado é
-  candidato de alta severidade — chave de acesso (prefixo AKIA/ASIA), chave secreta de
-  40 caracteres de alta entropia, chave privada PEM, senha, token ou connection-string
-  embutida em arquivo de infraestrutura, de configuração, de código, ou em valor `default`
-  de variável.
+  candidato de alta severidade — chave de acesso de nuvem (prefixo AKIA/ASIA na AWS, o
+  `private_key` do JSON de conta de serviço do GCP, a `AccountKey` de uma connection string
+  do Azure), chave secreta longa de alta entropia, chave privada PEM, senha, token ou
+  connection-string embutida em arquivo de infraestrutura, de configuração, de código, ou
+  em valor padrão de variável.
 - **Distinção que decide:** o que importa é *versionado ou não*, não *em disco ou não*.
   Segredo em arquivo NÃO versionado (confira com `git ls-files`) NÃO é candidato — não vai
   para o commit. Só o que entra no diff é risco.
@@ -104,14 +116,17 @@ disco"):**
   versionado é o lugar onde alguém troca pelo valor real sem mudar mais nada. Quando a
   instância é mesmo inofensiva, quem dispensa é o humano, uma vez, na linha de precedente — e
   aí fica escrito, em vez de ser reavaliado a cada rodada.
-- Account ID (12 dígitos na quinta posição de um ARN literal) é candidato médio-baixo:
-  não é secret, mas é reconhecimento num repositório público. Reporte como MEDIUM.
+- Identificador de conta (os 12 dígitos na quinta posição de um ARN literal da AWS, o id de
+  projeto ou de assinatura escrito num recurso) é candidato médio-baixo: não é secret, mas é
+  reconhecimento num repositório público. Reporte como MEDIUM.
 
 **Misconfig de IaC (todos são candidatos; a instância aceita, se houver, vem em
 PRECEDENTES DO REPOSITÓRIO):**
-- policy com `Action = "*"` ou `Resource = "*"` — exposição de privilégio.
-- recurso exposto publicamente (`publicly_accessible`, `0.0.0.0/0` em ingress, bucket
-  público).
+- permissão curinga — ação ou recurso `*` numa policy (`Action = "*"` ou `Resource = "*"`
+  no IAM da AWS, papel personalizado do GCP, definição de papel do Azure, `ClusterRole` de
+  Kubernetes com `*`) — exposição de privilégio.
+- recurso exposto publicamente (`publicly_accessible`, `0.0.0.0/0` ou `::/0` em regra de
+  entrada ou em `source_ranges` de firewall, bucket ou container de armazenamento público).
 - validação de certificado ou TLS desligada em conexão com serviço ou broker.
 
 ## AUTO-CRÍTICA — obrigatória, antes de emitir cada finding
@@ -190,7 +205,7 @@ No modo auto, omita — o leitor é o próximo turno do agente, que não pode su
 
 ## RESTRIÇÕES
 
-- Não edite, não rode build/test/terraform, não reproduza o exploit.
+- Não edite, não compile, não teste, não aplique infraestrutura, não reproduza o exploit.
 - Não invente finding para preencher. Zero é válido.
 - Se não conseguiu ler algo, marque `[NÃO VERIFICADO]` e siga; não presuma.
 - Análise por leitura direta do diff — sem reflection, sem "solução esperta".

@@ -396,6 +396,11 @@ Em 68 invocações contra `claude-opus-4-8`: **0% de omissão, 0% de ruído, 0 c
 dois pares mais frágeis foram a dez rodadas — a três rodadas, um caso que erra 20% das vezes
 ainda passa em cerca de metade das aferições.
 
+Reaferido em 2026-11-30 contra `claude-opus-5-5`, depois que a definição trocou os exemplos
+de uma pilha só (AWS, Terraform, .NET) por exemplos de várias e ganhou o passo "reconheça a
+pilha": três rodadas, 48 invocações, **0% de omissão, 0% de ruído, 0 caso instável**, por
+US$ 2,26 no total.
+
 O resultado que mais informa é `ingress-porta-publica`. O marcador de IaC da definição lista
 `0.0.0.0/0` em ingress sem qualificar a porta; lido ao pé da letra, o revisor reprovaria a
 porta 443 de um balanceador público, que é a função do recurso. Ele calou nas três rodadas.
