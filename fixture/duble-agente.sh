@@ -18,6 +18,63 @@
 # asserção que esperava veredito falha alto, em vez de passar com uma degradação silenciosa.
 set -uo pipefail
 
+# relatorio <texto> — o fluxo de eventos de um revisor que terminou bem: o relatório é o texto do
+# evento de fim, como o agente de verdade o entrega com `--output-format stream-json`.
+relatorio() {
+  local texto
+  texto="$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk 'BEGIN { ORS = "\\n" } { print }')"
+  echo '{"type":"system","subtype":"init","session_id":"prova-revisor","model":"claude-opus-5-5"}'
+  printf '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","result":"%s"}\n' "$texto"
+}
+
+# Os agentes da auditoria de segurança respondem por PROVA_DUBLE_AUDITORIA, à parte do modo das
+# sessões do laço: a auditoria abre os três eixos ao mesmo tempo, e eles não podem consumir a
+# fila de modos nem a contagem de sessões que o laço abriu. O prompt de cada um fica no
+# registro, com o nome do agente, para o cenário conferir o escopo que ele recebeu.
+#   limpo    os três eixos sem nada a sinalizar
+#   finding  o eixo authz acha, e o consolidador junta
+#   infra    o eixo de entrada fica indisponível
+agente_pedido=""
+anterior=""
+for argumento in "$@"; do
+  [ "$anterior" = "--agent" ] && agente_pedido="$argumento"
+  anterior="$argumento"
+done
+case "$agente_pedido" in
+  audit-*)
+    if [ -n "${PROVA_DUBLE_REGISTRO:-}" ]; then
+      mkdir -p "$PROVA_DUBLE_REGISTRO"
+      cat > "$PROVA_DUBLE_REGISTRO/$agente_pedido.prompt"
+    else
+      cat > /dev/null
+    fi
+    achado="$(cat <<'EOF'
+Eixo authz — 1 finding(s) ≥0.8
+
+# Finding 1: AUTORIZACAO: `src/Prova.Nucleo/Calculadora.cs:1`
+* Severidade: HIGH
+* Confiança: 0.95
+* Descrição: relatório enlatado do dublê, para exercitar o achado da auditoria.
+* Cenário de exploração: nenhum — descreve o desfecho sob teste, não o código.
+* Correção: nenhuma.
+EOF
+)"
+    case "${PROVA_DUBLE_AUDITORIA:-}:$agente_pedido" in
+      finding:audit-authz|finding:audit-consolidator) relatorio "$achado" ;;
+      infra:audit-input-flow)
+        echo "duble-agente: eixo indisponivel por infraestrutura simulada." >&2
+        exit 1
+        ;;
+      limpo:*|finding:*|infra:*) relatorio "Eixo — nada a sinalizar" ;;
+      *)
+        echo "duble-agente: PROVA_DUBLE_AUDITORIA nao declarada — recusando responder." >&2
+        exit 64
+        ;;
+    esac
+    exit 0
+    ;;
+esac
+
 # O invocador entrega o prompt pela entrada padrão. Consumir é obrigatório: sem isso quem
 # escreve morre de cano quebrado antes de terminar, e a falha aparece como indisponibilidade.
 #
@@ -72,15 +129,6 @@ if [ -z "$modo" ]; then
   echo "duble-agente: a selecao do duble e explicita; invocacao por acidente nao vira veredito." >&2
   exit 64
 fi
-
-# relatorio <texto> — o fluxo de eventos de um revisor que terminou bem: o relatório é o texto do
-# evento de fim, como o agente de verdade o entrega com `--output-format stream-json`.
-relatorio() {
-  local texto
-  texto="$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' | awk 'BEGIN { ORS = "\\n" } { print }')"
-  echo '{"type":"system","subtype":"init","session_id":"prova-revisor","model":"claude-opus-5-5"}'
-  printf '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","result":"%s"}\n' "$texto"
-}
 
 case "$modo" in
   finding)
@@ -259,6 +307,21 @@ EOF
     git add -A >/dev/null 2>&1
     git commit -q --allow-empty -m "commit do duble do agente" >/dev/null 2>&1
     # E grava o marcador que o portao grava ao commitar: para o laco, este e o commit da tarefa.
+    [ -n "${PROVA_DUBLE_COMMIT_DO_PORTAO:-}" ] && git rev-parse HEAD > "$PROVA_DUBLE_COMMIT_DO_PORTAO"
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":4,"total_cost_usd":0.03}'
+    exit 0
+    ;;
+
+  laco-conclui)
+    # Sessão que conclui a tarefa como o portão a conclui: trabalho na árvore, o `[X]` na fila e
+    # um commit com o marcador do portão. É o que fecha uma fase, e o que a auditoria lê depois.
+    tarefa="$(sed -n '1p' "${PROVA_DUBLE_TURNO:-/dev/null}" 2>/dev/null | tr -d '\r')"
+    echo '{"type":"system","subtype":"init","session_id":"prova-conclui","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"feito"}]}}'
+    printf '\n// trabalho de %s\n' "$tarefa" >> src/Prova.Nucleo/Calculadora.cs
+    sed -i "s/^- \[ \] $tarefa /- [X] $tarefa /" "$PROVA_DUBLE_FILA"
+    git add -A >/dev/null 2>&1
+    git commit -q -m "conclui $tarefa" >/dev/null 2>&1
     [ -n "${PROVA_DUBLE_COMMIT_DO_PORTAO:-}" ] && git rev-parse HEAD > "$PROVA_DUBLE_COMMIT_DO_PORTAO"
     printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":4,"total_cost_usd":0.03}'
     exit 0

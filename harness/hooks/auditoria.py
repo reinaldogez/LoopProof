@@ -3,8 +3,12 @@
 Uso:
     uv run --no-project --quiet auditoria.py roda --raiz <repo>
         [--escopo acumulado|repositorio] [--quem laco|pessoa]
+    uv run --no-project --quiet auditoria.py laco --raiz <repo>
+        --momento inicio|commit|fim-da-fila [--tarefa <id>]
 
-Sem `--escopo`, vale o `PERFIL_AUDITORIA_ESCOPO` do perfil instalado.
+Sem `--escopo`, vale o `PERFIL_AUDITORIA_ESCOPO` do perfil instalado. `laco` decide pelo perfil
+se e hora de auditar — `PERFIL_AUDITORIA` — e sai com 0 quando o laco segue, inclusive com
+achado e `PERFIL_AUDITORIA_ACHADO=segue`.
 
 Sai com 0 quando os tres eixos auditaram sem finding, ou quando nada mudou desde a ultima
 auditoria; com 1 quando ha finding, com o relatorio em `.claude/harness/auditoria/`; com 3
@@ -48,12 +52,14 @@ import limite as limite_de_uso
 import perfil as perfil_do_repositorio
 import revisao
 import segredo
+from feature import FeatureNaoApontada, resolve
 from perfil import (
     CONSOLIDADOR_DA_AUDITORIA,
     EIXOS_DA_AUDITORIA,
     ESCOPOS_DA_AUDITORIA,
 )
 from revisao import Desfecho, Veredito
+from tarefas import ForaDoTemplate, le_fila
 
 DIRETORIO = Path(".claude") / "harness" / "auditoria"
 REGISTRO = "registro.json"
@@ -68,6 +74,8 @@ TETO_DO_CONSOLIDADOR = 600
 # Acima disto o texto vai cortado, com o comando que traz o resto: os agentes tem `git diff`.
 TETO_DO_TEXTO = 200_000
 SEM_GITLEAKS = "__AUSENTE__"
+COM_VEREDITO = (Desfecho.SEGUE, Desfecho.FINDING)
+MOMENTOS_DO_LACO = ("inicio", "commit", "fim-da-fila")
 SAIDA_INDISPONIVEL = revisao.SAIDA_INDISPONIVEL
 SAIDA_LIMITE = revisao.SAIDA_LIMITE
 
@@ -115,11 +123,14 @@ class Segredos:
 
 @dataclass
 class Registro:
-    """A base do proximo escopo acumulado, e o que aconteceu na ultima auditoria."""
+    """A base do proximo escopo acumulado, o que aconteceu na ultima auditoria, e o que o laco
+    deve a ela: uma auditoria devida que ficou sem veredito, e as tarefas desde a ultima."""
 
     arquivo: Path
     base: str = ""
     ultima: dict[str, str] = field(default_factory=dict)
+    pendente: bool = False
+    tarefas: int = 0
 
     @classmethod
     def le(cls, arquivo: Path) -> Registro:
@@ -130,16 +141,24 @@ class Registro:
         if not isinstance(dados, dict):
             return cls(arquivo)
         ultima = dados.get("ultima")
+        tarefas = dados.get("tarefas", 0)
         return cls(
             arquivo,
             str(dados.get("base", "")),
             dict(ultima) if isinstance(ultima, dict) else {},
+            dados.get("pendente") is True,
+            tarefas if isinstance(tarefas, int) else 0,
         )
 
     def salva(self) -> None:
         """Por arquivo temporario e troca: processo morto no meio nao deixa JSON pela metade."""
         self.arquivo.parent.mkdir(parents=True, exist_ok=True)
-        conteudo = {"base": self.base, "ultima": self.ultima}
+        conteudo = {
+            "base": self.base,
+            "ultima": self.ultima,
+            "pendente": self.pendente,
+            "tarefas": self.tarefas,
+        }
         texto = json.dumps(conteudo, ensure_ascii=False, indent=2) + "\n"
         descritor, temporario = tempfile.mkstemp(dir=self.arquivo.parent, suffix=".tmp")
         with os.fdopen(descritor, "w", encoding="utf-8", newline="\n") as saida:
@@ -477,6 +496,9 @@ def _registra(
     }
     if auditoria.desfecho is Desfecho.SEGUE:
         registro.base = escopo.cabeca
+    if auditoria.desfecho in COM_VEREDITO:
+        registro.pendente = False
+        registro.tarefas = 0
     registro.salva()
     return auditoria
 
@@ -513,6 +535,117 @@ def anuncia(auditoria: Auditoria) -> None:
         _diz(f"nada a sinalizar ≥0.8 nos tres eixos — relatorio em {relatorio}.")
 
 
+def fase_fechou(
+    raiz: Path, perfil: perfil_do_repositorio.Perfil, id_tarefa: str
+) -> bool:
+    """A fase da tarefa tem `**Checkpoint**:` e nada nela resta para o laco fazer.
+
+    Tarefa manual nao segura o checkpoint: o time a faz por fora, e o que o laco compos na
+    fase ja esta inteiro para ler.
+    """
+    try:
+        feature = resolve(raiz)
+        fila = le_fila(feature.tasks.read_text(encoding="utf-8"))
+    except (FeatureNaoApontada, ForaDoTemplate, OSError):
+        return False
+    tarefa = fila.tarefa(id_tarefa)
+    if tarefa is None or tarefa.fase not in fila.checkpoints:
+        return False
+    prefixo = f"{feature.nome}/"
+    manuais = {m.removeprefix(prefixo) for m in perfil.manual if m.startswith(prefixo)}
+    return all(
+        t.marcada or t.id in manuais for t in fila.tarefas if t.fase == tarefa.fase
+    )
+
+
+def _cabeca(raiz: Path) -> str:
+    return _git(
+        raiz, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"
+    ).stdout.strip()
+
+
+def motivo_no_laco(
+    raiz: Path,
+    perfil: perfil_do_repositorio.Perfil,
+    momento: str,
+    tarefa: str,
+    registro: Registro,
+) -> str | None:
+    """Por que auditar agora, ou `None` quando nao e hora.
+
+    A auditoria que ficou devendo vem primeiro, em qualquer ponto: sem ela o efeito somado
+    passaria sem leitura ate o proximo checkpoint. O fim da fila audita em todo modo automatico,
+    para que as tarefas depois do ultimo checkpoint, ou da ultima contagem, nao fiquem de fora.
+    O commit que a ultima auditoria com veredito ja leu nao e lido de novo.
+    """
+    quando = perfil.auditoria
+    if quando == "sob-demanda":
+        return None
+    if momento == "commit" and quando == "a-cada":
+        registro.tarefas += 1
+        registro.salva()
+    motivo = None
+    if registro.pendente:
+        motivo = "a auditoria devida antes ficou sem veredito"
+    elif momento == "fim-da-fila":
+        motivo = "a fila da feature acabou"
+    elif (
+        momento == "commit"
+        and quando == "checkpoint"
+        and fase_fechou(raiz, perfil, tarefa)
+    ):
+        motivo = f"a fase de {tarefa} chegou ao checkpoint"
+    elif (
+        momento == "commit"
+        and quando == "a-cada"
+        and registro.tarefas >= perfil.auditoria_a_cada
+    ):
+        motivo = f"{registro.tarefas} tarefa(s) desde a ultima auditoria"
+    if motivo is None:
+        return None
+    ja_lido = registro.ultima.get("commit") == _cabeca(raiz) and registro.ultima.get(
+        "desfecho"
+    ) in {d.value for d in COM_VEREDITO}
+    return None if ja_lido else motivo
+
+
+def no_laco(
+    raiz: Path, perfil: perfil_do_repositorio.Perfil, momento: str, tarefa: str = ""
+) -> int:
+    """A auditoria no ponto que o perfil declara, e o codigo que diz ao laco o que fazer.
+
+    0 o laco segue: nao era hora, nada a sinalizar, ou achado com `PERFIL_AUDITORIA_ACHADO=segue`;
+    1 achado que para a rodada; 3 sem veredito; 4 limite de uso. Sem veredito, a auditoria fica
+    devendo, e o proximo ponto do laco comeca por ela.
+    """
+    arquivo = raiz / DIRETORIO / REGISTRO
+    motivo = motivo_no_laco(raiz, perfil, momento, tarefa, Registro.le(arquivo))
+    if motivo is None:
+        return 0
+    _diz(f"{motivo} — auditando ({perfil.auditoria_escopo}).")
+    feita = audita(raiz, perfil, perfil.auditoria_escopo, "laco")
+    anuncia(feita)
+    if feita.desfecho not in COM_VEREDITO:
+        registro = Registro.le(arquivo)
+        registro.pendente = True
+        registro.salva()
+    if feita.desfecho is Desfecho.FINDING and perfil.auditoria_achado == "segue":
+        _diz(
+            "o laco segue (PERFIL_AUDITORIA_ACHADO=segue); leve o relatorio ao fluxo do time, "
+            "como o /speckit.tasks."
+        )
+        return 0
+    return _SAIDAS[feita.desfecho]
+
+
+_SAIDAS = {
+    Desfecho.SEGUE: 0,
+    Desfecho.FINDING: 1,
+    Desfecho.INDISPONIVEL: SAIDA_INDISPONIVEL,
+    Desfecho.LIMITE: SAIDA_LIMITE,
+}
+
+
 def _do_perfil(raiz: Path) -> perfil_do_repositorio.Perfil:
     """O perfil instalado; sem perfil, o vazio, que audita sem precedentes."""
     try:
@@ -526,10 +659,12 @@ def main(argv: list[str]) -> int:
         if isinstance(fluxo, io.TextIOWrapper):
             fluxo.reconfigure(newline="\n", encoding="utf-8")
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("comando", choices=("roda",))
+    parser.add_argument("comando", choices=("roda", "laco"))
     parser.add_argument("--raiz", required=True)
     parser.add_argument("--escopo", choices=ESCOPOS_DA_AUDITORIA)
     parser.add_argument("--quem", choices=QUEM_LE, default="laco")
+    parser.add_argument("--momento", choices=MOMENTOS_DO_LACO)
+    parser.add_argument("--tarefa", default="")
     argumentos = parser.parse_args(argv)
     raiz = Path(argumentos.raiz).resolve()
     try:
@@ -537,17 +672,17 @@ def main(argv: list[str]) -> int:
     except perfil_do_repositorio.PerfilInvalido as erro:
         _diz(f"perfil invalido: {erro}")
         return 2
+    if argumentos.comando == "laco":
+        if argumentos.momento is None:
+            _diz("laco pede --momento")
+            return 2
+        return no_laco(raiz, perfil, argumentos.momento, argumentos.tarefa)
     escopo = argumentos.escopo or perfil.auditoria_escopo
     auditoria = audita(raiz, perfil, escopo, argumentos.quem)
     anuncia(auditoria)
     if auditoria.arquivo is not None:
         print(auditoria.arquivo.as_posix())
-    return {
-        Desfecho.SEGUE: 0,
-        Desfecho.FINDING: 1,
-        Desfecho.INDISPONIVEL: SAIDA_INDISPONIVEL,
-        Desfecho.LIMITE: SAIDA_LIMITE,
-    }[auditoria.desfecho]
+    return _SAIDAS[auditoria.desfecho]
 
 
 if __name__ == "__main__":

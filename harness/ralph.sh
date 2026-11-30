@@ -313,6 +313,59 @@ if [ "$so_laco" -eq 1 ]; then
   echo "ralph: portão DESLIGADO (PERFIL_SO_LACO=1) — nenhum build, teste, estilo, revisão,"
   echo "ralph: segredo nem conferência do [X] roda; o laço commita a tarefa que ganhar o [X]."
 fi
+if [ "${PERFIL_AUDITORIA:-sob-demanda}" != "sob-demanda" ]; then
+  echo "ralph: auditoria de segurança: ${PERFIL_AUDITORIA} · escopo ${PERFIL_AUDITORIA_ESCOPO:-acumulado} · achado ${PERFIL_AUDITORIA_ACHADO:-para}"
+fi
+
+# A auditoria de segurança no ponto que o perfil declara. Quem decide se é hora, roda e grava é
+# `auditoria.py`; aqui só se trata o que ela devolve. Sem veredito a rodada para, porque seguir
+# seria contar como lido o que ninguém leu, e a próxima rodada começa por ela. O limite de uso
+# espera a reabertura como a sessão da tarefa espera.
+#
+# audita_no_laco inicio|commit|fim-da-fila [tarefa] — sob demanda, o laço nem pergunta.
+limite_da_auditoria="$repo_root/.claude/harness/auditoria/.limite-de-uso"
+audita_no_laco() {
+  local st espera decisao segundos quando janela retomadas=0
+  [ "${PERFIL_AUDITORIA:-sob-demanda}" = "sob-demanda" ] && return 0
+  while :; do
+    PYTHONDONTWRITEBYTECODE=1 uv run --no-project --quiet "$here/hooks/auditoria.py" laco \
+      --raiz "$repo_root" --momento "$1" ${2:+--tarefa "$2"}
+    st=$?
+    case "$st" in
+      0) return 0 ;;
+      1)
+        echo "ralph: a auditoria de segurança achou o que está no relatório acima — a rodada para (PERFIL_AUDITORIA_ACHADO=para)."
+        echo "ralph: corrija pelo fluxo do time ou registre a exceção no arquivo de precedentes, e rode de novo."
+        exit 1
+        ;;
+      4)
+        espera="$(limite decide "$espera_maxima" "$limite_da_auditoria" 2>/dev/null)"
+        decisao="$(printf '%s\n' "$espera" | sed -n '1p')"
+        segundos="$(printf '%s\n' "$espera" | sed -n '2p')"
+        quando="$(printf '%s\n' "$espera" | sed -n '3p')"
+        janela="$(printf '%s\n' "$espera" | sed -n '4p')"
+        if [ "$decisao" = "pausa" ] && [ "$retomadas" -lt 2 ]; then
+          retomadas=$((retomadas + 1))
+          echo "ralph: limite de uso ($janela) na auditoria — pausado até $quando; ela roda de novo depois."
+          sleep "$segundos"
+          continue
+        fi
+        echo "ralph: limite de uso na auditoria de segurança — a rodada para, e a próxima começa por ela."
+        [ "$decisao" = "alem" ] && echo "  · o limite reabre às $quando, além da espera máxima ($espera_maxima)."
+        exit 2
+        ;;
+      *)
+        echo "ralph: a auditoria de segurança ficou sem veredito — a rodada para, e a próxima começa por ela."
+        exit 2
+        ;;
+    esac
+  done
+}
+
+# A auditoria que uma rodada anterior ficou devendo vem antes da primeira tarefa. A retomada é a
+# exceção: a árvore tem o trabalho da sessão que parou, e a auditoria lê o que está commitado;
+# ela fica para o primeiro commit.
+[ -z "$retomada" ] && audita_no_laco inicio
 
 # roda_sessao nova|retomada — abre a sessão da iteração, ou retoma a mesma pelo id, com a mesma
 # configuração e o mesmo contrato. Cada parte vai também para um arquivo próprio: o fim e o
@@ -369,6 +422,7 @@ for i in $(seq 1 "$max"); do
           echo "ralph: o que ficou aberto não é do laço:"
           printf '%s\n' "$explicacao" | sed 's/^/  /'
         fi
+        audita_no_laco fim-da-fila
         exit 0
         ;;
       parada)
@@ -655,6 +709,7 @@ for i in $(seq 1 "$max"); do
   echo "  · log: ${log#"$repo_root"/}.jsonl"
   encerra_sessao commit "$(git -C "$repo_root" log -1 --pretty=%s)" "commit=$commit"
   bloqueou_na_anterior=0
+  audita_no_laco commit "$tarefa"
 done
 
 echo; echo "ralph: teto de $max iterações atingido."
