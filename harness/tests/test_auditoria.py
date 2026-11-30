@@ -222,7 +222,8 @@ def test_achado_vai_ao_consolidador_e_a_base_nao_avanca(
     feita = auditoria.audita(repositorio, Perfil())
 
     assert feita.desfecho is Desfecho.FINDING
-    assert feita.relatorio == CONSOLIDADO + "\n"
+    assert feita.relatorio.startswith(CONSOLIDADO + "\n")
+    assert "volta em toda auditoria até ser corrigido" in feita.relatorio
     consolidacao = _prompt(bin_, CONSOLIDADOR_DA_AUDITORIA)
     assert f"## Eixo: {ENTRADA}\n\n{ACHADO}" in consolidacao
     assert f"## Eixo: {AUTHZ}\n\n{LIMPO}" in consolidacao
@@ -384,3 +385,19 @@ def test_pela_linha_de_comando_o_achado_sai_com_1_e_o_relatorio(
     saida = capsys.readouterr()
     assert saida.out.strip().endswith(".md")
     assert "finding(s) — relatorio em" in saida.err
+
+
+def test_a_excecao_aponta_o_arquivo_que_vale_e_nao_a_copia_instalada(
+    repositorio: Path,
+) -> None:
+    assert auditoria.onde_ficam_as_excecoes(repositorio) == (
+        "o arquivo de precedentes do perfil"
+    )
+    (repositorio / ".claude" / "harness" / "perfil-local").mkdir(parents=True)
+    assert auditoria.onde_ficam_as_excecoes(repositorio).startswith(
+        ".claude/harness/perfil-local/precedentes.md (so nesta maquina"
+    )
+    (repositorio / ".loopproof").mkdir()
+    assert auditoria.onde_ficam_as_excecoes(repositorio).startswith(
+        ".loopproof/precedentes.md (versionado"
+    )

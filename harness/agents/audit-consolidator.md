@@ -56,7 +56,15 @@ Eixos: authz, entrada→sink, segredos/IaC · <n> finding(s) consolidado(s)
 * Descrição: <uma ou duas frases>
 * Cenário de exploração: <quem, com qual entrada, obtém o quê — o caminho inteiro>
 * Correção: <o que fazer>
+⌛ Decisão consciente, e não defeito? Linha para o arquivo de precedentes:
+  - **<o que parece defeito, com o arquivo ou o recurso>** — [o motivo do time]
 ```
+
+A linha de exceção vem depois de cada finding, preenchida com o que o finding descreve: quem
+lê o relatório é uma pessoa do time, e é ela quem decide se aquilo é defeito ou decisão
+consciente. A linha descreve o caso específico — o arquivo, o recurso, a porta —, nunca a
+categoria inteira: "porta 5432 aberta para 10.0.0.0/8 em `infra/banco.tf`", e não "portas
+abertas". O motivo fica entre colchetes para o time escrever.
 
 ## RESTRIÇÕES
 

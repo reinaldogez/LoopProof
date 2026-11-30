@@ -409,13 +409,39 @@ def audita(
             auditoria.avisos,
             auditoria.veredito,
             modelos.get(CONSOLIDADOR_DA_AUDITORIA, ""),
-        )
+        ) + rodape(raiz)
     elif auditoria.desfecho is Desfecho.SEGUE:
         auditoria.relatorio = (
             _cabecalho(escopo, auditoria.avisos)
             + "Auditoria completa — nada a sinalizar ≥0.8 nos três eixos.\n"
         )
     return _registra(raiz, auditoria, registro, agora)
+
+
+def onde_ficam_as_excecoes(raiz: Path) -> str:
+    """O arquivo de precedentes que vale, e nao a copia instalada, que a reinstalacao reescreve."""
+    for pasta, como in (
+        (Path(".loopproof"), "versionado; o time revisa no pull request"),
+        (Path(".claude") / "harness" / "perfil-local", "so nesta maquina"),
+    ):
+        if (raiz / pasta).is_dir():
+            return f"{(pasta / 'precedentes.md').as_posix()} ({como})"
+    return "o arquivo de precedentes do perfil"
+
+
+def rodape(raiz: Path) -> str:
+    """O que o time precisa saber de todo relatorio com achado, escrito pelo codigo."""
+    return (
+        "\n---\n\n"
+        "**Este achado volta em toda auditoria até ser corrigido.** A auditoria seguinte parte "
+        "do mesmo ponto desta, e não do commit atual: só uma auditoria limpa move o ponto de "
+        "partida.\n\n"
+        "Se algum achado for decisão consciente do time, e não defeito, registre a exceção em "
+        f"{onde_ficam_as_excecoes(raiz)} — pela aba Instalação da janela (precedentes.md, "
+        "depois Atualizar) ou no próprio arquivo. Um item por decisão, no formato "
+        "`- **o caso** — a razão`, com o caso específico (o arquivo, o recurso, a porta): o "
+        "item dispensa só o que descreve. O revisor do portão lê o mesmo arquivo.\n"
+    )
 
 
 def _registra(

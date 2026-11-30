@@ -261,5 +261,8 @@ def modelo_de_precedentes(descoberta: Descoberta) -> str:
     return (
         f"# Precedentes do repositório — {descoberta.nome}\n"
         "\n"
-        "Decisões deliberadas que o revisor não deve acusar, uma por item, com a razão.\n"
+        "Decisões deliberadas que o revisor do portão e a auditoria de segurança não devem "
+        "acusar.\nUm item por decisão, no formato `- **o caso** — a razão`, e o caso "
+        "específico — o arquivo,\no recurso, a porta —, porque o item dispensa só o que "
+        "descreve.\n"
     )
