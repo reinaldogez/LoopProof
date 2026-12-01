@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -116,11 +117,16 @@ def test_a_sessao_do_laco_recusa_editar_a_instalacao(nome: str) -> None:
 def test_sem_as_linhas_do_auto_commit_a_configuracao_continua_json(
     tmp_path: Path,
 ) -> None:
-    # O modo em que a extensao git commita tira essas duas linhas do arquivo com `grep -v`.
+    # O modo em que a extensao git commita tira essas linhas do arquivo com `grep -v`, uma por
+    # forma do script: bash, PowerShell e Python.
     texto = (AQUI / "settings-so-laco.json").read_text(encoding="utf-8")
-    sem = "\n".join(linha for linha in texto.splitlines() if "auto-commit" not in linha)
+    auto_commit = re.compile(r"auto[-_]commit")
+    sem = "\n".join(
+        linha for linha in texto.splitlines() if not auto_commit.search(linha)
+    )
+    assert len(texto.splitlines()) - len(sem.splitlines()) == 3
     recusas = json.loads(sem)["permissions"]["deny"]
-    assert not any("auto-commit" in recusa for recusa in recusas)
+    assert not any(auto_commit.search(recusa) for recusa in recusas)
     assert set(RECUSAS_DA_INSTALACAO) <= set(recusas)
 
 

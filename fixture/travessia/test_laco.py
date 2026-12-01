@@ -9,6 +9,7 @@ import pytest
 
 from apoio import (
     FILA_FORA_DO_TEMPLATE,
+    FIXTURE,
     Prova,
     acrescenta_texto,
     grava_bruto,
@@ -444,22 +445,44 @@ def test_needs_clarification_sobrando_impede_a_rodada(prova: Prova) -> None:
 
 # ---- a extensao git do Spec Kit nao commita por fora do portao -------------------------------
 # O auto-commit dela roda por um script, que a recusa de `git commit` ao agente nao alcanca.
-# Ligado num evento do implement, o laco nao comeca; desligado, como vem no template, segue.
+# Ligado num evento do implement, o laco nao comeca; desligado, como a extensao se instala,
+# segue. Os arquivos sao os que o `specify` grava, e nao uma imitacao deles.
+
+EXTENSAO_GIT = FIXTURE / "extensao-git"
+LIGA_O_FIM_DO_IMPLEMENT = (
+    "  after_implement:\n    enabled: false\n",
+    "  after_implement:\n    enabled: true\n",
+)
+# O time que quer o commit em todo implement edita o script e tira a consulta a configuracao.
+SEMPRE_COMMITA = ('if [ "$_enabled" != "true" ]; then', "if false; then")
 
 
-def _extensao_git(prova: Prova, configuracao: str, mensagem: str) -> None:
+def _extensao_git(
+    prova: Prova,
+    mensagem: str,
+    configuracao: tuple[str, str] | None = None,
+    script: tuple[str, str] | None = None,
+) -> None:
+    """Instala a extensao como o `specify` a grava, com uma troca opcional em cada arquivo."""
     pasta = prova.destino / ".specify" / "extensions" / "git"
-    pasta.mkdir(parents=True, exist_ok=True)
-    grava_bruto(pasta / "git-config.yml", configuracao)
+    for relativo, troca in (
+        ("git-config.yml", configuracao),
+        ("scripts/bash/auto-commit.sh", script),
+    ):
+        texto = le_bruto(EXTENSAO_GIT / relativo)
+        if troca is not None:
+            assert troca[0] in texto, f"{relativo} nao tem mais '{troca[0]}'"
+            texto = texto.replace(*troca)
+        (pasta / relativo).parent.mkdir(parents=True, exist_ok=True)
+        grava_bruto(pasta / relativo, texto)
     prova.fila_commita(mensagem)
 
 
 def test_auto_commit_do_implement_ligado_impede_a_rodada(prova: Prova) -> None:
     _extensao_git(
         prova,
-        "auto_commit:\n  default: false\n  after_implement:\n    enabled: true\n"
-        '    message: "[Spec Kit] Implementation progress"\n',
         "extensao git com auto-commit no fim do implement",
+        configuracao=LIGA_O_FIM_DO_IMPLEMENT,
     )
     st = prova.laco()
     prova.espera_saida(1, st, "auto-commit do implement ligado impede a rodada")
@@ -472,17 +495,40 @@ def test_auto_commit_do_implement_ligado_impede_a_rodada(prova: Prova) -> None:
 
 
 def test_auto_commit_desligado_deixa_a_rodada_seguir(prova: Prova) -> None:
-    _extensao_git(
-        prova,
-        "auto_commit:\n  default: false\n  after_implement:\n    enabled: false\n",
-        "extensao git com auto-commit desligado",
-    )
+    _extensao_git(prova, "extensao git como o specify a instala")
     prova.laco()
     prova.espera_chamada("auto-commit desligado deixa a rodada seguir")
+    # A extensao traz o script em bash, PowerShell e Python, e o agente pode escolher qualquer um.
+    for script in (r"auto-commit\.sh", r"auto-commit\.ps1", r"auto_commit\.py"):
+        prova.espera_texto(
+            prova.repo.inst / "settings.json",
+            script,
+            f"a configuracao da sessao recusa o {script.replace(chr(92), '')}",
+        )
+
+
+def test_auto_commit_que_ignora_a_configuracao_e_pego_pelo_resultado(
+    prova: Prova,
+) -> None:
+    # O time editou o script para commitar sempre: a configuracao diz desligado, a leitura dela
+    # deixa a rodada comecar, e o que segura o commit e a conferencia do que a sessao deixou.
+    _extensao_git(prova, "extensao git que commita sempre", script=SEMPRE_COMMITA)
+    antes = prova.head()
+    st = prova.laco("laco-roda-auto-commit")
+    prova.espera_saida(1, st, "auto-commit personalizado para a rodada")
     prova.espera_texto(
-        prova.repo.inst / "settings.json",
-        r"auto-commit\.sh",
-        "a configuracao da sessao recusa o script de auto-commit",
+        prova.saida, "não passou pelo portão", "o commit do script e anunciado"
+    )
+    prova.head_igual(antes, "a branch volta para onde estava antes da sessao")
+    ref = prova.git(
+        "for-each-ref", "--format=%(refname)", "refs/harness/fora-do-portao/"
+    )
+    prova.confere(
+        bool(ref)
+        and "[Spec Kit] Implementation progress"
+        in prova.git("log", "--format=%s", ref),
+        "o commit da extensao fica guardado numa referencia com o nome da tarefa",
+        f"ref: '{ref or '<nenhuma>'}'",
     )
 
 

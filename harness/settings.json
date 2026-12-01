@@ -6,6 +6,7 @@
       "Bash(*git commit*)",
       "Bash(*auto-commit.sh*)",
       "Bash(*auto-commit.ps1*)",
+      "Bash(*auto_commit.py*)",
       "Edit(**/.claude/harness/**)",
       "Write(**/.claude/harness/**)",
       "Edit(**/.claude/agents/**)",

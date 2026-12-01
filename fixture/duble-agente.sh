@@ -327,6 +327,17 @@ EOF
     exit 0
     ;;
 
+  laco-roda-auto-commit)
+    # Sessão que segue a skill do implement até o fim: o trabalho e, depois dele, o gancho
+    # after_implement da extensão git, rodando o script dela como o agente rodaria.
+    echo '{"type":"system","subtype":"init","session_id":"prova-auto-commit","model":"claude-opus-5-5"}'
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"feito"}]}}'
+    printf '\n// trabalho antes do gancho da extensao\n' >> src/Prova.Nucleo/Calculadora.cs
+    bash .specify/extensions/git/scripts/bash/auto-commit.sh after_implement >/dev/null 2>&1
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","num_turns":4,"total_cost_usd":0.03}'
+    exit 0
+    ;;
+
   laco-commita-por-fora)
     # Sessao em que algo commita sem passar pelo portao — um script de auto-commit, um gancho
     # do repositorio. O commit existe, e o marcador do portao nao.

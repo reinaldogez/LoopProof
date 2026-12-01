@@ -95,9 +95,10 @@ if [ "$so_laco" -eq 1 ]; then
   configuracao_da_sessao="$here/settings-so-laco.json"
 fi
 if [ "$pela_extensao" -eq 1 ]; then
-  # As mesmas recusas do modo só o laço, menos a do script de auto-commit. As duas linhas que
-  # saem ficam no meio da lista, e o arquivo continua sendo JSON válido sem elas.
-  grep -v 'auto-commit' "$here/settings-so-laco.json" > "$rascunho/settings.json"
+  # As mesmas recusas do modo só o laço, menos as do script de auto-commit, nas três formas em
+  # que a extensão o traz (bash, PowerShell e Python). As linhas que saem ficam no meio da
+  # lista, e o arquivo continua sendo JSON válido sem elas.
+  grep -v 'auto[-_]commit' "$here/settings-so-laco.json" > "$rascunho/settings.json"
   configuracao_da_sessao="$rascunho/settings.json"
 fi
 for necessario in "$configuracao_da_sessao" "$contrato_da_sessao"; do
