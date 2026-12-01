@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,57 @@ def test_os_dois_motivos_aparecem_juntos(tmp_path: Path) -> None:
 
 def test_no_modo_so_o_laco_o_portao_nao_roda_por_escolha(tmp_path: Path) -> None:
     assert prontidao.confere(tmp_path, Perfil(so_laco=True)).pronta
+
+
+# ---- commit direto na branch principal ----------------------------------------------------
+
+
+def _git(raiz: Path, *argumentos: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(raiz), *argumentos], capture_output=True, check=True
+    )
+
+
+def _repo_na(raiz: Path, branch: str) -> Path:
+    raiz.mkdir(parents=True, exist_ok=True)
+    _git(raiz, "init", "-q", "-b", branch)
+    return raiz
+
+
+@pytest.mark.parametrize("branch", ["main", "master"])
+def test_na_principal_no_modo_atual_avisa(tmp_path: Path, branch: str) -> None:
+    raiz = _repo_na(tmp_path, branch)
+    aviso = prontidao.commita_na_principal(raiz, Perfil())
+    assert f"direto na {branch}" in aviso
+    assert "Regras de commit" in aviso
+
+
+def test_a_principal_do_remoto_tambem_avisa(tmp_path: Path) -> None:
+    raiz = _repo_na(tmp_path, "trunk")
+    _git(raiz, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    assert "direto na trunk" in prontidao.commita_na_principal(raiz, Perfil())
+
+
+def test_outra_branch_nao_avisa(tmp_path: Path) -> None:
+    raiz = _repo_na(tmp_path, "001-catalogo")
+    assert prontidao.commita_na_principal(raiz, Perfil()) == ""
+
+
+def test_branch_propria_do_laco_nao_avisa(tmp_path: Path) -> None:
+    raiz = _repo_na(tmp_path, "main")
+    assert prontidao.commita_na_principal(raiz, Perfil(branch="feature")) == ""
+
+
+def test_principal_protegida_nao_avisa_porque_a_rodada_nem_comeca(
+    tmp_path: Path,
+) -> None:
+    raiz = _repo_na(tmp_path, "main")
+    perfil = Perfil(branches_protegidas=("main",))
+    assert prontidao.commita_na_principal(raiz, perfil) == ""
+
+
+def test_fora_de_um_repositorio_nao_avisa(tmp_path: Path) -> None:
+    assert prontidao.commita_na_principal(tmp_path, Perfil()) == ""
 
 
 # ---- a aba Rodar --------------------------------------------------------------------------
@@ -163,3 +215,18 @@ def test_ligar_o_so_o_laco_tira_o_aviso(
     assert aba.sem_portao.isHidden()
     aba.so_laco.setChecked(False)
     assert not aba.sem_portao.isHidden()
+
+
+def test_a_aba_rodar_avisa_o_commit_na_main_e_rele_ao_voltar(
+    instalacao: Instalacao, aplicacao: object
+) -> None:
+    from operacao.aba_rodar import AbaRodar
+
+    raiz = _repo_na(instalacao.repositorio, "main")
+    aba = AbaRodar(instalacao)
+    assert not aba.na_principal.isHidden()
+    assert "direto na main" in aba.na_principal.text()
+    _git(raiz, "switch", "-q", "-c", "001-catalogo")
+    aba.show()
+    assert aba.na_principal.isHidden()
+    aba.close()

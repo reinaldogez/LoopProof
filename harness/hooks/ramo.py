@@ -41,6 +41,14 @@ def atual(raiz: Path) -> str:
     return _git(raiz, "symbolic-ref", "--quiet", "--short", "HEAD").stdout.strip()
 
 
+def principal_do_remoto(raiz: Path, remoto: str) -> str:
+    """A branch para a qual o HEAD do remoto aponta; vazio sem remoto ou sem essa informacao."""
+    apontada = _git(
+        raiz, "symbolic-ref", "--quiet", "--short", f"refs/remotes/{remoto}/HEAD"
+    ).stdout.strip()
+    return apontada.removeprefix(f"{remoto}/")
+
+
 def nome_do_laco(modo: str, feature: str, carimbo: str) -> str | None:
     """A branch que o modo pede; `None` quando o modo e ficar na atual."""
     if modo == "feature":

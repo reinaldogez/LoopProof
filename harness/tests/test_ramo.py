@@ -6,7 +6,15 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from ramo import RamoRecusado, atual, empurra, nome_do_laco, prepara, protegida
+from ramo import (
+    RamoRecusado,
+    atual,
+    empurra,
+    nome_do_laco,
+    prepara,
+    principal_do_remoto,
+    protegida,
+)
 
 
 def _git(raiz: Path, *argumentos: str) -> str:
@@ -83,3 +91,12 @@ def test_o_push_envia_a_branch_do_laco_e_nunca_a_protegida(
 def test_push_que_falha_e_dito(repo: Path) -> None:
     with pytest.raises(RamoRecusado, match="falhou"):
         empurra(repo, "origin", ())
+
+
+def test_a_principal_do_remoto_vem_do_head_dele(repo: Path, tmp_path: Path) -> None:
+    assert principal_do_remoto(repo, "origin") == ""
+    remoto = tmp_path / "remoto.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remoto)], check=True)
+    _git(repo, "remote", "add", "origin", str(remoto))
+    _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    assert principal_do_remoto(repo, "origin") == "trunk"

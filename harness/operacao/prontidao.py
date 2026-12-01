@@ -12,8 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import ramo
 from perfil import Perfil
 from portao import acha_alvo
+
+PRINCIPAIS = ("main", "master")
 
 SEM_ALVO = (
     "Não achei solution nem projeto .NET neste repositório, e o portão hoje só sabe compilar "
@@ -42,6 +45,27 @@ class Prontidao:
         return "O portão não vai verificar nada:\n" + "\n".join(
             f"• {motivo}" for motivo in self.motivos
         )
+
+
+def commita_na_principal(raiz: Path, perfil: Perfil) -> str:
+    """O aviso de que o laco vai commitar direto na branch principal; vazio quando nao vai.
+
+    A principal e `main`, `master` ou a que o HEAD do remoto do push aponta. Branch protegida
+    nao avisa aqui: nela a rodada nem comeca, e o proprio laco diz por que.
+    """
+    if perfil.branch != "atual":
+        return ""
+    nome = ramo.atual(raiz)
+    if not nome or ramo.protegida(nome, perfil.branches_protegidas):
+        return ""
+    principais = {*PRINCIPAIS, ramo.principal_do_remoto(raiz, perfil.push_remoto)}
+    if nome not in principais:
+        return ""
+    return (
+        f"O laço vai commitar direto na {nome}, a branch em que o repositório está. Para ele "
+        "commitar numa branch própria e você levar o trabalho por pull request, troque a "
+        "branch dos commits na aba Regras de commit."
+    )
 
 
 def suites_ausentes(raiz: Path, perfil: Perfil) -> list[str]:

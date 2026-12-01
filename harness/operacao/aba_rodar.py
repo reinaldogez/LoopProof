@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTime, QTimer
-from PySide6.QtGui import QFontDatabase, QTextCursor
+from PySide6.QtGui import QFontDatabase, QShowEvent, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -148,6 +148,8 @@ class AbaRodar(QWidget):
         self.sem_portao = QLabel()
         self.sem_portao.setWordWrap(True)
         self.sem_portao.setStyleSheet("color: #b3261e;")
+        self.na_principal = QLabel()
+        self.na_principal.setWordWrap(True)
         self.mostra_a_prontidao()
 
         self.sugeridas = QWidget()
@@ -212,6 +214,7 @@ class AbaRodar(QWidget):
         coluna.addLayout(formulario)
         coluna.addWidget(self.sugeridas)
         coluna.addWidget(self.sem_portao)
+        coluna.addWidget(self.na_principal)
         coluna.addLayout(botoes)
         coluna.addWidget(self.ocupado)
         coluna.addWidget(self.situacao)
@@ -357,12 +360,21 @@ class AbaRodar(QWidget):
             f"{'reprovação' if teto == 1 else 'reprovações'} do portão."
         )
 
+    def showEvent(self, evento: QShowEvent) -> None:
+        # A branch pode ter mudado fora da janela, e a branch dos commits na aba Regras.
+        super().showEvent(evento)
+        self.mostra_a_prontidao()
+
     def mostra_a_prontidao(self) -> prontidao.Prontidao:
-        conferida = prontidao.confere(
-            self.instalacao.repositorio, self.instalacao.perfil()
-        )
+        perfil = self.instalacao.perfil()
+        conferida = prontidao.confere(self.instalacao.repositorio, perfil)
         self.sem_portao.setVisible(not conferida.pronta)
         self.sem_portao.setText("" if conferida.pronta else conferida.aviso())
+        na_principal = prontidao.commita_na_principal(
+            self.instalacao.repositorio, perfil
+        )
+        self.na_principal.setVisible(bool(na_principal))
+        self.na_principal.setText(na_principal)
         return conferida
 
     def confirma_sem_portao(self, conferida: prontidao.Prontidao) -> bool:
