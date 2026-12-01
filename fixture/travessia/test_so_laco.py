@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-from apoio import Prova, apaga, git, git_ok, grava_bruto
+from apoio import Prova, apaga, git, grava_bruto
 
 
 def _settings_da_sessao(prova: Prova) -> str:
@@ -114,16 +115,26 @@ def test_assinatura_que_nao_funciona_impede_a_rodada(prova: Prova) -> None:
 
 
 # ---- branch do laco, branch protegida e push ao fim da rodada --------------------------------
-# O remoto e um repositorio nu ao lado da copia: o push e provado sem sair da maquina.
+# O remoto e um repositorio nu ao lado da copia: o push e provado sem sair da maquina. Com
+# LOOPPROOF_REMOTO_DE_PROVA apontando um repositorio de teste de verdade, o push vai para ele,
+# com a credencial de quem roda e sem terminal, como o laco o faria, e o cenario apaga no fim a
+# branch que enviou. O repositorio precisa ja ter a propria branch padrao, porque o GitHub nao
+# apaga a padrao; rode um perfil so, porque os dois enviariam a mesma branch.
+
+REMOTO_DE_VERDADE = os.environ.get("LOOPPROOF_REMOTO_DE_PROVA", "")
 
 
 def test_branch_do_laco_protegida_e_push(prova: Prova) -> None:
     inicial = prova.repo.ramo_inicial
     do_laco = f"laco/{Path(prova.feature).name}"
-    remoto = prova.repo.irmao("remoto.git")
-    apaga(remoto)
-    git(prova.destino.parent, "init", "-q", "--bare", str(remoto))
-    prova.git("remote", "add", "origin", str(remoto))
+    if REMOTO_DE_VERDADE:
+        remoto = REMOTO_DE_VERDADE
+    else:
+        nu = prova.repo.irmao("remoto.git")
+        apaga(nu)
+        git(prova.destino.parent, "init", "-q", "--bare", str(nu))
+        remoto = str(nu)
+    prova.git("remote", "add", "origin", remoto)
     prova.rearma(
         "nenhum",
         "PERFIL_COMMIT_BRANCH=feature",
@@ -139,11 +150,8 @@ def test_branch_do_laco_protegida_e_push(prova: Prova) -> None:
         f"HEAD em {atual}",
     )
     ref = f"refs/heads/{do_laco}"
-    no_remoto = (
-        git(remoto, "rev-parse", ref)
-        if git_ok(remoto, "rev-parse", "--verify", "--quiet", ref)
-        else ""
-    )
+    listado = prova.git("ls-remote", "origin", ref).split()
+    no_remoto = listado[0] if listado else ""
     prova.confere(
         no_remoto == prova.head(),
         "ao fim da rodada a branch do laco vai para o remoto",
@@ -152,6 +160,8 @@ def test_branch_do_laco_protegida_e_push(prova: Prova) -> None:
     prova.espera_texto(
         prova.saida, f"push — {do_laco} enviada para origin", "o laco diz o que enviou"
     )
+    if REMOTO_DE_VERDADE:
+        prova.git("push", "-q", "origin", "--delete", do_laco)
     prova.git("switch", "-q", inicial)
     prova.git("branch", "-q", "-D", do_laco)
 
