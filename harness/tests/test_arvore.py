@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from arvore import (
     commits_por_fora,
     guarda,

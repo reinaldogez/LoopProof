@@ -40,3 +40,10 @@ exclude = [
 # sem a segunda linha, mudar um gancho e rodar de novo usaria a roda antiga.
 [tool.uv]
 cache-keys = [{ file = "pyproject.toml" }, { file = "harness/**/*" }]
+
+# O que conta como modulo do projeto na ordem dos imports. Sem isto o ruff deduz pela pasta de
+# onde e chamado, e a mesma arvore sai ordenada de um jeito rodada da raiz e de outro rodada de
+# `harness/`. Os ganchos, os testes e a travessia importam os modulos ao lado pelo nome curto,
+# porque cada um poe a propria pasta no caminho de busca.
+[tool.ruff]
+src = ["harness", "harness/hooks", "harness/tests", "fixture/travessia"]

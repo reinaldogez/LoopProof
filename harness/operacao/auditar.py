@@ -12,6 +12,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from operacao.instalacao import Instalacao
 from perfil import (
     ACHADO_DA_AUDITORIA,
     ESCOPOS_DA_AUDITORIA,
@@ -19,8 +20,6 @@ from perfil import (
     Escolha,
     Perfil,
 )
-
-from operacao.instalacao import Instalacao
 
 REGISTRO = Path("auditoria") / "registro.json"
 

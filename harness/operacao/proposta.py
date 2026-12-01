@@ -25,7 +25,6 @@ import casca
 import perfil as perfil_do_repositorio
 import procedencia
 import revisao
-
 from operacao.descoberta import (
     Descoberta,
     modelo_de_contrato,

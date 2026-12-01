@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from desfecho import Detalhe, Fim, classifica, detalhe, eventos, main
 
 INICIO = '{"type":"system","subtype":"init","session_id":"s","model":"claude-opus-5-5"}'

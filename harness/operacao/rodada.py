@@ -12,9 +12,8 @@ import casca
 import limite
 import progresso
 from feature import VARIAVEL_FEATURE, FeatureNaoApontada, resolve
-from tarefas import ForaDoTemplate
-
 from operacao.instalacao import Instalacao
+from tarefas import ForaDoTemplate
 
 TETO_PADRAO = 8
 ESPERA_MAXIMA_PADRAO = 6

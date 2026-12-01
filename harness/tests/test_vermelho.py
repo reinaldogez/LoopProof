@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from vermelho import falhas_de_teste, metodos_declarados, vermelho_esperado
 
 SAIDA_UM_FALHO = """\

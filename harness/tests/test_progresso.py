@@ -5,13 +5,13 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import progresso
 import pytest
-from estado import Estado, caminho
-from tarefas import le_fila
 
+import progresso
+from estado import Estado, caminho
 from operacao import rodada
 from operacao.instalacao import Instalacao
+from tarefas import le_fila
 
 RAIZ = Path(__file__).resolve().parents[2]
 FILA = (

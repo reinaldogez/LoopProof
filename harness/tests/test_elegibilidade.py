@@ -7,6 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+
 from elegibilidade import Desfecho, Selecao, seleciona
 from estado import BLOQUEADA, EM_ANDAMENTO, Estado
 from tarefas import le_fila

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
 from extensao_git import CONFIGURACAO, eventos_que_commitam
 
 # Trecho do template que a extensao copia na instalacao, com os comentarios dele.

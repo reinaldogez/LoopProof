@@ -6,7 +6,6 @@ mudou; a aba so junta os grupos e grava o que todos mudaram de uma vez.
 
 from __future__ import annotations
 
-from perfil import Escolha, Perfil
 from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -32,6 +31,7 @@ from operacao.regras_de_commit import (
     Ramo,
     Tamanho,
 )
+from perfil import Escolha, Perfil
 
 
 class GrupoMensagem(QGroupBox):

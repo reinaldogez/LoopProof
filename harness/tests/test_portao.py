@@ -14,8 +14,9 @@ import subprocess
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-import limite
 import pytest
+
+import limite
 import revisao
 import segredo
 import turno

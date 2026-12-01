@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from mensagem import (
     Regras,
     argumentos_do_commit,

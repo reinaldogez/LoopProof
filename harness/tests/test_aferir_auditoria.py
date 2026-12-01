@@ -8,8 +8,9 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-import auditoria
 import pytest
+
+import auditoria
 
 EXECUTOR = Path(__file__).resolve().parents[1] / "aferir-auditoria.py"
 

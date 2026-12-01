@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from feature import FeatureNaoApontada, aviso_de_versao, resolve
 
 

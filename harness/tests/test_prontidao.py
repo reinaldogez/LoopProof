@@ -7,10 +7,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from perfil import Perfil
 
 from operacao import prontidao
 from operacao.instalacao import Instalacao
+from perfil import Perfil
 
 RAIZ = Path(__file__).resolve().parents[2]
 PERFIL_DO_FIXTURE = RAIZ / "fixture" / "perfis" / "speckit.perfil.sh"

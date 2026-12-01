@@ -7,9 +7,10 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+import pytest
+
 import auditoria
 import dubles_do_agente
-import pytest
 import revisao
 import segredo
 from auditoria import Registro

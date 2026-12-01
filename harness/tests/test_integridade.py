@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from integridade import foto, main, mudancas
 
 AQUI = Path(__file__).resolve().parents[1]

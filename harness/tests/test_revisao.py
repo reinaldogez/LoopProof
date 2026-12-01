@@ -6,9 +6,10 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 import dubles_do_agente
 import limite
-import pytest
 import revisao
 from dubles_do_agente import NO_LIMITE, REABRE
 from revisao import Desfecho

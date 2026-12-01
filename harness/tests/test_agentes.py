@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+
 from perfil import CONSOLIDADOR_DA_AUDITORIA, EIXOS_DA_AUDITORIA, REVISORES_PADRAO
 
 AGENTES = Path(__file__).resolve().parents[1] / "agents"

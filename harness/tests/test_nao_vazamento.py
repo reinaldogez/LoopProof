@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from nao_vazamento import confere, main, procura
 
 NOMES = ("CLAUDE.md", ".specify", ".claude")

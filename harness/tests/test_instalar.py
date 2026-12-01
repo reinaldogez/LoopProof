@@ -8,8 +8,9 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-import perfil
 import pytest
+
+import perfil
 
 RAIZ = Path(__file__).resolve().parents[2]
 PERFIS = RAIZ / "fixture" / "perfis"

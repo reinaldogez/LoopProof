@@ -20,7 +20,6 @@ from pathlib import Path
 import casca
 import feature
 import segredo
-
 from operacao.descoberta import Descoberta
 
 

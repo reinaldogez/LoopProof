@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from procedencia import achados_no_texto, linhas_acrescentadas, no_indice
 
 

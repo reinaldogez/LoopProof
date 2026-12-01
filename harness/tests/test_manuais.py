@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import perfil as perfil_do_repositorio
 import pytest
 
+import perfil as perfil_do_repositorio
 from operacao import manuais, preparo, proposta
 from operacao.instalacao import DIRETORIO
 from operacao.manuais import Sugestao

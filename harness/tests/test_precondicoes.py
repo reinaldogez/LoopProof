@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
 from feature import Feature, ImplementAusente, forma_do_implement
 from precondicoes import pendencias
 

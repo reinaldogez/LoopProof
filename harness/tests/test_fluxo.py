@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+
 from fluxo import legivel, main, renderiza
 
 AQUI = Path(__file__).resolve().parents[1] / "hooks" / "fluxo.py"

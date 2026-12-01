@@ -6,8 +6,9 @@ import json
 import subprocess
 from pathlib import Path
 
-import fila
 import pytest
+
+import fila
 from estado import BLOQUEADA, CONCLUIDA, Estado, caminho
 from mensagem import Regras
 

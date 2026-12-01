@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import casca
 import pytest
+
+import casca
 
 
 @pytest.fixture

@@ -11,10 +11,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import perfil
 import pytest
-from estado import Estado, caminho
 
+import perfil
+from estado import Estado, caminho
 from operacao import (
     auditar,
     conversa,

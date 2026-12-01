@@ -18,7 +18,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import perfil as perfil_do_repositorio
-
 from operacao import preparo, proposta
 from operacao.instalacao import DIRETORIO
 

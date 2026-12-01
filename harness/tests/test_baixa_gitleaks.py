@@ -9,8 +9,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
-import segredo
 
+import segredo
 from operacao import baixa_gitleaks
 
 ZIP = f"gitleaks_{baixa_gitleaks.VERSAO}_windows_x64.zip"

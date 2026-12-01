@@ -33,7 +33,11 @@ def _abertas_na_fase(fila: str, titulo: str) -> list[str]:
         if linha.startswith("## "):
             dentro = linha == f"## {titulo}"
             continue
-        if dentro and linha.startswith("- [ ] T") and not linha.startswith("- [ ] TXXX"):
+        if (
+            dentro
+            and linha.startswith("- [ ] T")
+            and not linha.startswith("- [ ] TXXX")
+        ):
             abertas.append(linha)
     return abertas
 

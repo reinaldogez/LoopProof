@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
+
 from tarefas import ForaDoTemplate, caminhos_citados, le_fila
 
 ObtemTexto = Callable[[str], str]
