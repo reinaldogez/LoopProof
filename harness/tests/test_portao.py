@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -621,6 +622,26 @@ def test_o_commit_do_portao_sai_com_a_identidade_do_laco_e_sem_assinar(
 
     autor = _git(cenario.raiz, "log", "-1", "--pretty=%an <%ae>|%cn <%ce>").strip()
     assert autor == "Laco do harness <laco@local>|Laco do harness <laco@local>"
+
+
+def test_o_commit_do_portao_sai_assinado_com_a_chave_de_quem_roda(
+    cenario: Cenario, assinatura_ssh: Callable[[Path], None]
+) -> None:
+    assinatura_ssh(cenario.raiz)
+    cenario.turno()
+    cenario.acrescenta()
+    cenario.marca()
+
+    assert _roda(cenario, cenario.perfil()) == LIBERA
+
+    conferido = subprocess.run(
+        ["git", "-C", str(cenario.raiz), "verify-commit", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert conferido.returncode == 0, conferido.stderr
+    assert _git(cenario.raiz, "log", "-1", "--pretty=%G?").strip() == "G"
 
 
 def test_commit_acima_do_tamanho_maximo_retem_e_conta_tentativa(

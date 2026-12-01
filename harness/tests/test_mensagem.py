@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -217,3 +218,15 @@ def test_o_gancho_mora_onde_o_core_hooks_path_aponta(tmp_path: Path) -> None:
         ["git", "-C", str(raiz), "config", "core.hooksPath", ".husky"], check=True
     )
     assert confere_com_o_gancho(Regras(), raiz, _tarefa("T002"), FEATURE) is not None
+
+
+# ---- assinatura com chave de verdade ----------------------------------------------------
+
+
+def test_a_assinatura_com_chave_de_verdade_passa_na_conferencia(
+    tmp_path: Path, assinatura_ssh: Callable[[Path], None]
+) -> None:
+    raiz = _repositorio(tmp_path / "repo")
+    assinatura_ssh(raiz)
+    assert confere_assinatura(Regras(), raiz) is None
+    assert confere_assinatura(Regras(assinatura="exigir"), raiz) is None

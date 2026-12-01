@@ -118,3 +118,47 @@ def fila_do_fixture() -> Callable[[str, str], str]:
         return caminho.read_text(encoding="utf-8")
 
     return obtem
+
+
+@pytest.fixture
+def assinatura_ssh(tmp_path: Path) -> Callable[[Path], None]:
+    """Liga num repositorio a assinatura por SSH com uma chave sem senha, criada para o teste.
+
+    A chave e a configuracao ficam no repositorio do teste: nada toca o `git config` de quem
+    roda. Sem `ssh-keygen` no caminho de busca o teste e pulado, porque e ele que o `git`
+    chama para assinar e para conferir.
+    """
+    gerador = shutil.which("ssh-keygen")
+    if gerador is None:
+        pytest.skip("sem ssh-keygen no caminho de busca")
+    chave = tmp_path / "chave-do-teste"
+    subprocess.run(
+        [
+            gerador,
+            "-q",
+            "-t",
+            "ed25519",
+            "-N",
+            "",
+            "-C",
+            "laco@local",
+            "-f",
+            str(chave),
+        ],
+        check=True,
+        stdin=subprocess.DEVNULL,
+    )
+    publica = chave.with_name(chave.name + ".pub").read_text(encoding="utf-8").strip()
+    assinantes = tmp_path / "assinantes-permitidos"
+    assinantes.write_text(f"laco@local {publica}\n", encoding="utf-8")
+
+    def liga(raiz: Path) -> None:
+        for nome, valor in (
+            ("gpg.format", "ssh"),
+            ("user.signingkey", chave.as_posix()),
+            ("gpg.ssh.allowedSignersFile", assinantes.as_posix()),
+            ("commit.gpgsign", "true"),
+        ):
+            subprocess.run(["git", "-C", str(raiz), "config", nome, valor], check=True)
+
+    return liga
