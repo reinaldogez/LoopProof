@@ -22,6 +22,7 @@ from operacao.descoberta import descobre
 
 if TYPE_CHECKING:
     from operacao.aba_instalar import AbaInstalar
+    from operacao.janela import Janela
 
 RAIZ = Path(__file__).resolve().parents[2]
 PERFIL_DO_FIXTURE = RAIZ / "fixture" / "perfis" / "speckit.perfil.sh"
@@ -85,6 +86,7 @@ def test_o_i_diz_o_custo_e_do_que_se_abre_mao() -> None:
     assert "uns 3 minutos" in pronto.EXPLICA
     assert "só nesta máquina" in pronto.EXPLICA
     assert "depois de instalado, e não antes" in pronto.EXPLICA
+    assert "para você aceitar ou recusar" in pronto.EXPLICA
 
 
 # ---- o clique na aba ----------------------------------------------------------------------
@@ -301,6 +303,93 @@ def test_instalacao_que_falha_para_o_clique_sem_dizer_pronto(
     assert "a instalação falhou" in aba.relato.toPlainText()
     assert "Pronto para rodar" not in aba.relato.toPlainText()
     assert aba.deixar_pronto.isEnabled()
+
+
+MANUAL = '  "001-calculadora/T009"  # o endereco do broker so o time sabe\n'
+
+
+def _clique_com_manual(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, str, Janela]:
+    raiz = _consumidor(tmp_path)
+    perfil = _perfil_proposto(raiz)
+    assert "PERFIL_MANUAL=()\n" in perfil
+    _claude_falso(
+        tmp_path,
+        monkeypatch,
+        perfil.replace("PERFIL_MANUAL=()\n", f"PERFIL_MANUAL=(\n{MANUAL})\n"),
+    )
+    aba = _aba(monkeypatch, raiz)
+    from operacao.instalacao import acha
+    from operacao.janela import Janela
+
+    emitidos = _clica_e_espera(aba)
+    assert len(emitidos) == 1, aba.relato.toPlainText()
+    instalacao = acha(raiz)
+    assert instalacao is not None
+    return raiz, emitidos[0][1], Janela(instalacao, emitidos[0][1])
+
+
+def _manuais_instaladas(raiz: Path) -> tuple[str, ...]:
+    from operacao.instalacao import Instalacao
+
+    return Instalacao(raiz).perfil().manual
+
+
+def test_manual_proposta_no_clique_vira_sugestao_que_o_rodar_aceita(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raiz, aviso, janela = _clique_com_manual(tmp_path, monkeypatch)
+    rodar = janela.rodar
+
+    assert aviso == (
+        "Pronto para rodar.\nO perfil é o que a sessão do claude propôs.\n"
+        "O claude sugeriu 1 tarefa como manual; aceite ou recuse na aba Rodar. "
+        "Até lá, o laço as executa."
+    )
+    assert MARCA_DA_PROPOSTA in _perfil_instalado(raiz)
+    assert _manuais_instaladas(raiz) == ()
+    assert not rodar.sugeridas.isHidden()
+    assert "1 manual" not in rodar.progresso.text()
+
+    aceitar, _ = rodar.respostas["001-calculadora/T009"]
+    aceitar.click()
+
+    assert _manuais_instaladas(raiz) == ("001-calculadora/T009",)
+    assert "o endereco do broker so o time sabe" in _perfil_instalado(raiz)
+    assert rodar.sugeridas.isHidden()
+    assert "1 manual" in rodar.progresso.text()
+    assert rodar.situacao.text().startswith("001-calculadora/T009 agora é manual")
+    assert _arvore_limpa(raiz)
+
+
+def test_iniciar_com_sugestao_sem_resposta_pergunta_e_recusar_tira(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raiz, _aviso, janela = _clique_com_manual(tmp_path, monkeypatch)
+    rodar = janela.rodar
+    perguntas: list[tuple[str, ...]] = []
+    iniciados: list[object] = []
+    monkeypatch.setattr(rodar, "confirma_sem_portao", lambda _conferida: True)
+    monkeypatch.setattr(
+        rodar,
+        "confirma_sugeridas",
+        lambda pendentes: perguntas.append(tuple(s.tarefa for s in pendentes)) or False,
+    )
+    monkeypatch.setattr(rodar.processo, "start", lambda *a: iniciados.append(a))
+
+    rodar.inicia()
+    assert perguntas == [("001-calculadora/T009",)]
+    assert iniciados == []
+
+    _, recusar = rodar.respostas["001-calculadora/T009"]
+    recusar.click()
+    assert rodar.sugeridas.isHidden()
+    assert _manuais_instaladas(raiz) == ()
+    assert rodar.situacao.text() == "001-calculadora/T009 continua com o laço."
+    rodar.inicia()
+    assert perguntas == [("001-calculadora/T009",)]
+    assert len(iniciados) == 1
 
 
 def test_a_janela_abre_no_rodar_com_o_que_o_clique_concluiu(

@@ -41,6 +41,10 @@ PASTAS = {
 }
 
 
+# As tarefas que a proposta do clique sugeriu como manuais, ao lado do perfil desta maquina.
+SUGESTOES = "manuais-sugeridas.json"
+
+
 def pasta_do_perfil(raiz: Path, lugar: Lugar) -> Path:
     return raiz / PASTAS[lugar]
 
@@ -50,6 +54,9 @@ def grava(raiz: Path, arquivos: proposta.Arquivos, lugar: Lugar) -> str:
 
     O perfil local e do harness e sai quando o time passa a versionar. O versionado e do time:
     ele so sai pelo `git`, por alguem do time, e nunca por esta janela.
+
+    Gravar tira as sugestoes de manual de um clique anterior: o perfil novo ou foi lido inteiro
+    por quem instala, ou vem de um clique que sugere de novo.
     """
     motivo = proposta.confere(arquivos)
     if motivo:
@@ -63,6 +70,7 @@ def grava(raiz: Path, arquivos: proposta.Arquivos, lugar: Lugar) -> str:
         )
     if lugar is Lugar.VERSIONADO and local.is_dir():
         shutil.rmtree(local)
+    (local / SUGESTOES).unlink(missing_ok=True)
     arquivos.grava(pasta_do_perfil(raiz, lugar))
     return ""
 

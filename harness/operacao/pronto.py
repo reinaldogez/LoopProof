@@ -3,7 +3,7 @@
 A ordem e a da aba Instalacao: o perfil sai do modelo com o que a arvore mostra e fica so nesta
 maquina, o `gitleaks` conferido e baixado quando falta, e a instalacao acontece na hora. Depois
 uma sessao do `claude` le o repositorio e propoe um perfil melhor; vindo limpa, a instalacao e
-refeita com ela. Repositorio que ja tem perfil instala com o dele, sem proposta: gerar de novo
+refeita com ela, menos as tarefas manuais, que ficam como sugestao para a aba Rodar. Repositorio que ja tem perfil instala com o dele, sem proposta: gerar de novo
 sobrescreveria o que o time ou quem opera ajustou.
 
 O fim so diz "pronto" quando o portao vai verificar alguma coisa e a maquina tem o que o laco
@@ -32,7 +32,8 @@ EXPLICA = (
     ".claude/harness/perfil-local/, fora do git, e o time não o revisa no pull request; você "
     "revisa o perfil depois de instalado, e não antes (pela aba Instalação, que o mostra e "
     "atualiza); e se a proposta citar o planejamento, as linhas aparecem para você limpar "
-    "antes de ela valer.\n\n"
+    "antes de ela valer. As tarefas que a sessão julgar manuais não valem sozinhas: a aba "
+    "Rodar mostra cada uma, com a razão, para você aceitar ou recusar.\n\n"
     "Se o repositório já tem perfil, versionado em .loopproof/ ou desta máquina, o clique só "
     "instala com ele."
 )

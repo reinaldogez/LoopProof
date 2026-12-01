@@ -36,6 +36,7 @@ import instalar
 from operacao import (
     baixa_gitleaks,
     dependencias,
+    manuais,
     modelos,
     preparo,
     prontidao,
@@ -515,14 +516,22 @@ class AbaInstalar(QWidget):
         if self.proposta_parada:
             self.nota_do_clique = "A proposta do claude foi parada; ficou o perfil escrito a partir da árvore."
         elif saida == 0 and self.raiz is not None:
-            motivo = preparo.grava(self.raiz, self._arquivos(), preparo.Lugar.LOCAL)
-            if not motivo:
-                self.nota_do_clique = "O perfil é o que a sessão do claude propôs."
+            # As manuais da proposta ficam como sugestao: no clique ninguem le o perfil antes.
+            gravado = manuais.grava_sem_as_manuais(self.raiz, self._arquivos())
+            if not gravado.motivo:
+                self.nota_do_clique = "\n".join(
+                    parte
+                    for parte in (
+                        "O perfil é o que a sessão do claude propôs.",
+                        manuais.nota(gravado),
+                    )
+                    if parte
+                )
                 self._roda_o_instalador(self._clique_reinstalou)
                 return
             self.nota_do_clique = (
-                f"A proposta do claude não foi gravada ({motivo}); ficou o perfil escrito a "
-                "partir da árvore."
+                f"A proposta do claude não foi gravada ({gravado.motivo}); ficou o perfil "
+                "escrito a partir da árvore."
             )
         elif saida == preparo.SAIDA_COM_CITACAO:
             # A proposta fica nas abas, com as linhas marcadas; ate ela ser limpa e instalada

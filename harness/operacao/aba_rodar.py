@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTime, QTimer
 from PySide6.QtGui import QFontDatabase, QTextCursor
@@ -22,11 +23,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from operacao import prontidao, rodada
+from operacao import manuais, prontidao, rodada
 from operacao.instalacao import Instalacao
 from operacao.ocupado import Ocupado
 
 CONTINUAR = "Continuar a sessão parada no limite"
+SUGERIDAS = (
+    "O claude sugeriu como manual — a tarefa fica para uma pessoa e o laço a pula. "
+    "Ele deduziu isso lendo o repositório, e pode ter errado. Até você aceitar, o laço "
+    "tenta executá-la:"
+)
 
 
 class AbaRodar(QWidget):
@@ -144,6 +150,12 @@ class AbaRodar(QWidget):
         self.sem_portao.setStyleSheet("color: #b3261e;")
         self.mostra_a_prontidao()
 
+        self.sugeridas = QWidget()
+        self.linhas_sugeridas = QVBoxLayout(self.sugeridas)
+        self.linhas_sugeridas.setContentsMargins(0, 0, 0, 0)
+        self.respostas: dict[str, tuple[QPushButton, QPushButton]] = {}
+        self.mostra_as_sugeridas()
+
         self.ocupado = Ocupado()
         self.saida = QPlainTextEdit()
         self.saida.setReadOnly(True)
@@ -198,6 +210,7 @@ class AbaRodar(QWidget):
 
         coluna = QVBoxLayout(self)
         coluna.addLayout(formulario)
+        coluna.addWidget(self.sugeridas)
         coluna.addWidget(self.sem_portao)
         coluna.addLayout(botoes)
         coluna.addWidget(self.ocupado)
@@ -227,8 +240,89 @@ class AbaRodar(QWidget):
         """O que a instalacao concluiu, com o perfil relido: ela pode te-lo trocado."""
         self.mostra_a_prontidao()
         self.mostra_o_progresso()
+        self.mostra_as_sugeridas()
         if aviso:
             self.situacao.setText(aviso)
+
+    # ---- as manuais que o claude sugeriu --------------------------------------------------
+
+    def pendentes(self) -> tuple[manuais.Sugestao, ...]:
+        return manuais.pendentes(
+            self.instalacao.repositorio, self.instalacao.perfil().manual
+        )
+
+    def mostra_as_sugeridas(self) -> None:
+        while (item := self.linhas_sugeridas.takeAt(0)) is not None:
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self.respostas = {}
+        pendentes = self.pendentes()
+        self.sugeridas.setVisible(bool(pendentes))
+        if not pendentes:
+            return
+        cabecalho = QLabel(SUGERIDAS)
+        cabecalho.setWordWrap(True)
+        cabecalho.setStyleSheet("color: #8a4b00;")
+        self.linhas_sugeridas.addWidget(cabecalho)
+        for sugestao in pendentes:
+            linha = QWidget()
+            arranjo = QHBoxLayout(linha)
+            arranjo.setContentsMargins(0, 0, 0, 0)
+            texto = QLabel(
+                f"• {sugestao.tarefa} — {sugestao.razao}"
+                if sugestao.razao
+                else f"• {sugestao.tarefa}"
+            )
+            texto.setWordWrap(True)
+            aceitar = QPushButton("Aceitar")
+            aceitar.clicked.connect(
+                lambda _marcado=False, s=sugestao: self.aceita_a_sugerida(s)
+            )
+            recusar = QPushButton("Recusar")
+            recusar.clicked.connect(
+                lambda _marcado=False, s=sugestao: self.recusa_a_sugerida(s)
+            )
+            arranjo.addWidget(texto, stretch=1)
+            arranjo.addWidget(aceitar)
+            arranjo.addWidget(recusar)
+            self.linhas_sugeridas.addWidget(linha)
+            self.respostas[sugestao.tarefa] = (aceitar, recusar)
+
+    def aceita_a_sugerida(self, sugestao: manuais.Sugestao) -> None:
+        try:
+            manuais.aceita(self.instalacao.repositorio, sugestao)
+        except ValueError as erro:
+            self.situacao.setText(f"Não marquei {sugestao.tarefa} como manual: {erro}.")
+            return
+        self.mostra_as_sugeridas()
+        self.mostra_o_progresso()
+        self.situacao.setText(
+            f"{sugestao.tarefa} agora é manual: o laço a pula e ela fica para uma pessoa."
+        )
+
+    def recusa_a_sugerida(self, sugestao: manuais.Sugestao) -> None:
+        manuais.recusa(self.instalacao.repositorio, sugestao)
+        self.mostra_as_sugeridas()
+        self.situacao.setText(f"{sugestao.tarefa} continua com o laço.")
+
+    def pendentes_da_feature(self) -> tuple[manuais.Sugestao, ...]:
+        escolhida = self.feature.currentText() or rodada.feature_apontada(
+            self.instalacao.repositorio
+        )
+        nome = Path(escolhida).name
+        return tuple(s for s in self.pendentes() if s.feature == nome)
+
+    def confirma_sugeridas(self, pendentes: tuple[manuais.Sugestao, ...]) -> bool:
+        """Iniciar sem responder e possivel, mas o laco gasta sessoes na tarefa sugerida."""
+        lista = "\n".join(f"• {s.tarefa}" for s in pendentes)
+        resposta = QMessageBox.question(
+            self,
+            "Tarefa sugerida como manual sem resposta",
+            f"O claude sugeriu como manual, e você ainda não respondeu:\n{lista}\n\n"
+            "Sem aceitar, o laço tenta executá-la, e cada tentativa consome o limite de uso "
+            "do plano. Iniciar mesmo assim?",
+        )
+        return resposta == QMessageBox.StandardButton.Yes
 
     def mostra_o_progresso(self) -> None:
         lido = rodada.resumo(self.instalacao, self.feature.currentText())
@@ -308,6 +402,10 @@ class AbaRodar(QWidget):
         # O perfil pode ter mudado desde que a aba abriu, pela aba Instalação ou a mão.
         conferida = self.mostra_a_prontidao()
         if not conferida.pronta and not self.confirma_sem_portao(conferida):
+            return
+        self.mostra_as_sugeridas()
+        pendentes = self.pendentes_da_feature()
+        if pendentes and not self.confirma_sugeridas(pendentes):
             return
         # A fila pode ter andado fora da janela, e o teto sai do que ainda falta nela.
         self.mostra_o_progresso()
