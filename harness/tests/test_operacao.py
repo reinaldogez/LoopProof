@@ -903,6 +903,7 @@ def test_a_aba_de_auditoria_mostra_o_relatorio_quando_termina(
 
 
 def test_o_relogio_de_quem_espera() -> None:
+    pytest.importorskip("PySide6")
     from operacao.ocupado import decorrido
 
     assert decorrido(0) == "0:00"
