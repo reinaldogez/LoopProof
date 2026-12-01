@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from operacao import rodada
+from operacao import prontidao, rodada
 from operacao.instalacao import Instalacao
 from operacao.ocupado import Ocupado
 
@@ -94,6 +94,11 @@ class AbaRodar(QWidget):
         self.parar.setEnabled(False)
         self.parar.clicked.connect(self.interrompe)
 
+        self.sem_portao = QLabel()
+        self.sem_portao.setWordWrap(True)
+        self.sem_portao.setStyleSheet("color: #b3261e;")
+        self.mostra_a_prontidao()
+
         self.ocupado = Ocupado()
         self.saida = QPlainTextEdit()
         self.saida.setReadOnly(True)
@@ -132,6 +137,7 @@ class AbaRodar(QWidget):
 
         coluna = QVBoxLayout(self)
         coluna.addLayout(formulario)
+        coluna.addWidget(self.sem_portao)
         coluna.addLayout(botoes)
         coluna.addWidget(self.ocupado)
         coluna.addWidget(self.situacao)
@@ -149,11 +155,30 @@ class AbaRodar(QWidget):
                 self.so_laco.blockSignals(False)
                 return
         rodada.grava_so_laco(self.instalacao, ligado)
+        self.mostra_a_prontidao()
         self.situacao.setText(
             "Portão desligado: o laço commita sem verificar nada."
             if ligado
             else "Portão ligado."
         )
+
+    def mostra_a_prontidao(self) -> prontidao.Prontidao:
+        conferida = prontidao.confere(
+            self.instalacao.repositorio, self.instalacao.perfil()
+        )
+        self.sem_portao.setVisible(not conferida.pronta)
+        self.sem_portao.setText("" if conferida.pronta else conferida.aviso())
+        return conferida
+
+    def confirma_sem_portao(self, conferida: prontidao.Prontidao) -> bool:
+        """Iniciar com o portao sem nada a verificar e possivel, mas nunca sem saber."""
+        resposta = QMessageBox.question(
+            self,
+            "O portão não vai verificar nada",
+            f"{conferida.aviso()}\n\nCada iteração consome o limite de uso do plano. "
+            "Iniciar mesmo assim?",
+        )
+        return resposta == QMessageBox.StandardButton.Yes
 
     def explica_as_permissoes(self) -> None:
         QMessageBox.information(self, "Permissões do agente do laço", rodada.PERMISSOES)
@@ -177,6 +202,10 @@ class AbaRodar(QWidget):
         )
 
     def inicia(self) -> None:
+        # O perfil pode ter mudado desde que a aba abriu, pela aba Instalação ou a mão.
+        conferida = self.mostra_a_prontidao()
+        if not conferida.pronta and not self.confirma_sem_portao(conferida):
+            return
         pedido = self.pedido()
         ambiente = QProcessEnvironment.systemEnvironment()
         for nome, valor in pedido.ambiente().items():

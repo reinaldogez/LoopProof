@@ -277,6 +277,8 @@ def test_a_aba_rodar_mostra_a_saida_do_laco_com_a_feature_escolhida(
     )
     _aplicacao = QApplication.instance() or QApplication([])
     aba = AbaRodar(instalacao)
+    # O consumidor de teste nao tem solution: a aba pergunta, e aqui a resposta e sim.
+    monkeypatch.setattr(aba, "confirma_sem_portao", lambda _conferida: True)
     aba.iteracoes.setValue(2)
     aba.inicia()
     assert aba.processo.waitForFinished(30000)
