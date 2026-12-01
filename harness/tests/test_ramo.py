@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
+import ramo
 from ramo import (
+    TETO_DO_PUSH,
     RamoRecusado,
     atual,
     empurra,
@@ -101,3 +103,29 @@ def test_a_principal_do_remoto_vem_do_head_dele(repo: Path, tmp_path: Path) -> N
     _git(repo, "remote", "add", "origin", str(remoto))
     _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
     assert principal_do_remoto(repo, "origin") == "trunk"
+
+
+def test_o_push_nunca_pergunta_credencial_e_tem_teto(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    chamadas: list[dict[str, object]] = []
+    roda = subprocess.run
+
+    def push_que_demora(
+        argumentos: list[str], **opcoes: object
+    ) -> subprocess.CompletedProcess[str]:
+        if "push" not in argumentos:
+            return roda(argumentos, **opcoes)
+        chamadas.append(opcoes)
+        raise subprocess.TimeoutExpired(argumentos, TETO_DO_PUSH)
+
+    _git(repo, "switch", "-q", "-c", "laco/001-x")
+    monkeypatch.setattr(ramo.subprocess, "run", push_que_demora)
+    with pytest.raises(RamoRecusado, match="nao terminou"):
+        empurra(repo, "origin", ())
+    ambiente = chamadas[0]["env"]
+    assert isinstance(ambiente, dict)
+    assert ambiente["GIT_TERMINAL_PROMPT"] == "0"
+    assert ambiente["GCM_INTERACTIVE"] == "never"
+    assert chamadas[0]["stdin"] == subprocess.DEVNULL
+    assert chamadas[0]["timeout"] == TETO_DO_PUSH

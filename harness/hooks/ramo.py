@@ -12,6 +12,7 @@ explicita.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Sequence
 from fnmatch import fnmatchcase
@@ -20,6 +21,10 @@ from pathlib import Path
 MODOS = ("atual", "feature", "rodada")
 PUSHES = ("nunca", "fim-da-rodada")
 PREFIXO = "laco"
+TETO_DO_PUSH = 300
+# O git pergunta a senha no terminal, e o Git Credential Manager abre a janela de login; as
+# duas perguntas ficam desligadas, e a credencial que nao esta guardada vira erro.
+SEM_PERGUNTA = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
 
 
 class RamoRecusado(RuntimeError):
@@ -89,13 +94,30 @@ def prepara(
 
 
 def empurra(raiz: Path, remoto: str, protegidas: Sequence[str]) -> str:
-    """Envia a branch atual ao remoto; devolve o que dizer, ou levanta quando nao pode."""
+    """Envia a branch atual ao remoto; devolve o que dizer, ou levanta quando nao pode.
+
+    O push roda sem ninguem na frente: credencial que falta ou venceu tem de falhar na hora,
+    e nao abrir uma janela de login ou esperar uma senha que ninguem vai digitar.
+    """
     nome = atual(raiz)
     if not nome:
         raise RamoRecusado("o HEAD esta solto: nao ha branch para enviar")
     if protegida(nome, protegidas):
         raise RamoRecusado(f"a branch {nome} e protegida: o laco nunca envia para ela")
-    enviado = _git(raiz, "push", "--set-upstream", remoto, nome)
+    try:
+        enviado = subprocess.run(
+            ["git", "-C", str(raiz), "push", "--set-upstream", remoto, nome],
+            capture_output=True,
+            text=True,
+            stdin=subprocess.DEVNULL,
+            env={**os.environ, **SEM_PERGUNTA},
+            timeout=TETO_DO_PUSH,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as erro:
+        raise RamoRecusado(
+            f"o push de {nome} para {remoto} nao terminou em {TETO_DO_PUSH} s"
+        ) from erro
     if enviado.returncode != 0:
         raise RamoRecusado(
             f"o push de {nome} para {remoto} falhou: {enviado.stderr.strip()}"
