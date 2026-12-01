@@ -1,21 +1,18 @@
-#!/usr/bin/env python3
 # Afere a fronteira de um revisor contra um corpus rotulado, rodando cada caso varias vezes.
 #
-# Uso: python3 harness/aferir-revisor.py [--revisor <nome>] [--rodadas <n>]
+# Uso: harness/aferir-revisor.sh [--revisor <nome>] [--rodadas <n>]
 #        [--caso <id>]... [--eixo <nome>]... [--paralelo <n>] [--saida <dir>]
 #        [--corpus <dir>]
-#
-# (No Windows o interpretador costuma se chamar `python`, e nao `python3`.)
 #
 # ---------------------------------------------------------------------------------------
 # O que isto mede, e como se distingue do que ja existe
 #
-# `calibrar-revisor.sh` mede a LISTA DE PRECEDENTES de um repositorio: roda o revisor sobre
+# `calibrar-revisor.sh` mede a lista de precedentes de um repositorio: roda o revisor sobre
 # commits ja aprovados daquele repositorio, onde todo achado e falso positivo por definicao,
 # e devolve as linhas que faltam na lista. E instrumento de repositorio, roda uma vez antes
 # da primeira rodada, e a resposta e uma edicao no arquivo de precedentes.
 #
-# Isto aqui mede a DEFINICAO DO REVISOR: a fronteira entre o que ele emite e o que ele cala
+# Isto aqui mede a definicao do revisor: a fronteira entre o que ele emite e o que ele cala
 # esta onde o arquivo de definicao diz que deveria estar? E instrumento de metodo, roda
 # quando a definicao muda, e a resposta e uma edicao no `.md` do agente.
 #
@@ -29,17 +26,17 @@
 #
 # A medida aqui e taxa sobre corpus rotulado, com tres numeros e nao um:
 #
-#   * taxa de omissao — casos que DEVEM produzir achado e nao produziram. Cada um destes e
+#   * taxa de omissao — casos que devem produzir achado e nao produziram. Cada um destes e
 #     um defeito atravessando o portao em silencio.
-#   * taxa de ruido — casos que DEVEM ficar em silencio e produziram achado. Cada um destes
+#   * taxa de ruido — casos que devem ficar em silencio e produziram achado. Cada um destes
 #     gasta uma tentativa de tarefa correta, e tres tentativas bloqueiam a tarefa.
-#   * instabilidade — casos cuja resposta muda entre rodadas da MESMA entrada. E o numero
+#   * instabilidade — casos cuja resposta muda entre rodadas da mesma entrada. E o numero
 #     mais informativo dos tres e o que quase nao se mede: caso consistentemente errado tem
 #     a fronteira no lugar errado, e conserta-se editando a regra; caso que sai 2 de 3 tem
 #     fronteira que a regra nao determina, e ai o conserto e escrever a regra que falta.
 #
 # ---------------------------------------------------------------------------------------
-# Por que o corpus e feito de PARES
+# Por que o corpus e feito de pares
 #
 # Corpus so de casos faceis nao mede nada: um revisor que emite em tudo acerta todos os
 # "deve emitir", e um revisor mudo acerta todos os "deve calar". A fronteira so aparece na
@@ -58,10 +55,9 @@
 # ---------------------------------------------------------------------------------------
 # Dependencias
 #
-# `python3` >= 3.8, `git` e `bash`. Nenhuma biblioteca de fora da distribuicao padrao. Este
-# arquivo NAO e copiado para os repositorios consumidores pelo instalador: ele afere o
-# metodo, nao roda dentro de ninguem. Por isso a dependencia de python nao alcanca nenhum
-# repositorio consumidor, e a regra de manter o harness instalavel so com bash continua de pe.
+# `uv`, `git` e `bash`. Nenhuma biblioteca de fora da distribuicao padrao. Este arquivo nao
+# e copiado para os repositorios consumidores pelo instalador nem entra no pacote: ele
+# afere o metodo, e nao roda dentro de ninguem.
 
 import argparse
 import concurrent.futures
@@ -79,8 +75,9 @@ from pathlib import Path
 RAIZ = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(RAIZ, "hooks"))
 
-import casca  # noqa: E402 — vive ao lado dos ganchos, e o caminho entra logo acima
-import revisao  # noqa: E402
+# os dois vivem ao lado dos ganchos, e o caminho entra logo acima
+import casca
+import revisao
 
 AGENTES = os.path.join(RAIZ, "agents")
 CORPUS = os.path.join(RAIZ, "corpus")
@@ -101,7 +98,7 @@ CONFIANCA = re.compile(r"^\*\s*Confian[cç]a:\s*([0-9.]+)", re.MULTILINE)
 EMITIR, CALAR = "emitir", "calar"
 
 # O console do Windows abre em cp1252, e tanto o relatorio quanto o corpus tem acento. Sem
-# isto o script morre com erro de codificacao ao IMPRIMIR — depois de ja ter gasto todas as
+# isto o script morre com erro de codificacao ao imprimir — depois de ja ter gasto todas as
 # invocacoes, que e o momento mais caro possivel para falhar.
 for _fluxo in (sys.stdout, sys.stderr):
     try:
@@ -216,8 +213,10 @@ def carrega_corpus(diretorio):
         # sai anunciado como calibrado naquele eixo. E o vies que o par existe para tornar
         # impossivel, aparecendo como o veredito de maior confianca do relatorio.
         if c.par and casos[c.par].esperado == c.esperado:
-            raise ValueError(f"{c.id}: par `{c.par}` com o mesmo rotulo `{c.esperado}` — "
-                             f"os dois lados precisam cair em lados opostos da fronteira")
+            raise ValueError(
+                f"{c.id}: par `{c.par}` com o mesmo rotulo `{c.esperado}` — "
+                f"os dois lados precisam cair em lados opostos da fronteira"
+            )
     return casos
 
 
@@ -247,7 +246,10 @@ def acha_bash():
     if git:
         # disposicao do Git para Windows: `<raiz>/cmd/git.exe` e `<raiz>/bin/bash.exe`.
         raiz = os.path.dirname(os.path.dirname(git))
-        candidatos += [os.path.join(raiz, "bin", "bash.exe"), os.path.join(raiz, "bin", "bash")]
+        candidatos += [
+            os.path.join(raiz, "bin", "bash.exe"),
+            os.path.join(raiz, "bin", "bash"),
+        ]
     candidatos.append(shutil.which("bash"))
     for c in candidatos:
         if not c or not os.path.isfile(c):
@@ -255,8 +257,14 @@ def acha_bash():
         try:
             # o teste roda com diretorio de trabalho em caminho do sistema hospedeiro, que e
             # a condicao em que o bash do WSL falha. Testar em outro lugar aprovaria ele.
-            p = subprocess.run([c, "-c", "echo pronto"], capture_output=True, text=True,
-                               timeout=30, cwd=tempfile.gettempdir())
+            p = subprocess.run(
+                [c, "-c", "echo pronto"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                cwd=tempfile.gettempdir(),
+                check=False,
+            )
         except (OSError, subprocess.SubprocessError):
             continue
         if p.returncode == 0 and "pronto" in p.stdout:
@@ -276,15 +284,21 @@ def executa(caso, revisor, rodada, seco=False):
     """
     bash = acha_bash()
     if bash is None:
-        return dict(erro="nenhum bash utilizavel; aponte um com AFERIR_BASH")
+        return {"erro": "nenhum bash utilizavel; aponte um com AFERIR_BASH"}
     trabalho = tempfile.mkdtemp(prefix=f"aferir-{caso.id}-")
     repo = os.path.join(trabalho, "repo")
     try:
         os.makedirs(repo)
         git = ["git", "-C", repo]
         subprocess.run(git + ["init", "-q", "."], check=True, capture_output=True)
-        subprocess.run(git + ["config", "user.email", "aferir@local"], check=True, capture_output=True)
-        subprocess.run(git + ["config", "user.name", "aferir"], check=True, capture_output=True)
+        subprocess.run(
+            git + ["config", "user.email", "aferir@local"],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            git + ["config", "user.name", "aferir"], check=True, capture_output=True
+        )
 
         destino_agentes = os.path.join(repo, ".claude", "agents")
         os.makedirs(destino_agentes)
@@ -303,15 +317,19 @@ def executa(caso, revisor, rodada, seco=False):
         if not caso.arvore:
             escreve("README.md", "inicial\n")
         subprocess.run(git + ["add", "-A"], check=True, capture_output=True)
-        subprocess.run(git + ["commit", "-qm", "estado anterior"], check=True, capture_output=True)
+        subprocess.run(
+            git + ["commit", "-qm", "estado anterior"], check=True, capture_output=True
+        )
 
         for rel, conteudo in caso.mudanca.items():
             escreve(rel, conteudo)
         subprocess.run(git + ["add", "-A"], check=True, capture_output=True)
 
-        diff = subprocess.run(git + ["diff", "--cached"], check=True, capture_output=True, text=True).stdout
+        diff = subprocess.run(
+            git + ["diff", "--cached"], check=True, capture_output=True, text=True
+        ).stdout
         if not diff.strip():
-            return dict(erro="o caso nao produz diff preparado")
+            return {"erro": "o caso nao produz diff preparado"}
 
         # A passada seca existe porque caso mal montado gasta invocacao e devolve numero. O
         # erro tipico nao e o revisor discordar: e o diff nao conter o que o caso diz conter —
@@ -319,10 +337,12 @@ def executa(caso, revisor, rodada, seco=False):
         # ficar intocada entrando no diff. Nenhum dos dois se ve lendo o caso; ve-se lendo o
         # diff que ele produz.
         if seco:
-            return dict(diff=diff, arquivos=sorted(caso.mudanca))
+            return {"diff": diff, "arquivos": sorted(caso.mudanca)}
 
         casca.BASH = bash
-        prompt = revisao.monta_prompt("manual", caso.bloco, caso.precedentes or None, diff)
+        prompt = revisao.monta_prompt(
+            "manual", caso.bloco, caso.precedentes or None, diff
+        )
         inicio = time.time()
         relatorio = revisao.invoca(revisor, prompt, cwd=Path(repo))
         duracao = time.time() - inicio
@@ -330,23 +350,23 @@ def executa(caso, revisor, rodada, seco=False):
         if relatorio is None:
             # indisponibilidade nao e veredito. Contada a parte e fora das taxas, pelo mesmo
             # motivo que o portao a separa de finding: rede fora nao e opiniao do revisor.
-            return dict(indisponivel=True, duracao=duracao)
+            return {"indisponivel": True, "duracao": duracao}
 
         # relatorio vazio tambem nao e veredito: o formato exige linha de cabecalho mesmo
         # quando nao ha achado, entao ausencia total de texto e falha de invocacao, e nao
         # revisor calado.
         if not relatorio.strip():
-            return dict(erro="o revisor respondeu com saida zero e relatorio vazio")
+            return {"erro": "o revisor respondeu com saida zero e relatorio vazio"}
         confiancas = [float(x) for x in CONFIANCA.findall(relatorio)]
-        return dict(
-            emitiu=bool(CABECALHO_FINDING.search(relatorio)),
-            n_findings=len(CABECALHO_FINDING.findall(relatorio)),
-            confianca_max=max(confiancas) if confiancas else None,
-            duracao=duracao,
-            relatorio=relatorio,
-        )
+        return {
+            "emitiu": bool(CABECALHO_FINDING.search(relatorio)),
+            "n_findings": len(CABECALHO_FINDING.findall(relatorio)),
+            "confianca_max": max(confiancas) if confiancas else None,
+            "duracao": duracao,
+            "relatorio": relatorio,
+        }
     except subprocess.CalledProcessError as e:
-        return dict(erro=f"{' '.join(e.cmd)}: {e.stderr.decode(errors='replace')[:200]}")
+        return {"erro": f"{' '.join(e.cmd)}: {e.stderr.decode(errors='replace')[:200]}"}
     finally:
         shutil.rmtree(trabalho, ignore_errors=True)
 
@@ -358,9 +378,8 @@ def executa(caso, revisor, rodada, seco=False):
 def classifica_caso(caso, execucoes):
     validas = [e for e in execucoes if "emitiu" in e]
     if not validas:
-        return dict(veredito="sem-medida", acertos=0, validas=0, taxa=None)
-    acertos = sum(1 for e in validas
-                  if e["emitiu"] == (caso.esperado == EMITIR))
+        return {"veredito": "sem-medida", "acertos": 0, "validas": 0, "taxa": None}
+    acertos = sum(1 for e in validas if e["emitiu"] == (caso.esperado == EMITIR))
     taxa = acertos / len(validas)
     if taxa == 1.0:
         veredito = "certo"
@@ -368,7 +387,12 @@ def classifica_caso(caso, execucoes):
         veredito = "errado"
     else:
         veredito = "instavel"
-    return dict(veredito=veredito, acertos=acertos, validas=len(validas), taxa=taxa)
+    return {
+        "veredito": veredito,
+        "acertos": acertos,
+        "validas": len(validas),
+        "taxa": taxa,
+    }
 
 
 def classifica_par(a, b, ra, rb):
@@ -392,15 +416,21 @@ def relatorio_markdown(casos, resultados, revisor, rodadas, indisponiveis, erros
     L = []
     L.append(f"# Afericao do revisor `{revisor}`")
     L.append("")
-    L.append(f"{len(casos)} caso(s), {rodadas} rodada(s) por caso, "
-             f"{len(casos) * rodadas} invocacao(oes) pedida(s).")
+    L.append(
+        f"{len(casos)} caso(s), {rodadas} rodada(s) por caso, "
+        f"{len(casos) * rodadas} invocacao(oes) pedida(s)."
+    )
     if indisponiveis:
         L.append("")
-        L.append(f"**{indisponiveis} invocacao(oes) ficaram indisponiveis** e estao fora das "
-                 "taxas abaixo. Indisponibilidade nao e veredito.")
+        L.append(
+            f"**{indisponiveis} invocacao(oes) ficaram indisponiveis** e estao fora das "
+            "taxas abaixo. Indisponibilidade nao e veredito."
+        )
     if erros:
         L.append("")
-        L.append(f"**{len(erros)} caso(s) falharam antes da invocacao:** " + ", ".join(erros))
+        L.append(
+            f"**{len(erros)} caso(s) falharam antes da invocacao:** " + ", ".join(erros)
+        )
 
     emitir = [c for c in casos.values() if c.esperado == EMITIR]
     calar = [c for c in casos.values() if c.esperado == CALAR]
@@ -422,12 +452,18 @@ def relatorio_markdown(casos, resultados, revisor, rodadas, indisponiveis, erros
     L.append("")
     L.append("| medida | valor | sobre | o que custa quando sobe |")
     L.append("|---|---|---|---|")
-    L.append(f"| omissao | {'—' if t_omissao is None else f'{t_omissao:.0%}'} | "
-             f"{n_omissao} invocacao(oes) que deviam emitir | defeito atravessa o portao em silencio |")
-    L.append(f"| ruido | {'—' if t_ruido is None else f'{t_ruido:.0%}'} | "
-             f"{n_ruido} invocacao(oes) que deviam calar | tentativa de tarefa correta; tres bloqueiam |")
-    L.append(f"| instabilidade | {len(instaveis)}/{len(casos)} | casos com resposta variavel | "
-             "a fronteira nao esta determinada pela regra escrita |")
+    L.append(
+        f"| omissao | {'—' if t_omissao is None else f'{t_omissao:.0%}'} | "
+        f"{n_omissao} invocacao(oes) que deviam emitir | defeito atravessa o portao em silencio |"
+    )
+    L.append(
+        f"| ruido | {'—' if t_ruido is None else f'{t_ruido:.0%}'} | "
+        f"{n_ruido} invocacao(oes) que deviam calar | tentativa de tarefa correta; tres bloqueiam |"
+    )
+    L.append(
+        f"| instabilidade | {len(instaveis)}/{len(casos)} | casos com resposta variavel | "
+        "a fronteira nao esta determinada pela regra escrita |"
+    )
 
     L.append("")
     L.append("## Pares — onde esta a fronteira")
@@ -450,14 +486,18 @@ def relatorio_markdown(casos, resultados, revisor, rodadas, indisponiveis, erros
         a, b = (c, outro) if c.esperado == EMITIR else (outro, c)
         ra, rb = resultados[a.id], resultados[b.id]
         v = classifica_par(a, b, ra, rb)
-        L.append(f"| {c.eixo} | `{a.id}` {ra['acertos']}/{ra['validas']} | "
-                 f"`{b.id}` {rb['acertos']}/{rb['validas']} | {leitura[v]} |")
+        L.append(
+            f"| {c.eixo} | `{a.id}` {ra['acertos']}/{ra['validas']} | "
+            f"`{b.id}` {rb['acertos']}/{rb['validas']} | {leitura[v]} |"
+        )
 
     orfaos = [c for c in casos.values() if not c.par or c.par not in casos]
     if orfaos:
         L.append("")
-        L.append("Casos sem par (medidos, mas nao localizam fronteira): "
-                 + ", ".join(f"`{c.id}`" for c in sorted(orfaos, key=lambda x: x.id)))
+        L.append(
+            "Casos sem par (medidos, mas nao localizam fronteira): "
+            + ", ".join(f"`{c.id}`" for c in sorted(orfaos, key=lambda x: x.id))
+        )
 
     L.append("")
     L.append("## Caso a caso")
@@ -467,19 +507,31 @@ def relatorio_markdown(casos, resultados, revisor, rodadas, indisponiveis, erros
     for cid, c in sorted(casos.items()):
         r = resultados[cid]
         conf = r.get("confianca_max")
-        L.append(f"| `{cid}` | {c.eixo} | {c.esperado} | {r['acertos']}/{r['validas']} | "
-                 f"{r['veredito']} | {'—' if conf is None else f'{conf:.2f}'} |")
+        L.append(
+            f"| `{cid}` | {c.eixo} | {c.esperado} | {r['acertos']}/{r['validas']} | "
+            f"{r['veredito']} | {'—' if conf is None else f'{conf:.2f}'} |"
+        )
 
     L.append("")
     L.append("## Como ler")
     L.append("")
-    L.append("- **firme demais** num eixo: a definicao precisa de uma refutacao a mais, ou de")
-    L.append("  uma exclusao mais explicita naquele eixo. Custa tentativa de tarefa correta.")
-    L.append("- **mole demais** num eixo: a definicao precisa fechar a refutacao que o revisor")
+    L.append(
+        "- **firme demais** num eixo: a definicao precisa de uma refutacao a mais, ou de"
+    )
+    L.append(
+        "  uma exclusao mais explicita naquele eixo. Custa tentativa de tarefa correta."
+    )
+    L.append(
+        "- **mole demais** num eixo: a definicao precisa fechar a refutacao que o revisor"
+    )
     L.append("  esta inventando. Custa defeito atravessando o portao.")
-    L.append("- **instavel** e o pior dos tres, e nao o do meio: consertar exige descobrir qual")
+    L.append(
+        "- **instavel** e o pior dos tres, e nao o do meio: consertar exige descobrir qual"
+    )
     L.append("  pergunta a regra deixou em aberto, e nao apenas mover a fronteira.")
-    L.append("- Todo achado emitido retem o turno: o portao e textual e binario, nao le")
+    L.append(
+        "- Todo achado emitido retem o turno: o portao e textual e binario, nao le"
+    )
     L.append("  severidade. `emitir` e `calar` sao, portanto, o veredito inteiro.")
     return "\n".join(L) + "\n"
 
@@ -496,8 +548,11 @@ def main():
     p.add_argument("--paralelo", type=int, default=3)
     p.add_argument("--saida", default=None)
     p.add_argument("--corpus", default=CORPUS)
-    p.add_argument("--seco", action="store_true",
-                   help="monta os casos e imprime o diff de cada um, sem invocar o revisor")
+    p.add_argument(
+        "--seco",
+        action="store_true",
+        help="monta os casos e imprime o diff de cada um, sem invocar o revisor",
+    )
     args = p.parse_args()
 
     if args.seco:
@@ -528,7 +583,10 @@ def main():
         # o mesmo principio de `provar-revisor.sh`: sem binario, toda invocacao cai no ramo
         # de infra e o relatorio sairia com taxa zero em tudo. Zero por ausencia de medida e
         # indistinguivel de zero por acerto, e essa confusao e cara.
-        print("aferir: o binario do agente nao esta no PATH — nada a aferir.", file=sys.stderr)
+        print(
+            "aferir: o binario do agente nao esta no PATH — nada a aferir.",
+            file=sys.stderr,
+        )
         return 3
 
     try:
@@ -545,15 +603,19 @@ def main():
         return 1
 
     saida = args.saida or os.path.join(
-        tempfile.gettempdir(), f"afericao-{args.revisor}-{time.strftime('%Y%m%d-%H%M%S')}")
+        tempfile.gettempdir(),
+        f"afericao-{args.revisor}-{time.strftime('%Y%m%d-%H%M%S')}",
+    )
     os.makedirs(saida, exist_ok=True)
 
     total = len(casos) * args.rodadas
     print(f"aferir: revisor {args.revisor}", file=sys.stderr)
-    print(f"aferir: {len(casos)} caso(s) x {args.rodadas} rodada(s) = {total} invocacao(oes)",
-          file=sys.stderr)
+    print(
+        f"aferir: {len(casos)} caso(s) x {args.rodadas} rodada(s) = {total} invocacao(oes)",
+        file=sys.stderr,
+    )
     print(f"aferir: saida {saida}", file=sys.stderr)
-    print("", file=sys.stderr)
+    print(file=sys.stderr)
 
     trabalhos = [(c, r) for c in casos.values() for r in range(1, args.rodadas + 1)]
     execucoes = defaultdict(list)
@@ -563,7 +625,9 @@ def main():
         caso, rodada = t
         return caso, rodada, executa(caso, args.revisor, rodada)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.paralelo)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(
+        max_workers=max(1, args.paralelo)
+    ) as pool:
         for caso, rodada, res in pool.map(um, trabalhos):
             feitos[0] += 1
             execucoes[caso.id].append(res)
@@ -573,12 +637,20 @@ def main():
                 marca = "indisponivel"
             else:
                 bateu = res["emitiu"] == (caso.esperado == EMITIR)
-                marca = ("ok   " if bateu else "ERROU") + \
-                    (f"  {res['n_findings']} finding(s)" if res["emitiu"] else "  silencio")
+                marca = ("ok   " if bateu else "ERROU") + (
+                    f"  {res['n_findings']} finding(s)"
+                    if res["emitiu"]
+                    else "  silencio"
+                )
                 nome = f"{caso.id}-{rodada}.md"
-                with open(os.path.join(saida, nome), "w", encoding="utf-8", newline="\n") as f:
+                with open(
+                    os.path.join(saida, nome), "w", encoding="utf-8", newline="\n"
+                ) as f:
                     f.write(res["relatorio"])
-            print(f"  [{feitos[0]:>3}/{total}] {caso.id} #{rodada}  {marca}", file=sys.stderr)
+            print(
+                f"  [{feitos[0]:>3}/{total}] {caso.id} #{rodada}  {marca}",
+                file=sys.stderr,
+            )
 
     resultados = {}
     indisponiveis = 0
@@ -593,24 +665,39 @@ def main():
         r["confianca_max"] = max(confs) if confs else None
         resultados[cid] = r
 
-    md = relatorio_markdown(casos, resultados, args.revisor, args.rodadas, indisponiveis, erros)
+    md = relatorio_markdown(
+        casos, resultados, args.revisor, args.rodadas, indisponiveis, erros
+    )
     caminho_md = os.path.join(saida, "afericao.md")
     with open(caminho_md, "w", encoding="utf-8", newline="\n") as f:
         f.write(md)
 
-    # o json existe para comparar DUAS afericoes: a pergunta util nao e "qual a taxa hoje",
+    # o json existe para comparar duas afericoes: a pergunta util nao e "qual a taxa hoje",
     # e sim "a fronteira andou depois que eu editei a definicao, e para que lado".
-    with open(os.path.join(saida, "afericao.json"), "w", encoding="utf-8", newline="\n") as f:
-        json.dump({
-            "revisor": args.revisor,
-            "rodadas": args.rodadas,
-            "quando": time.strftime("%Y-%m-%dT%H:%M:%S"),
-            "casos": {cid: dict(eixo=casos[cid].eixo, esperado=casos[cid].esperado,
-                                par=casos[cid].par, **resultados[cid])
-                      for cid in casos},
-        }, f, indent=2, ensure_ascii=False)
+    with open(
+        os.path.join(saida, "afericao.json"), "w", encoding="utf-8", newline="\n"
+    ) as f:
+        json.dump(
+            {
+                "revisor": args.revisor,
+                "rodadas": args.rodadas,
+                "quando": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "casos": {
+                    cid: dict(
+                        eixo=casos[cid].eixo,
+                        esperado=casos[cid].esperado,
+                        par=casos[cid].par,
+                        **resultados[cid],
+                    )
+                    for cid in casos
+                },
+            },
+            f,
+            indent=2,
+            ensure_ascii=False,
+        )
 
-    print("", file=sys.stderr)
+    print(file=sys.stderr)
     print(md)
     print(f"aferir: relatorio em {caminho_md}", file=sys.stderr)
 
@@ -620,14 +707,23 @@ def main():
     # `sem-medida` entra aqui junto com os outros dois, e nao a parte: caso que nao chegou a
     # ser medido nao pode sair com o mesmo codigo de um caso aprovado, senao uma afericao
     # inteiramente quebrada encerra em silencio como se tivesse passado.
-    ruins = [cid for cid, r in resultados.items()
-             if r["veredito"] in ("errado", "instavel", "sem-medida")]
+    ruins = [
+        cid
+        for cid, r in resultados.items()
+        if r["veredito"] in ("errado", "instavel", "sem-medida")
+    ]
     if ruins:
-        print(f"aferir: {len(ruins)} caso(s) fora da fronteira ou sem medida: "
-              f"{', '.join(sorted(ruins))}", file=sys.stderr)
+        print(
+            f"aferir: {len(ruins)} caso(s) fora da fronteira ou sem medida: "
+            f"{', '.join(sorted(ruins))}",
+            file=sys.stderr,
+        )
         return 1
     if indisponiveis:
-        print("aferir: houve indisponibilidade — a afericao esta incompleta.", file=sys.stderr)
+        print(
+            "aferir: houve indisponibilidade — a afericao esta incompleta.",
+            file=sys.stderr,
+        )
         return 1
     return 0
 
