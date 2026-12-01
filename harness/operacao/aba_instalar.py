@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, Signal
@@ -21,18 +22,30 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QRadioButton,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 import instalar
-from operacao import baixa_gitleaks, dependencias, modelos, preparo, proposta, terminal
+from operacao import (
+    baixa_gitleaks,
+    dependencias,
+    modelos,
+    preparo,
+    prontidao,
+    pronto,
+    proposta,
+    terminal,
+)
 from operacao.dependencias import Estado
 from operacao.descoberta import descobre
+from operacao.instalacao import Instalacao
 from operacao.ocupado import Ocupado
 
 ENTRADA = preparo.HARNESS / "entrada.py"
@@ -45,7 +58,9 @@ EXPLICA_LUGAR = (
 
 
 class AbaInstalar(QWidget):
-    instalado = Signal(Path)
+    # O repositorio instalado e a frase que a aba Rodar mostra ao abrir; vazia no caminho
+    # detalhado, que nao conclui nada alem de instalar.
+    instalado = Signal(Path, str)
 
     def __init__(
         self, inicial: Path | None = None, parent: QWidget | None = None
@@ -74,6 +89,29 @@ class AbaInstalar(QWidget):
         linha = QHBoxLayout()
         linha.addWidget(self.caminho)
         linha.addWidget(escolher)
+
+        # O clique unico, antes do caminho detalhado, que continua abaixo para quem quiser.
+        self.deixar_pronto = QPushButton(pronto.ROTULO)
+        self.deixar_pronto.clicked.connect(self.deixa_pronto)
+        sobre_o_clique = QToolButton()
+        sobre_o_clique.setText("ⓘ")
+        sobre_o_clique.setToolTip(pronto.EXPLICA)
+        sobre_o_clique.clicked.connect(
+            lambda: QMessageBox.information(self, pronto.ROTULO, pronto.EXPLICA)
+        )
+        self.parar_a_proposta = QPushButton("Parar a proposta e ficar com o modelo")
+        self.parar_a_proposta.setVisible(False)
+        self.parar_a_proposta.clicked.connect(self._para_a_proposta)
+        um_clique = QHBoxLayout()
+        um_clique.addWidget(self.deixar_pronto)
+        um_clique.addWidget(sobre_o_clique)
+        um_clique.addWidget(self.parar_a_proposta)
+        um_clique.addStretch()
+        self.no_clique = False
+        self.propor_no_clique = False
+        self.proposta_parada = False
+        self.nota_do_clique = ""
+        self.saida_do_processo = ""
 
         self.situacao = QLabel()
         self.situacao.setWordWrap(True)
@@ -135,6 +173,7 @@ class AbaInstalar(QWidget):
 
         coluna = QVBoxLayout(self)
         coluna.addLayout(linha)
+        coluna.addLayout(um_clique)
         coluna.addWidget(self.situacao)
         coluna.addWidget(caixa_maquina)
         coluna.addWidget(self.caixa_perfil)
@@ -277,11 +316,12 @@ class AbaInstalar(QWidget):
                 "atualizar o reinstala como está nas abas abaixo."
             )
 
-    def _roda_a_proposta(self, sem_agente: bool) -> None:
-        if (
-            self.raiz is None
-            or self.processo.state() != QProcess.ProcessState.NotRunning
-        ):
+    def _roda_a_proposta(
+        self,
+        sem_agente: bool,
+        ao_terminar: Callable[[int], None] | None = None,
+    ) -> None:
+        if self.raiz is None or not self._livre():
             return
         argumentos = [
             str(ENTRADA),
@@ -298,12 +338,11 @@ class AbaInstalar(QWidget):
             if not sem_agente
             else "preenchendo os modelos com o que a descoberta achou…"
         )
-        self._ao_terminar = self._terminou_a_proposta
+        self._ao_terminar = ao_terminar or self._terminou_a_proposta
         self.ocupado.comeca(
             "Preenchendo os modelos" if sem_agente else "Propondo o perfil com o claude"
         )
-        self.processo.start(sys.executable, argumentos)
-        self._atualiza_o_botao()
+        self._comeca(argumentos)
 
     def _terminou_a_proposta(self, saida: int) -> None:
         if saida in preparo.SAIDAS_COM_ARQUIVOS:
@@ -365,6 +404,12 @@ class AbaInstalar(QWidget):
     def _atualiza_o_botao(self) -> None:
         self._mostra_pendencias(self.pendentes())
         self.instalar.setEnabled(self._pronto())
+        self.deixar_pronto.setEnabled(
+            self.raiz is not None
+            and preparo.instalador() is not None
+            and self._livre()
+            and not self.no_clique
+        )
 
     def instala(self) -> None:
         if not self._pronto() or self.raiz is None:
@@ -376,38 +421,169 @@ class AbaInstalar(QWidget):
             if motivo:
                 self.relato.appendPlainText(f"não instalei: {motivo}")
                 return
+        self._roda_o_instalador(self._terminou_a_instalacao)
+
+    def _roda_o_instalador(self, ao_terminar: Callable[[int], None]) -> None:
+        """Instala com o perfil que esta no repositorio, versionado ou desta maquina."""
+        assert self.raiz is not None
         # O instalador roda no mesmo Python desta janela, e nao pela casca `instalar.sh`: a
         # casca chama `uv run`, e pelo `uvx` o instalador mora no cache do `uv`, de onde o `uv`
         # se recusa a rodar projeto.
         self.relato.appendPlainText("instalando…")
-        self._ao_terminar = self._terminou_a_instalacao
+        self._ao_terminar = ao_terminar
         self.ocupado.comeca("Instalando")
-        self.processo.start(
-            sys.executable,
+        self._comeca(
             [
                 str(ENTRADA),
                 "instalar",
                 instalar.DO_REPOSITORIO,
                 self.raiz.as_posix(),
-            ],
+            ]
         )
-        self._atualiza_o_botao()
 
     def _terminou_a_instalacao(self, saida: int) -> None:
         if saida == 0 and self.raiz is not None:
             self.relato.appendPlainText("instalado; abrindo as abas de operação.")
-            self.instalado.emit(self.raiz)
+            self.instalado.emit(self.raiz, "")
             return
+        self._diz_que_a_instalacao_falhou(saida)
+
+    def _diz_que_a_instalacao_falhou(self, saida: int) -> None:
         self.relato.appendPlainText(
             f"a instalação falhou (saída {saida}); o motivo está nas linhas acima."
         )
 
+    # ---- o clique unico -------------------------------------------------------------------
+
+    def deixa_pronto(self) -> None:
+        """Perfil, gitleaks e instalacao agora; a proposta do `claude` depois, ja instalado."""
+        if self.raiz is None or not self._livre():
+            return
+        self.no_clique = True
+        self.nota_do_clique = ""
+        self.proposta_parada = False
+        existente = pronto.perfil_existente(self.raiz)
+        self.propor_no_clique = not existente
+        if existente:
+            self.relato.appendPlainText(
+                f"o repositório já tem perfil ({existente}); o clique instala com ele."
+            )
+        else:
+            arquivos = proposta.modelos(descobre(self.raiz))
+            motivo = preparo.grava(self.raiz, arquivos, preparo.Lugar.LOCAL)
+            if motivo:
+                self.relato.appendPlainText(f"não instalei: {motivo}")
+                self.no_clique = False
+                return
+            for nome, texto in arquivos.como_dicionario().items():
+                self.textos[nome].setPlainText(texto)
+            self.local.setChecked(True)
+            self.relato.appendPlainText(
+                "perfil escrito com o que a árvore mostra, só nesta máquina, em "
+                ".claude/harness/perfil-local/."
+            )
+        if pronto.precisa_do_gitleaks(
+            dependencias.confere(self.raiz, descobre(self.raiz))
+        ):
+            self._baixa_o_gitleaks()
+        self._roda_o_instalador(self._clique_instalou)
+
+    def _clique_instalou(self, saida: int) -> None:
+        if saida != 0:
+            # Sem instalacao nao ha perfil instalado a conferir: o clique para aqui.
+            self._diz_que_a_instalacao_falhou(saida)
+            self.no_clique = False
+            return
+        if not self.propor_no_clique:
+            self._conclui_o_clique(emite=True)
+            return
+        self.relato.appendPlainText(
+            "instalado com o perfil escrito a partir da árvore. Agora uma sessão do claude lê "
+            "o repositório e propõe um perfil melhor (uns 3 minutos); parar mantém o que já "
+            "está instalado."
+        )
+        self.parar_a_proposta.setVisible(True)
+        self._roda_a_proposta(sem_agente=False, ao_terminar=self._clique_propos)
+
+    def _para_a_proposta(self) -> None:
+        self.proposta_parada = True
+        self.processo.kill()
+
+    def _clique_propos(self, saida: int) -> None:
+        self.parar_a_proposta.setVisible(False)
+        self._terminou_a_proposta(saida)
+        if self.proposta_parada:
+            self.nota_do_clique = "A proposta do claude foi parada; ficou o perfil escrito a partir da árvore."
+        elif saida == 0 and self.raiz is not None:
+            motivo = preparo.grava(self.raiz, self._arquivos(), preparo.Lugar.LOCAL)
+            if not motivo:
+                self.nota_do_clique = "O perfil é o que a sessão do claude propôs."
+                self._roda_o_instalador(self._clique_reinstalou)
+                return
+            self.nota_do_clique = (
+                f"A proposta do claude não foi gravada ({motivo}); ficou o perfil escrito a "
+                "partir da árvore."
+            )
+        elif saida == preparo.SAIDA_COM_CITACAO:
+            # A proposta fica nas abas, com as linhas marcadas; ate ela ser limpa e instalada
+            # pelo botao Atualizar, vale o que ja esta instalado.
+            self.relato.appendPlainText(
+                "a proposta do claude cita o planejamento: limpe as linhas marcadas abaixo e "
+                "clique em Atualizar para ela valer; até lá vale o perfil escrito a partir da "
+                "árvore, que já está instalado."
+            )
+            self._conclui_o_clique(emite=False)
+            return
+        else:
+            motivo = pronto.motivo_sem_proposta(self.saida_do_processo, saida)
+            self.nota_do_clique = (
+                f"Sem a proposta do claude ({motivo}); ficou o perfil escrito a partir da "
+                "árvore."
+            )
+        self._conclui_o_clique(emite=True)
+
+    def _clique_reinstalou(self, saida: int) -> None:
+        if saida != 0:
+            # A primeira instalacao, com o modelo, continua no lugar.
+            self._diz_que_a_instalacao_falhou(saida)
+            self.nota_do_clique = (
+                "A reinstalação com a proposta do claude falhou; vale o que já estava "
+                "instalado."
+            )
+        self._conclui_o_clique(emite=saida == 0)
+
+    def _conclui_o_clique(self, emite: bool) -> None:
+        self.no_clique = False
+        if self.raiz is None:
+            return
+        raiz = self.raiz
+        conferida = prontidao.confere(raiz, Instalacao(raiz).perfil())
+        faltas = pronto.faltas_da_maquina(dependencias.confere(raiz, descobre(raiz)))
+        _, texto = pronto.conclusao(conferida, faltas, self.nota_do_clique)
+        self.relato.appendPlainText(texto)
+        # Sem emitir, a aba fica como esta: com citacao, a proposta marcada continua nas abas
+        # para ser limpa, e recarregar a trocaria pelo perfil instalado.
+        if emite:
+            self.carrega(raiz)
+            self.instalado.emit(raiz, texto)
+        else:
+            self._atualiza_o_botao()
+
     # ---- o processo -----------------------------------------------------------------------
+
+    def _livre(self) -> bool:
+        return self.processo.state() == QProcess.ProcessState.NotRunning
+
+    def _comeca(self, argumentos: list[str]) -> None:
+        self.saida_do_processo = ""
+        self.processo.start(sys.executable, argumentos)
+        self._atualiza_o_botao()
 
     def _le_o_processo(self) -> None:
         texto = bytes(self.processo.readAllStandardOutput().data()).decode(
             "utf-8", "replace"
         )
+        self.saida_do_processo += texto
         self.relato.appendPlainText(texto.rstrip("\n"))
 
     def _terminou(self, saida: int, _estado: QProcess.ExitStatus) -> None:

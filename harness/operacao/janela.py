@@ -17,12 +17,17 @@ from operacao.instalacao import Instalacao, acha
 
 
 class Janela(QMainWindow):
-    def __init__(self, instalacao: Instalacao, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, instalacao: Instalacao, aviso: str = "", parent: QWidget | None = None
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"LoopProof — {instalacao.repositorio.name}")
         self.resize(960, 640)
         abas = QTabWidget()
-        abas.addTab(AbaRodar(instalacao), "Rodar")
+        self.rodar = AbaRodar(instalacao)
+        if aviso:
+            self.rodar.recebe_aviso(aviso)
+        abas.addTab(self.rodar, "Rodar")
         abas.addTab(AbaTarefas(instalacao), "Tarefas")
         abas.addTab(AbaModelos(instalacao), "Modelos")
         abas.addTab(_rolavel(AbaRegras(instalacao)), "Regras de commit")
@@ -30,8 +35,16 @@ class Janela(QMainWindow):
         # Atualizar e reinstalar sao do pacote e do clone, que trazem o instalador; a copia
         # instalada no repositorio nao o traz.
         if preparo.instalador() is not None:
-            abas.addTab(_rolavel(AbaInstalar(instalacao.repositorio)), "Instalação")
+            instalar = AbaInstalar(instalacao.repositorio)
+            instalar.instalado.connect(self._volta_ao_rodar)
+            abas.addTab(_rolavel(instalar), "Instalação")
+        self.abas = abas
         self.setCentralWidget(abas)
+
+    def _volta_ao_rodar(self, _raiz: Path, aviso: str) -> None:
+        """Depois de reinstalar, a aba Rodar rele o perfil novo e mostra o que o clique disse."""
+        self.abas.setCurrentWidget(self.rodar)
+        self.rodar.recebe_aviso(aviso)
 
 
 class JanelaDeInstalacao(QMainWindow):
@@ -48,11 +61,11 @@ class JanelaDeInstalacao(QMainWindow):
         aba.instalado.connect(self._abre_a_operacao)
         self.setCentralWidget(_rolavel(aba))
 
-    def _abre_a_operacao(self, raiz: Path) -> None:
+    def _abre_a_operacao(self, raiz: Path, aviso: str) -> None:
         instalacao = acha(raiz)
         if instalacao is None:
             return
-        self.seguinte = Janela(instalacao)
+        self.seguinte = Janela(instalacao, aviso)
         self.seguinte.show()
         self.close()
 

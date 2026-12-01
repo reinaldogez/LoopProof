@@ -720,7 +720,7 @@ def test_a_aba_instalar_parte_do_modelo_e_instala_so_nesta_maquina(
     raiz = _consumidor_sem_harness(tmp_path)
     aba = _aba_instalar(monkeypatch, raiz)
     instalados: list[Path] = []
-    aba.instalado.connect(instalados.append)
+    aba.instalado.connect(lambda raiz, _aviso: instalados.append(raiz))
     assert "Repositório Spec Kit" in aba.situacao.text()
     assert not aba.instalar.isEnabled()
 

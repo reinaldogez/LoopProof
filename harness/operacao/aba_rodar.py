@@ -223,6 +223,13 @@ class AbaRodar(QWidget):
             else "Portão ligado."
         )
 
+    def recebe_aviso(self, aviso: str) -> None:
+        """O que a instalacao concluiu, com o perfil relido: ela pode te-lo trocado."""
+        self.mostra_a_prontidao()
+        self.mostra_o_progresso()
+        if aviso:
+            self.situacao.setText(aviso)
+
     def mostra_o_progresso(self) -> None:
         lido = rodada.resumo(self.instalacao, self.feature.currentText())
         self.progresso.setText(lido.linha)
