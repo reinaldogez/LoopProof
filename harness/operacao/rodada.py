@@ -10,7 +10,9 @@ from pathlib import Path
 
 import casca
 import limite
+import progresso
 from feature import VARIAVEL_FEATURE, FeatureNaoApontada, resolve
+from tarefas import ForaDoTemplate
 
 from operacao.instalacao import Instalacao
 
@@ -30,6 +32,8 @@ INICIO_ATINGIDO = re.compile(r"ralph: horário de início atingido")
 PAUSADO = re.compile(r"ralph: limite de uso \(([^)]*)\) — pausado até " + INSTANTE)
 RETOMANDO = re.compile(r"ralph: retomando a sessão")
 ALEM_DA_ESPERA = re.compile(r"ralph: limite de uso \(([^)]*)\) — reabre às " + INSTANTE)
+# O commit de uma tarefa e o bloqueio de outra: as duas mudam o progresso da feature.
+MUDOU_A_FILA = re.compile(r"^\s+✓ |^ralph: tarefa bloqueada")
 
 # O que cada saida do `ralph.sh` quer dizer, para quem le a tela e nao o codigo do laco.
 SIGNIFICADO_DA_SAIDA = {
@@ -61,6 +65,34 @@ def feature_apontada(raiz: Path) -> str:
         return diretorio.resolve().relative_to(raiz.resolve()).as_posix()
     except ValueError:
         return diretorio.as_posix()
+
+
+@dataclass(frozen=True)
+class Resumo:
+    """O progresso da feature para a tela: a linha sempre visivel e as fases recolhidas."""
+
+    linha: str
+    fases: tuple[str, ...] = ()
+
+
+def resumo(instalacao: Instalacao, feature: str) -> Resumo:
+    if not feature:
+        return Resumo("Nenhuma feature com tasks.md em specs/.")
+    try:
+        lido = progresso.da_feature(
+            instalacao.repositorio,
+            instalacao.repositorio / feature,
+            instalacao.perfil().manual,
+        )
+    except ForaDoTemplate as erro:
+        return Resumo(f"O tasks.md não segue o template do Spec Kit: {erro}")
+    except OSError as erro:
+        return Resumo(f"Não consegui ler o tasks.md: {erro}")
+    return Resumo(lido.linha(), tuple(lido.linhas_das_fases()))
+
+
+def mudou_a_fila(linha: str) -> bool:
+    return bool(MUDOU_A_FILA.search(linha))
 
 
 VARIAVEL_SO_LACO = "PERFIL_SO_LACO"

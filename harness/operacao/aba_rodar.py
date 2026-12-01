@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import QProcess, QProcessEnvironment, QTime, QTimer
+from PySide6.QtCore import QProcess, QProcessEnvironment, Qt, QTime, QTimer
 from PySide6.QtGui import QFontDatabase, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -45,6 +45,20 @@ class AbaRodar(QWidget):
         apontada = rodada.feature_apontada(instalacao.repositorio)
         if apontada:
             self.feature.setCurrentText(apontada)
+        self.progresso = QLabel()
+        self.progresso.setWordWrap(True)
+        self.ver_fases = QToolButton()
+        self.ver_fases.setText("Ver fases")
+        self.ver_fases.setCheckable(True)
+        self.ver_fases.setArrowType(Qt.ArrowType.RightArrow)
+        self.ver_fases.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.fases = QLabel()
+        self.fases.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+        self.fases.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.fases.setVisible(False)
+        self.ver_fases.toggled.connect(self.mostra_as_fases)
+        self.feature.currentTextChanged.connect(self.mostra_o_progresso)
+        self.mostra_o_progresso()
 
         self.iteracoes = QSpinBox()
         self.iteracoes.setRange(1, 99)
@@ -125,6 +139,11 @@ class AbaRodar(QWidget):
 
         formulario = QFormLayout()
         formulario.addRow("Feature", self.feature)
+        progresso = QHBoxLayout()
+        progresso.addWidget(self.progresso, stretch=1)
+        progresso.addWidget(self.ver_fases)
+        formulario.addRow("Progresso", progresso)
+        formulario.addRow("", self.fases)
         formulario.addRow("Teto de iterações", self.iteracoes)
         reprovacoes = QHBoxLayout()
         reprovacoes.addWidget(self.tentativas)
@@ -180,6 +199,18 @@ class AbaRodar(QWidget):
             "Portão desligado: o laço commita sem verificar nada."
             if ligado
             else "Portão ligado."
+        )
+
+    def mostra_o_progresso(self) -> None:
+        lido = rodada.resumo(self.instalacao, self.feature.currentText())
+        self.progresso.setText(lido.linha)
+        self.fases.setText("\n".join(lido.fases))
+        self.ver_fases.setEnabled(bool(lido.fases))
+
+    def mostra_as_fases(self, aberto: bool) -> None:
+        self.fases.setVisible(aberto)
+        self.ver_fases.setArrowType(
+            Qt.ArrowType.DownArrow if aberto else Qt.ArrowType.RightArrow
         )
 
     def grava_as_tentativas(self, teto: int) -> None:
@@ -260,7 +291,12 @@ class AbaRodar(QWidget):
             self.acompanha(linha)
 
     def acompanha(self, linha: str) -> None:
-        """A situacao da rodada segue o que o laco diz: espera comecando, acabando, ou alem."""
+        """A situacao da rodada segue o que o laco diz: espera comecando, acabando, ou alem.
+
+        O progresso da feature e relido quando o laco anuncia um commit ou um bloqueio.
+        """
+        if rodada.mudou_a_fila(linha):
+            self.mostra_o_progresso()
         espera = rodada.espera_que_comeca(linha, datetime.now())
         if espera is not None:
             self.espera = espera
@@ -279,6 +315,7 @@ class AbaRodar(QWidget):
 
     def terminou(self, saida: int, estado: QProcess.ExitStatus) -> None:
         self.ocupado.termina()
+        self.mostra_o_progresso()
         self.iniciar.setEnabled(True)
         self.parar.setEnabled(False)
         self.espera = None
