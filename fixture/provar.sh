@@ -34,8 +34,10 @@ inicio=$(date +%s)
 (
   cd "$foto/harness" || exit 1
   uv run --no-project --with pytest pytest -q tests 2>&1 | tail -1
+  # Sem PySide6 a rodada acima pula os testes de tela; esta roda cada arquivo que os tem.
+  # shellcheck disable=SC2046
   QT_QPA_PLATFORM=offscreen uv run --no-project --with pytest --with "PySide6>=6.8" \
-    pytest -q tests/test_operacao.py 2>&1 | tail -1
+    pytest -q $(grep -l PySide6 tests/test_*.py) 2>&1 | tail -1
   echo "pytest em $(( $(date +%s) - inicio )) s"
 ) > "$foto.pytest" 2>&1 &
 testes=$!
