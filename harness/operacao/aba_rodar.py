@@ -57,12 +57,28 @@ class AbaRodar(QWidget):
         self.fases.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.fases.setVisible(False)
         self.ver_fases.toggled.connect(self.mostra_as_fases)
+
+        # Rodar ate: o laco para no que foi pedido, e o teto de sessoes fica por baixo, com o
+        # valor tirado do que o pedido alcanca na fila.
+        self.lido: rodada.progresso.Progresso | None = None
+        self.ate = QComboBox()
+        for chave, rotulo in rodada.RODAR_ATE.items():
+            self.ate.addItem(rotulo, chave)
+        self.quantas = QSpinBox()
+        self.quantas.setRange(1, 99)
+        self.quantas.setValue(1)
+        self.teto = QLabel()
+        self.sobre_rodar_ate = QToolButton()
+        self.sobre_rodar_ate.setText("ⓘ")
+        self.sobre_rodar_ate.clicked.connect(
+            lambda: QMessageBox.information(
+                self, "Rodar até", self.sobre_rodar_ate.toolTip()
+            )
+        )
+        self.ate.currentIndexChanged.connect(self.mostra_o_teto)
+        self.quantas.valueChanged.connect(self.mostra_o_teto)
         self.feature.currentTextChanged.connect(self.mostra_o_progresso)
         self.mostra_o_progresso()
-
-        self.iteracoes = QSpinBox()
-        self.iteracoes.setRange(1, 99)
-        self.iteracoes.setValue(rodada.TETO_PADRAO)
 
         self.tentativas = QSpinBox()
         self.tentativas.setRange(1, rodada.TENTATIVAS_MAXIMO)
@@ -144,7 +160,13 @@ class AbaRodar(QWidget):
         progresso.addWidget(self.ver_fases)
         formulario.addRow("Progresso", progresso)
         formulario.addRow("", self.fases)
-        formulario.addRow("Teto de iterações", self.iteracoes)
+        rodar_ate = QHBoxLayout()
+        rodar_ate.addWidget(self.ate)
+        rodar_ate.addWidget(self.quantas)
+        rodar_ate.addWidget(self.teto)
+        rodar_ate.addWidget(self.sobre_rodar_ate)
+        rodar_ate.addStretch()
+        formulario.addRow("Rodar até", rodar_ate)
         reprovacoes = QHBoxLayout()
         reprovacoes.addWidget(self.tentativas)
         reprovacoes.addWidget(self.sobre_tentativas)
@@ -206,6 +228,20 @@ class AbaRodar(QWidget):
         self.progresso.setText(lido.linha)
         self.fases.setText("\n".join(lido.fases))
         self.ver_fases.setEnabled(bool(lido.fases))
+        self.lido = lido.lido
+        self.mostra_o_teto()
+
+    def mostra_o_teto(self) -> None:
+        ate = self.ate.currentData()
+        self.quantas.setEnabled(ate != rodada.ATE_FEATURE)
+        teto = self.teto_de_iteracoes()
+        self.teto.setText(f"teto de {teto} {'sessão' if teto == 1 else 'sessões'}")
+        self.sobre_rodar_ate.setToolTip(rodada.explica_rodar_ate(teto))
+
+    def teto_de_iteracoes(self) -> int:
+        return rodada.teto_automatico(
+            self.lido, self.ate.currentData(), self.quantas.value()
+        )
 
     def mostra_as_fases(self, aberto: bool) -> None:
         self.fases.setVisible(aberto)
@@ -249,7 +285,9 @@ class AbaRodar(QWidget):
     def pedido(self) -> rodada.Pedido:
         return rodada.Pedido(
             self.feature.currentText(),
-            self.iteracoes.value(),
+            self.teto_de_iteracoes(),
+            ate=self.ate.currentData(),
+            quantas=self.quantas.value(),
             iniciar_em=(
                 self.horario.time().toString("HH:mm")
                 if self.com_horario.isChecked()
@@ -264,6 +302,8 @@ class AbaRodar(QWidget):
         conferida = self.mostra_a_prontidao()
         if not conferida.pronta and not self.confirma_sem_portao(conferida):
             return
+        # A fila pode ter andado fora da janela, e o teto sai do que ainda falta nela.
+        self.mostra_o_progresso()
         pedido = self.pedido()
         ambiente = QProcessEnvironment.systemEnvironment()
         for nome, valor in pedido.ambiente().items():
@@ -273,8 +313,9 @@ class AbaRodar(QWidget):
         self.linhas = rodada.Linhas()
         self.saida.clear()
         self.situacao.setText(
-            f"Rodando {pedido.feature or 'a feature apontada'}, "
-            f"até {pedido.iteracoes} iterações."
+            f"Rodando {pedido.feature or 'a feature apontada'} até "
+            f"{rodada.descreve_ate(pedido.ate, pedido.quantas)}, "
+            f"com teto de {pedido.iteracoes} sessões."
         )
         self.iniciar.setEnabled(False)
         self.parar.setEnabled(True)

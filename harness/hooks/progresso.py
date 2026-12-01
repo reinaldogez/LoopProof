@@ -86,6 +86,10 @@ class Progresso:
     def do_laco(self) -> int:
         return self.faltam - self.manuais
 
+    @property
+    def executaveis(self) -> int:
+        return self._soma("executaveis")
+
     def atual(self) -> Fase | None:
         """A primeira fase em que o laco ainda tem o que executar."""
         return next((f for f in self.fases if not f.fechada_para_o_laco), None)

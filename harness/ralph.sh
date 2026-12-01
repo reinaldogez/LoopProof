@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
 # Laço de execução da fila. Uma tarefa por iteração, processo novo a cada volta.
 #
-# Uso: ralph.sh [--iniciar-em HH:MM] [--espera-maxima 6h] [--retomar] [iterações]
+# Uso: ralph.sh [--ate-tarefas N | --ate-fases N] [--iniciar-em HH:MM] [--espera-maxima 6h]
+#               [--retomar] [iterações]
+#
+#   --ate-tarefas N        para depois de N tarefas commitadas nesta rodada.
+#   --ate-fases N          para quando as N primeiras fases que ainda tinham tarefa do laço ao
+#                          começar deixam de ter; tarefa manual e bloqueada não seguram a fase.
+#                          Sem nenhuma das duas, o laço vai até a fila do laço acabar.
+#   iterações              o teto de sessões, por baixo de tudo (padrão 8): uma reprovação gasta
+#                          uma sessão sem concluir tarefa.
 #
 #   --iniciar-em HH:MM     espera no próprio processo até o horário local e então começa; as
 #                          pré-condições rodam antes da espera, para a falha aparecer já.
@@ -25,6 +33,8 @@ max=8
 iniciar_em=""
 espera_maxima="6h"
 retomar=0
+ate_tarefas=""
+ate_fases=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --iniciar-em) iniciar_em="${2:-}"; shift 2 || shift ;;
@@ -32,11 +42,25 @@ while [ $# -gt 0 ]; do
     --espera-maxima) espera_maxima="${2:-}"; shift 2 || shift ;;
     --espera-maxima=*) espera_maxima="${1#*=}"; shift ;;
     --retomar) retomar=1; shift ;;
-    -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --ate-tarefas) ate_tarefas="${2:-}"; shift 2 || shift ;;
+    --ate-tarefas=*) ate_tarefas="${1#*=}"; shift ;;
+    --ate-fases) ate_fases="${2:-}"; shift 2 || shift ;;
+    --ate-fases=*) ate_fases="${1#*=}"; shift ;;
+    -h|--help) sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) echo "ralph: opção desconhecida: $1 (veja ralph.sh --help)" >&2; exit 1 ;;
     *) max="$1"; shift ;;
   esac
 done
+for pedido in "$ate_tarefas" "$ate_fases"; do
+  case "$pedido" in
+    ''|[1-9]|[1-9][0-9]|[1-9][0-9][0-9]) ;;
+    *) echo "ralph: --ate-tarefas e --ate-fases pedem um número de 1 a 999, não '$pedido'." >&2; exit 1 ;;
+  esac
+done
+if [ -n "$ate_tarefas" ] && [ -n "$ate_fases" ]; then
+  echo "ralph: --ate-tarefas e --ate-fases não andam juntas: escolha uma." >&2
+  exit 1
+fi
 
 # shellcheck source=hooks/lib-profile.sh
 . "$here/hooks/lib-profile.sh"
@@ -367,6 +391,41 @@ audita_no_laco() {
 # ela fica para o primeiro commit.
 [ -z "$retomada" ] && audita_no_laco inicio
 
+# O que a rodada pediu, além do teto. As fases são fixadas aqui, pelo cabeçalho: contar "fases
+# fechadas" a cada volta pararia cedo demais quando uma tarefa bloqueada fecha uma fase que não
+# era a pedida, e nunca se a fila mudar de forma no meio.
+concluidas_na_rodada=0
+fases_pedidas=""
+if [ -n "$ate_fases" ]; then
+  if ! fases_pedidas="$(fila_fases_abertas 2>"$rascunho/fases.err" | head -n "$ate_fases")"; then
+    echo "ralph: não consegui ler as fases da fila — $(cat "$rascunho/fases.err")" >&2
+    exit 1
+  fi
+  if [ -n "$fases_pedidas" ]; then
+    echo "ralph: a rodada vai até o fim de:"
+    printf '%s\n' "$fases_pedidas" | sed 's/^## /  /'
+  fi
+elif [ -n "$ate_tarefas" ]; then
+  echo "ralph: a rodada vai até $ate_tarefas tarefa(s) commitada(s)."
+fi
+
+# pedido_atingido — 0, dizendo por quê, quando a rodada chegou ao que pediu.
+pedido_atingido() {
+  local abertas
+  if [ -n "$ate_tarefas" ] && [ "$concluidas_na_rodada" -ge "$ate_tarefas" ]; then
+    echo; echo "ralph: $concluidas_na_rodada tarefa(s) commitada(s), como pedido — a rodada para."
+    return 0
+  fi
+  if [ -n "$fases_pedidas" ]; then
+    abertas="$(fila_fases_abertas 2>/dev/null)" || return 1
+    if ! printf '%s\n' "$fases_pedidas" | grep -qxF -f - <(printf '%s\n' "$abertas"); then
+      echo; echo "ralph: as fases pedidas não têm mais tarefa do laço — a rodada para."
+      return 0
+    fi
+  fi
+  return 1
+}
+
 # roda_sessao nova|retomada — abre a sessão da iteração, ou retoma a mesma pelo id, com a mesma
 # configuração e o mesmo contrato. Cada parte vai também para um arquivo próprio: o fim e o
 # limite de uso se leem da parte que acabou de rodar, e o log da sessão acumula todas.
@@ -398,6 +457,7 @@ roda_sessao() {
 }
 
 for i in $(seq 1 "$max"); do
+  pedido_atingido && exit 0
   if [ "$i" -eq 1 ] && [ -n "$retomada" ]; then
     # A retomada pedida: a tarefa, a sessão e os logs são os da sessão que parou no limite.
     tarefa="$(printf '%s\n' "$retomada" | sed -n '1p')"
@@ -709,7 +769,9 @@ for i in $(seq 1 "$max"); do
   echo "  · log: ${log#"$repo_root"/}.jsonl"
   encerra_sessao commit "$(git -C "$repo_root" log -1 --pretty=%s)" "commit=$commit"
   bloqueou_na_anterior=0
+  concluidas_na_rodada=$((concluidas_na_rodada + 1))
   audita_no_laco commit "$tarefa"
 done
 
+pedido_atingido && exit 0
 echo; echo "ralph: teto de $max iterações atingido."

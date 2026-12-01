@@ -271,7 +271,10 @@ def test_a_aba_rodar_mostra_a_saida_do_laco_com_a_feature_escolhida(
 
     _feature(instalacao.repositorio, "001-calculadora")
     instalacao.laco.write_text(
-        '#!/usr/bin/env bash\necho "iteração 1 de $1 em $SPECIFY_FEATURE_DIRECTORY"\nexit 1\n',
+        "#!/usr/bin/env bash\n"
+        'echo "pedido: $*"\n'
+        'echo "iteração 1 de ${*: -1} em $SPECIFY_FEATURE_DIRECTORY"\n'
+        "exit 1\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -279,12 +282,18 @@ def test_a_aba_rodar_mostra_a_saida_do_laco_com_a_feature_escolhida(
     aba = AbaRodar(instalacao)
     # O consumidor de teste nao tem solution: a aba pergunta, e aqui a resposta e sim.
     monkeypatch.setattr(aba, "confirma_sem_portao", lambda _conferida: True)
-    aba.iteracoes.setValue(2)
+    aba.ate.setCurrentIndex(aba.ate.findData(rodada.ATE_TAREFAS))
+    aba.quantas.setValue(2)
     aba.inicia()
     assert aba.processo.waitForFinished(30000)
     QApplication.processEvents()
     aba.le_saida()
-    assert "iteração 1 de 2 em specs/001-calculadora" in aba.saida.toPlainText()
+    # A fila de teste nao segue o template: sem leitura, o teto e o de sempre.
+    assert f"pedido: --ate-tarefas 2 {rodada.TETO_PADRAO}" in aba.saida.toPlainText()
+    assert (
+        f"iteração 1 de {rodada.TETO_PADRAO} em specs/001-calculadora"
+        in aba.saida.toPlainText()
+    )
     assert "terminou com 1" in aba.situacao.text()
     assert aba.iniciar.isEnabled()
 

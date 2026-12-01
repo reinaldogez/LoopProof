@@ -37,7 +37,7 @@ MUDOU_A_FILA = re.compile(r"^\s+✓ |^ralph: tarefa bloqueada")
 
 # O que cada saida do `ralph.sh` quer dizer, para quem le a tela e nao o codigo do laco.
 SIGNIFICADO_DA_SAIDA = {
-    0: "fila concluída ou teto de iterações atingido",
+    0: "chegou ao que foi pedido, a fila acabou ou o teto de iterações foi atingido",
     1: "a rodada parou — tarefa bloqueada, pré-condição ou erro; o motivo está acima",
     2: "ambiente: API ou infraestrutura fora; o trabalho pode estar íntegro na árvore",
 }
@@ -69,10 +69,67 @@ def feature_apontada(raiz: Path) -> str:
 
 @dataclass(frozen=True)
 class Resumo:
-    """O progresso da feature para a tela: a linha sempre visivel e as fases recolhidas."""
+    """O progresso da feature para a tela: a linha sempre visivel e as fases recolhidas.
+
+    `lido` falta quando a fila nao pode ser lida, e a linha diz por que.
+    """
 
     linha: str
     fases: tuple[str, ...] = ()
+    lido: progresso.Progresso | None = None
+
+
+# Ate onde a rodada vai. O teto de iteracoes continua por baixo, como protecao.
+ATE_TAREFAS = "tarefas"
+ATE_FASES = "fases"
+ATE_FEATURE = "feature"
+RODAR_ATE = {
+    ATE_FASES: "o fim de N fases",
+    ATE_TAREFAS: "N tarefas",
+    ATE_FEATURE: "a feature acabar",
+}
+# Uma reprovacao gasta uma sessao sem concluir tarefa: tres sessoes por tarefa e o mesmo
+# folego do teto de reprovacoes padrao.
+SESSOES_POR_TAREFA = 3
+
+
+def descreve_ate(ate: str, quantas: int) -> str:
+    """`o fim de 2 fases`, `1 tarefa`, `a feature acabar`."""
+    if ate == ATE_FASES:
+        return f"o fim de {quantas} {'fase' if quantas == 1 else 'fases'}"
+    if ate == ATE_TAREFAS:
+        return f"{quantas} {'tarefa' if quantas == 1 else 'tarefas'}"
+    return RODAR_ATE[ATE_FEATURE]
+
+
+def tarefas_no_alcance(lido: progresso.Progresso, ate: str, quantas: int) -> int:
+    """Quantas tarefas o pedido alcanca, contando so as que o laco pode executar agora."""
+    if ate == ATE_TAREFAS:
+        return min(quantas, lido.executaveis)
+    if ate == ATE_FASES:
+        return sum(f.executaveis for f in lido.abertas_para_o_laco()[:quantas])
+    return lido.executaveis
+
+
+def teto_automatico(lido: progresso.Progresso | None, ate: str, quantas: int) -> int:
+    """Tres sessoes por tarefa alcancada; sem fila legivel, o teto de sempre."""
+    if lido is None:
+        return TETO_PADRAO
+    return max(1, SESSOES_POR_TAREFA * tarefas_no_alcance(lido, ate, quantas))
+
+
+def explica_rodar_ate(teto: int) -> str:
+    return (
+        "O laço faz uma tarefa da fila da feature escolhida por vez, cada uma numa sessão do "
+        "agente, e para quando chega ao que você escolheu: N tarefas commitadas, o fim de N "
+        "fases ou a feature inteira. Uma fase termina para o laço quando não resta nela "
+        "tarefa que ele possa fazer; manual e bloqueada ficam para uma pessoa.\n\n"
+        f"Por baixo há um teto de {teto} sessões, três por tarefa pedida, porque uma "
+        "reprovação gasta uma sessão sem concluir tarefa. O laço também para antes quando a "
+        "fila trava esperando uma pessoa, quando duas tarefas bloqueiam seguidas, quando o "
+        "limite de uso passaria da espera máxima, ou quando você aperta Parar. Rodar de novo "
+        "continua de onde parou."
+    )
 
 
 def resumo(instalacao: Instalacao, feature: str) -> Resumo:
@@ -88,7 +145,7 @@ def resumo(instalacao: Instalacao, feature: str) -> Resumo:
         return Resumo(f"O tasks.md não segue o template do Spec Kit: {erro}")
     except OSError as erro:
         return Resumo(f"Não consegui ler o tasks.md: {erro}")
-    return Resumo(lido.linha(), tuple(lido.linhas_das_fases()))
+    return Resumo(lido.linha(), tuple(lido.linhas_das_fases()), lido)
 
 
 def mudou_a_fila(linha: str) -> bool:
@@ -172,7 +229,8 @@ def significado(saida: int) -> str:
 class Pedido:
     """A rodada pedida. As regras de espera e de retomada sao do laco; a tela so as passa.
 
-    `espera_maxima` em horas; zero desliga a retomada automatica pelo limite de uso.
+    `espera_maxima` em horas; zero desliga a retomada automatica pelo limite de uso. `ate` e
+    `quantas` dizem onde a rodada para; `iteracoes` e o teto por baixo disso.
     """
 
     feature: str
@@ -180,12 +238,18 @@ class Pedido:
     iniciar_em: str = ""
     espera_maxima: int = ESPERA_MAXIMA_PADRAO
     retomar: bool = False
+    ate: str = ATE_FEATURE
+    quantas: int = 1
 
     def programa(self) -> str:
         return casca.interpretador()
 
     def opcoes(self) -> list[str]:
         opcoes = []
+        if self.ate == ATE_TAREFAS:
+            opcoes += ["--ate-tarefas", str(self.quantas)]
+        elif self.ate == ATE_FASES:
+            opcoes += ["--ate-fases", str(self.quantas)]
         if self.iniciar_em:
             opcoes += ["--iniciar-em", self.iniciar_em]
         if self.espera_maxima != ESPERA_MAXIMA_PADRAO:

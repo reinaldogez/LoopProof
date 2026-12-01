@@ -66,6 +66,10 @@ blocked_tasks() { _fila bloqueadas; }
 # `parada`; as seguintes explicam.
 fila_seleciona() { _fila seleciona; }
 
+# fila_fases_abertas — o cabecalho de cada fase em que o laco ainda tem o que executar, um por
+# linha. Manual e bloqueada esperam uma pessoa e nao seguram a fase.
+fila_fases_abertas() { _fila fases-abertas; }
+
 # fila_pendencias — o que faria o implement do Spec Kit parar para perguntar, uma pendencia por
 # linha; nao-zero quando houver alguma. Numa rodada sem humano, qualquer uma impede o comeco.
 fila_pendencias() { _fila pendencias; }

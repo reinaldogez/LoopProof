@@ -164,3 +164,73 @@ def test_a_aba_rodar_mostra_o_progresso_e_atualiza_no_commit(
     assert "1 de 11" in aba.progresso.text()
     aba.acompanha("  ✓ Corrige Triplicar")
     assert aba.progresso.text().startswith("Fase 4 de 9 (User Story 2) · 2 de 11")
+
+
+# ---- rodar ate ----------------------------------------------------------------------------
+
+
+def test_o_teto_e_tres_sessoes_por_tarefa_que_o_pedido_alcanca(
+    instalacao: Instalacao,
+) -> None:
+    lido = rodada.resumo(instalacao, "specs/001-calculadora").lido
+    assert lido is not None
+    # Executaveis: T004 a T011; T002 e manual e T003 esta bloqueada.
+    assert lido.executaveis == 8
+    assert rodada.teto_automatico(lido, rodada.ATE_FASES, 1) == 3
+    assert rodada.teto_automatico(lido, rodada.ATE_FASES, 2) == 9
+    assert rodada.teto_automatico(lido, rodada.ATE_TAREFAS, 5) == 15
+    assert rodada.teto_automatico(lido, rodada.ATE_TAREFAS, 50) == 24
+    assert rodada.teto_automatico(lido, rodada.ATE_FEATURE, 1) == 24
+    assert rodada.teto_automatico(None, rodada.ATE_FASES, 1) == rodada.TETO_PADRAO
+
+
+def test_sem_nada_para_o_laco_o_teto_fica_em_uma_sessao() -> None:
+    texto = FILA.read_text(encoding="utf-8").replace("- [ ] T", "- [X] T")
+    lido = progresso.calcula(le_fila(texto), (), ())
+    assert rodada.teto_automatico(lido, rodada.ATE_FEATURE, 1) == 1
+
+
+def test_o_pedido_vira_opcao_do_laco_e_a_feature_inteira_nao() -> None:
+    assert rodada.Pedido("", 9, ate=rodada.ATE_FASES, quantas=2).opcoes() == [
+        "--ate-fases",
+        "2",
+    ]
+    assert rodada.Pedido("", 9, ate=rodada.ATE_TAREFAS, quantas=4).opcoes() == [
+        "--ate-tarefas",
+        "4",
+    ]
+    assert rodada.Pedido("", 9, ate=rodada.ATE_FEATURE, quantas=4).opcoes() == []
+
+
+def test_a_frase_do_pedido_concorda_com_o_numero() -> None:
+    assert rodada.descreve_ate(rodada.ATE_FASES, 1) == "o fim de 1 fase"
+    assert rodada.descreve_ate(rodada.ATE_FASES, 3) == "o fim de 3 fases"
+    assert rodada.descreve_ate(rodada.ATE_TAREFAS, 1) == "1 tarefa"
+    assert rodada.descreve_ate(rodada.ATE_FEATURE, 7) == "a feature acabar"
+
+
+def test_a_aba_rodar_pede_ate_o_fim_de_uma_fase_e_mostra_o_teto(
+    instalacao: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_rodar import AbaRodar
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    aba = AbaRodar(instalacao)
+    assert aba.ate.currentData() == rodada.ATE_FASES
+    assert aba.quantas.value() == 1
+    assert aba.teto.text() == "teto de 3 sessões"
+    assert "teto de 3 sessões" in aba.sobre_rodar_ate.toolTip()
+    assert "manual e bloqueada ficam para uma pessoa" in aba.sobre_rodar_ate.toolTip()
+    pedido = aba.pedido()
+    assert (pedido.ate, pedido.quantas, pedido.iteracoes) == (rodada.ATE_FASES, 1, 3)
+
+    aba.ate.setCurrentIndex(aba.ate.findData(rodada.ATE_FEATURE))
+    assert not aba.quantas.isEnabled()
+    assert aba.teto.text() == "teto de 24 sessões"
+    assert "teto de 24 sessões" in aba.sobre_rodar_ate.toolTip()

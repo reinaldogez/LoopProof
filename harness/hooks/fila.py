@@ -14,6 +14,8 @@ Comandos:
     tentativa <id> <resumo>    conta uma tentativa; sai com 10 quando ela bloqueou a tarefa
     bloqueadas                 as tarefas bloqueadas, uma por linha
     seleciona                  executar <id> | concluida | parada, e as linhas que explicam
+    fases-abertas              as fases em que o laco ainda tem o que executar, uma por linha,
+                               na ordem do arquivo
     pendencias                 o que faria o implement parar para perguntar; sai com 1 se houver
     implement                  o comando que chama o implement na forma instalada
     commit-por-fora            os eventos do implement em que a extensao git do Spec Kit
@@ -72,6 +74,7 @@ import arvore
 import estado as estado_do_laco
 import mensagem
 import perfil
+import progresso
 import ramo
 from elegibilidade import Desfecho, seleciona
 from extensao_git import CONFIGURACAO, eventos_que_commitam
@@ -433,6 +436,14 @@ def _executa(argumentos: argparse.Namespace) -> int:
                 print(id_tarefa)
     elif nome == "seleciona":
         print("\n".join(_seleciona(contexto)))
+    elif nome == "fases-abertas":
+        lido = progresso.calcula(
+            contexto.fila(),
+            contexto.manuais,
+            contexto.estado.com_estado(estado_do_laco.BLOQUEADA),
+        )
+        for fase in lido.abertas_para_o_laco():
+            print(fase.titulo or progresso.SEM_FASE)
     elif nome == "pendencias":
         achados = pendencias(contexto.feature)
         for achado in achados:
