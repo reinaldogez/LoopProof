@@ -50,6 +50,21 @@ class AbaRodar(QWidget):
         self.iteracoes.setRange(1, 99)
         self.iteracoes.setValue(rodada.TETO_PADRAO)
 
+        self.tentativas = QSpinBox()
+        self.tentativas.setRange(1, rodada.TENTATIVAS_MAXIMO)
+        self.tentativas.setValue(instalacao.perfil().tentativas_teto)
+        # Digitando, so o numero pronto e gravado, e nao cada algarismo no caminho.
+        self.tentativas.setKeyboardTracking(False)
+        self.tentativas.valueChanged.connect(self.grava_as_tentativas)
+        self.sobre_tentativas = QToolButton()
+        self.sobre_tentativas.setText("ⓘ")
+        self.sobre_tentativas.setToolTip(rodada.TENTATIVAS)
+        self.sobre_tentativas.clicked.connect(
+            lambda: QMessageBox.information(
+                self, "Reprovações por tarefa", rodada.TENTATIVAS
+            )
+        )
+
         self.so_laco = QCheckBox("Só o laço, sem o harness")
         self.so_laco.setChecked(instalacao.perfil().so_laco)
         self.so_laco.setToolTip(rodada.SEM_O_PORTAO)
@@ -111,6 +126,11 @@ class AbaRodar(QWidget):
         formulario = QFormLayout()
         formulario.addRow("Feature", self.feature)
         formulario.addRow("Teto de iterações", self.iteracoes)
+        reprovacoes = QHBoxLayout()
+        reprovacoes.addWidget(self.tentativas)
+        reprovacoes.addWidget(self.sobre_tentativas)
+        reprovacoes.addStretch()
+        formulario.addRow("Reprovações por tarefa", reprovacoes)
         formulario.addRow("", self.so_laco)
         inicio = QHBoxLayout()
         inicio.addWidget(self.com_horario)
@@ -160,6 +180,13 @@ class AbaRodar(QWidget):
             "Portão desligado: o laço commita sem verificar nada."
             if ligado
             else "Portão ligado."
+        )
+
+    def grava_as_tentativas(self, teto: int) -> None:
+        rodada.grava_tentativas(self.instalacao, teto)
+        self.situacao.setText(
+            f"Uma tarefa fica bloqueada para uma pessoa olhar depois de {teto} "
+            f"{'reprovação' if teto == 1 else 'reprovações'} do portão."
         )
 
     def mostra_a_prontidao(self) -> prontidao.Prontidao:

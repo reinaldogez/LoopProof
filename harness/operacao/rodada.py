@@ -108,6 +108,30 @@ def grava_so_laco(instalacao: Instalacao, ligado: bool) -> None:
         instalacao.grava({VARIAVEL_SO_LACO: "0"})
 
 
+VARIAVEL_TENTATIVAS = "PERFIL_TENTATIVAS_TETO"
+TENTATIVAS_MAXIMO = 20
+TENTATIVAS = (
+    "Quantas vezes o portão pode reprovar a mesma tarefa antes de ela ficar bloqueada para "
+    "uma pessoa olhar. Sem esse limite, uma tarefa que nunca passa ficaria em laço sendo "
+    "reprovada e consumiria todo o limite de uso do plano."
+)
+
+
+def grava_tentativas(instalacao: Instalacao, teto: int) -> None:
+    """Grava o teto de reprovacoes por tarefa, so quando ele difere do perfil declarado.
+
+    Gravar o que o perfil ja dava fixaria no bloco um padrao que pode mudar. Nao ha teto
+    infinito: sem ele, a tarefa que nunca passa consome o limite de uso inteiro.
+    """
+    if not 1 <= teto <= TENTATIVAS_MAXIMO:
+        raise ValueError(
+            f"reprovacoes por tarefa fora de 1..{TENTATIVAS_MAXIMO}: {teto}"
+        )
+    instalacao.grava({VARIAVEL_TENTATIVAS: None})
+    if instalacao.perfil().tentativas_teto != teto:
+        instalacao.grava({VARIAVEL_TENTATIVAS: str(teto)})
+
+
 def significado(saida: int) -> str:
     return SIGNIFICADO_DA_SAIDA.get(saida, "saída inesperada do laço")
 

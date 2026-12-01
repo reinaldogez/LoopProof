@@ -448,6 +448,52 @@ def test_religar_quando_o_perfil_declarado_desliga_grava_o_zero(
     assert perfil.escolhas(texto) == {"PERFIL_SO_LACO": "0"}
 
 
+def test_as_reprovacoes_por_tarefa_valem_para_o_portao(instalacao: Instalacao) -> None:
+    rodada.grava_tentativas(instalacao, 5)
+    assert instalacao.perfil().tentativas_teto == 5
+    texto = instalacao.arquivo_do_perfil.read_text(encoding="utf-8")
+    assert perfil.escolhas(texto) == {"PERFIL_TENTATIVAS_TETO": "5"}
+    # Voltar ao que o perfil declarado da tira a escolha, em vez de fixar o padrao.
+    rodada.grava_tentativas(instalacao, 3)
+    assert instalacao.perfil().tentativas_teto == 3
+    texto = instalacao.arquivo_do_perfil.read_text(encoding="utf-8")
+    assert perfil.escolhas(texto) == {}
+
+
+@pytest.mark.parametrize("teto", [0, -1, rodada.TENTATIVAS_MAXIMO + 1])
+def test_reprovacoes_sem_teto_nao_sao_aceitas(
+    instalacao: Instalacao, teto: int
+) -> None:
+    with pytest.raises(ValueError, match="reprovacoes por tarefa"):
+        rodada.grava_tentativas(instalacao, teto)
+    assert instalacao.perfil().tentativas_teto == 3
+
+
+def test_a_aba_rodar_mostra_e_grava_as_reprovacoes_por_tarefa(
+    instalacao: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication
+
+    from operacao.aba_rodar import AbaRodar
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    with instalacao.arquivo_do_perfil.open("a", encoding="utf-8") as arquivo:
+        arquivo.write("PERFIL_TENTATIVAS_TETO=4\n")
+    aba = AbaRodar(instalacao)
+    assert aba.tentativas.value() == 4
+    assert aba.tentativas.minimum() == 1
+    assert "limite de uso do plano" in aba.sobre_tentativas.toolTip()
+    aba.tentativas.setValue(2)
+    assert instalacao.perfil().tentativas_teto == 2
+    assert "depois de 2 reprovações" in aba.situacao.text()
+    aba.tentativas.setValue(1)
+    assert "depois de 1 reprovação do portão" in aba.situacao.text()
+
+
 # ---- regras de commit -------------------------------------------------------------------
 
 
