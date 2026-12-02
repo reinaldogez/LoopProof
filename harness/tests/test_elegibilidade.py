@@ -63,6 +63,19 @@ def test_bloqueada_na_fase_fundamental_para_tudo(
     assert selecao.bloqueios == {"T002": "motivo de T002"}
 
 
+def test_desbloqueada_volta_a_ser_a_da_vez(referencia: str, tmp_path: Path) -> None:
+    fila = le_fila(marca(referencia, "T001"))
+    estado = Estado(tmp_path / "estado.json")
+    estado.grava("T002", estado=BLOQUEADA, tentativas=3, bloqueio="motivo")
+    assert seleciona(fila, estado, frozenset()).desfecho is Desfecho.PARADA
+
+    estado.desbloqueia("T002")
+
+    selecao = seleciona(fila, Estado.carrega(tmp_path / "estado.json"), frozenset())
+    assert selecao.desfecho is Desfecho.EXECUTAR and selecao.tarefa is not None
+    assert selecao.tarefa.id == "T002"
+
+
 def test_bloqueada_com_a_proxima_da_mesma_historia_para(
     referencia: str, tmp_path: Path
 ) -> None:

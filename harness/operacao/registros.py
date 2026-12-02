@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import fluxo
-from estado import Estado, caminho
+from estado import BLOQUEADA, Estado, caminho
 from tarefas import ForaDoTemplate, le_fila
 
 # As linhas que o portao, a revisao e as guardas de commit escrevem no fluxo de erro do gancho.
@@ -49,6 +49,10 @@ class LinhaDaTarefa:
     tentativas: int
     bloqueio: str
     sessoes: list[Sessao] = field(default_factory=list)
+
+    @property
+    def bloqueada(self) -> bool:
+        return self.estado == BLOQUEADA
 
     @property
     def situacao(self) -> str:
@@ -99,6 +103,21 @@ def tarefas(raiz: Path, feature: str) -> list[LinhaDaTarefa]:
         )
         for t in fila.tarefas
     ]
+
+
+def desbloqueia(raiz: Path, feature: str, id_tarefa: str) -> str:
+    """Devolve ao laco a tarefa bloqueada; o retorno e a referencia do trabalho guardado dela.
+
+    Vazio quando o laco nao guardou nada da ultima sessao.
+    """
+    estado = Estado.carrega(caminho(raiz, (raiz / feature).name))
+    estado.desbloqueia(id_tarefa)
+    return estado.trabalho_guardado(id_tarefa)
+
+
+def recupera(referencia: str) -> str:
+    """O comando que traz para a arvore o trabalho guardado, sem commitar."""
+    return f"git cherry-pick --no-commit {referencia} && git reset -q"
 
 
 def linhas_dos_ganchos(texto: str) -> list[str]:

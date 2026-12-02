@@ -424,7 +424,8 @@ uv run .claude/harness/tela.py
 - **Tarefas:** as tarefas da feature com o estado do laço, as sessões de cada uma e a execução
   legível de cada sessão (o que o agente fez, o que o portão e os revisores decidiram); a
   sessão em andamento se atualiza sozinha. "Abrir a sessão no Claude Code" abre uma cópia dela
-  (`claude --resume <sessão> --fork-session`), sem tocar na original.
+  (`claude --resume <sessão> --fork-session`), sem tocar na original. "Desbloquear a tarefa"
+  devolve uma tarefa bloqueada ao laço (veja [Desbloquear uma tarefa](#desbloquear-uma-tarefa)).
 - **Modelos:** o modelo do agente do laço, dos dois revisores e da auditoria.
 - **Regras de commit:** como sai a mensagem do commit da tarefa (formato, id, tipo por seção ou
   fase, rodapés), com a prévia numa tarefa de exemplo; o autor e a assinatura; a branch dos
@@ -447,14 +448,17 @@ Depois de três reprovações, a tarefa fica bloqueada, e o desbloqueio é de um
 diz o motivo quando bloqueia, e a aba Tarefas o mostra na linha da tarefa.
 
 1. **Resolva a causa fora do laço:** corrija o código, o ambiente ou a própria tarefa no
-   `tasks.md`.
-2. **Recupere o trabalho guardado, se quiser partir dele.** O laço guarda o que a sessão deixou
-   na árvore e imprime o comando, no formato
-   `git cherry-pick --no-commit <referência> && git reset -q`.
-3. **Volte a tarefa para o laço** no arquivo `.claude/harness/estado/<feature>.json`: na entrada
-   da tarefa, troque `"estado": "bloqueada"` por `"estado": "em-andamento"`, ponha
-   `"tentativas": 0` e apague a linha `"bloqueio"`. A próxima rodada começa por ela. A lista
-   `"sessoes"` fica: é o índice dos logs das tentativas anteriores.
+   `tasks.md`. Sem isso, o laço reprova a tarefa de novo e gasta o limite de uso nisso.
+2. **Na aba Tarefas, selecione a tarefa e clique em "Desbloquear a tarefa".** Ela volta para o
+   laço aberta e com as tentativas zeradas, e a próxima rodada a executa na ordem da fila. As
+   sessões anteriores e os logs delas ficam.
+3. **Se quiser terminar a tarefa à mão, a partir do que a última sessão fez,** a aba mostra o
+   comando que traz o trabalho guardado de volta para a árvore, no formato
+   `git cherry-pick --no-commit <referência> && git reset -q`. Commite antes de soltar o laço:
+   ele não começa com a árvore suja.
+
+Sem a janela, o mesmo desbloqueio é uma edição no arquivo `.claude/harness/estado/<feature>.json`:
+na entrada da tarefa, apague as linhas `"estado"` e `"bloqueio"` e ponha `"tentativas": 0`.
 
 ---
 

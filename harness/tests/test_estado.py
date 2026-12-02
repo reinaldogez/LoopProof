@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from estado import (
     BLOQUEADA,
     EM_ANDAMENTO,
@@ -107,6 +109,34 @@ def test_desbloquear_preserva_as_sessoes(tmp_path: Path) -> None:
     estado.grava("T002", estado="pendente", tentativas=0)
 
     assert [s["sessao"] for s in Estado.carrega(arquivo).sessoes_de("T002")] == ["s1"]
+
+
+def test_desbloquear_volta_a_tarefa_aberta_e_sem_tentativas(tmp_path: Path) -> None:
+    arquivo = caminho(tmp_path, "001-x")
+    estado = Estado.carrega(arquivo)
+    estado.abre_sessao("T002", {"sessao": "s1"})
+    estado.fecha_sessao(
+        "T002", "s1", desfecho="bloqueada", trabalho_guardado="refs/harness/x"
+    )
+    assert estado.registra_tentativa("T002", "motivo", teto=1) is True
+
+    estado.desbloqueia("T002")
+
+    relido = Estado.carrega(arquivo)
+    assert relido.estado_de("T002") == ""
+    assert relido.tentativas_de("T002") == 0
+    assert relido.bloqueio_de("T002") == ""
+    assert [s["sessao"] for s in relido.sessoes_de("T002")] == ["s1"]
+    assert relido.trabalho_guardado("T002") == "refs/harness/x"
+
+
+def test_so_a_tarefa_bloqueada_e_desbloqueada(tmp_path: Path) -> None:
+    estado = Estado.carrega(caminho(tmp_path, "001-x"))
+    estado.grava("T002", estado=EM_ANDAMENTO)
+    with pytest.raises(ValueError, match="nao esta bloqueada"):
+        estado.desbloqueia("T002")
+    with pytest.raises(ValueError, match="nao esta bloqueada"):
+        estado.desbloqueia("T009")
 
 
 def test_a_sessao_parada_no_limite_e_a_retomavel(tmp_path: Path) -> None:

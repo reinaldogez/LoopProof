@@ -344,6 +344,7 @@ def com_sessoes(instalacao: Instalacao) -> Instalacao:
         "s1",
         inicio="2026-11-29T05:00:00-03:00",
         desfecho="bloqueada",
+        trabalho_guardado="refs/harness/bloqueadas/001-calculadora/T002/s1",
         log_fluxo=".claude/harness/logs/001-calculadora/T002/s1.jsonl",
         log_ganchos=".claude/harness/logs/001-calculadora/T002/s1.log",
     )
@@ -412,6 +413,47 @@ def test_a_aba_tarefas_mostra_a_ultima_sessao_da_tarefa_escolhida(
     assert aba.sessoes.count() == 1
     assert "review: sem findings" in aba.execucao.toPlainText()
     assert not aba.relogio.isActive()
+
+
+def test_a_aba_tarefas_desbloqueia_so_a_bloqueada_e_diz_como_recuperar(
+    com_sessoes: Instalacao, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("PySide6")
+    monkeypatch.setenv(
+        "QT_QPA_PLATFORM", os.environ.get("QT_QPA_PLATFORM", "offscreen")
+    )
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from operacao.aba_tarefas import AbaTarefas
+
+    _aplicacao = QApplication.instance() or QApplication([])
+    perguntas: list[str] = []
+
+    def confirma(*argumentos: object) -> QMessageBox.StandardButton:
+        perguntas.append(str(argumentos[2]))
+        return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", confirma)
+    aba = AbaTarefas(com_sessoes)
+    aba.feature.setCurrentText("specs/001-calculadora")
+    aba.recarrega()
+    aba.tabela.selectRow(0)
+    assert not aba.desbloquear.isEnabled()
+    aba.tabela.selectRow(1)
+    assert aba.desbloquear.isEnabled()
+
+    aba.desbloquear.click()
+
+    assert perguntas and perguntas[0].startswith("T002 bloqueou por: motivo")
+    assert [aba.tabela.item(1, c).text() for c in (1, 2, 3)] == ["aberta", "0", "1"]
+    assert not aba.desbloquear.isEnabled()
+    assert "T002 desbloqueada" in aba.situacao.text()
+    assert (
+        "git cherry-pick --no-commit refs/harness/bloqueadas/001-calculadora/T002/s1"
+        in aba.situacao.text()
+    )
+    estado = Estado.carrega(caminho(com_sessoes.repositorio, "001-calculadora"))
+    assert (estado.estado_de("T002"), estado.tentativas_de("T002")) == ("", 0)
 
 
 # ---- conversa ---------------------------------------------------------------------------

@@ -120,6 +120,26 @@ class Estado:
             registro.pop("bloqueio", None)
         self.salva()
 
+    def desbloqueia(self, id_tarefa: str) -> None:
+        """Devolve ao laco a tarefa bloqueada, como aberta e sem tentativas.
+
+        O desbloqueio e de uma pessoa: isto so registra que ela resolveu a causa. A tarefa volta
+        sem estado, e nao em andamento, porque nenhuma sessao a esta executando; a ordem da fila
+        decide quando ela roda. As sessoes ficam, porque sao o indice dos logs das tentativas.
+        """
+        if self.estado_de(id_tarefa) != BLOQUEADA:
+            raise ValueError(f"{id_tarefa} nao esta bloqueada")
+        registro = self.tarefas[id_tarefa]
+        registro.pop("estado", None)
+        registro.pop("bloqueio", None)
+        registro["tentativas"] = 0
+        self.salva()
+
+    def trabalho_guardado(self, id_tarefa: str) -> str:
+        """A referencia em que o laco guardou o que a ultima sessao da tarefa deixou, ou vazio."""
+        sessoes = self.sessoes_de(id_tarefa)
+        return str(sessoes[-1].get("trabalho_guardado", "")) if sessoes else ""
+
     def sessoes_de(self, id_tarefa: str) -> list[Sessao]:
         sessoes = self.registro(id_tarefa).get("sessoes", [])
         return list(sessoes) if isinstance(sessoes, list) else []

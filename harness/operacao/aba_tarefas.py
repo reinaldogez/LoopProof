@@ -27,6 +27,12 @@ from operacao import conversa, registros, rodada
 from operacao.instalacao import Instalacao
 
 COLUNAS = ("Tarefa", "Situação", "Tentativas", "Sessões", "Descrição")
+DESBLOQUEAR = (
+    "Devolve a tarefa bloqueada ao laço, aberta e com as tentativas zeradas. Faça isso depois "
+    "de resolver a causa — no código, no ambiente ou na própria tarefa no tasks.md —, ou o "
+    "laço vai reprová-la de novo e gastar o limite de uso nisso. As sessões anteriores e os "
+    "logs delas ficam."
+)
 # Enquanto a sessao escolhida nao termina, o painel relê o log neste intervalo.
 INTERVALO_AO_VIVO_MS = 2000
 
@@ -48,6 +54,10 @@ class AbaTarefas(QWidget):
         self.abrir = QPushButton("Abrir a sessão no Claude Code")
         self.abrir.setEnabled(False)
         self.abrir.clicked.connect(self.abre_conversa)
+        self.desbloquear = QPushButton("Desbloquear a tarefa")
+        self.desbloquear.setEnabled(False)
+        self.desbloquear.setToolTip(DESBLOQUEAR)
+        self.desbloquear.clicked.connect(self.desbloqueia)
         self.situacao = QLabel()
         self.situacao.setWordWrap(True)
         self.situacao.setTextInteractionFlags(
@@ -89,6 +99,7 @@ class AbaTarefas(QWidget):
         botoes = QHBoxLayout()
         botoes.addWidget(atualizar)
         botoes.addWidget(self.abrir)
+        botoes.addWidget(self.desbloquear)
         botoes.addStretch()
 
         coluna = QVBoxLayout(self)
@@ -116,6 +127,7 @@ class AbaTarefas(QWidget):
         self.tabela.resizeColumnsToContents()
         self.sessoes.clear()
         self.execucao.clear()
+        self.desbloquear.setEnabled(False)
 
     def tarefa_escolhida(self) -> registros.LinhaDaTarefa | None:
         linhas = self.tabela.selectionModel().selectedRows()
@@ -132,6 +144,7 @@ class AbaTarefas(QWidget):
         self.sessoes.clear()
         self.execucao.clear()
         tarefa = self.tarefa_escolhida()
+        self.desbloquear.setEnabled(tarefa is not None and tarefa.bloqueada)
         if tarefa is None:
             return
         self.sessoes.addItems([s.rotulo for s in tarefa.sessoes])
@@ -161,6 +174,35 @@ class AbaTarefas(QWidget):
         self.execucao.setPlainText(registros.execucao(sessao))
         if no_fim:
             barra.setValue(barra.maximum())
+
+    def desbloqueia(self) -> None:
+        """Devolve a tarefa bloqueada escolhida ao laco, depois de confirmar."""
+        tarefa = self.tarefa_escolhida()
+        if tarefa is None or not tarefa.bloqueada:
+            return
+        resposta = QMessageBox.question(
+            self,
+            "Desbloquear a tarefa",
+            f"{tarefa.id} bloqueou por: {tarefa.bloqueio}\n\n{DESBLOQUEAR}\n\nDesbloquear?",
+        )
+        if resposta != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            guardado = registros.desbloqueia(
+                self.instalacao.repositorio, self.feature.currentText(), tarefa.id
+            )
+        except (OSError, ValueError) as erro:
+            self.situacao.setText(f"Não desbloqueei {tarefa.id}: {erro}.")
+            return
+        self.recarrega()
+        texto = f"{tarefa.id} desbloqueada: volta para o laço na próxima rodada."
+        if guardado:
+            texto += (
+                " O trabalho da última sessão ficou guardado. Para terminar a tarefa à mão "
+                f"a partir dele: {registros.recupera(guardado)} — e commite antes de soltar "
+                "o laço, que não começa com a árvore suja."
+            )
+        self.situacao.setText(texto)
 
     def abre_conversa(self) -> None:
         """Abre a sessao escolhida numa conversa nova, depois de avisar do custo."""
