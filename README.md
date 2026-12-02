@@ -29,7 +29,10 @@ flowchart LR
 1. **O time planeja como já planeja**, com o Spec Kit: especificação, plano técnico e a lista
    de tarefas.
 2. **O LoopProof pega a próxima tarefa e abre uma sessão nova do agente só para ela.** Uma
-   tarefa por vez, cada uma começando do zero, sem carregar o cansaço nem os erros da anterior.
+   tarefa por vez, cada uma com o contexto limpo: o agente lê o plano do Spec Kit e o código
+   como estão agora, e a conversa da tarefa anterior — as tentativas, os erros, as hipóteses
+   descartadas — não ocupa a memória de trabalho do modelo nem puxa a decisão seguinte para o
+   mesmo engano.
 3. **Quando o agente diz que terminou, um portão automático confere o trabalho:** compila,
    confere o estilo do código, roda os testes, procura senha ou chave esquecida, mede o tamanho
    da mudança e pede a dois revisores — outros agentes de IA, com outra função — que leiam o
@@ -43,30 +46,56 @@ flowchart LR
    que lê arquivo, outra passa a aceitar o nome do arquivo de quem chama —, e nenhum revisor de
    uma tarefa só veria isso.
 
-Tudo se opera por uma janela: escolhe-se o repositório, um botão deixa tudo pronto, e a aba
-Rodar diz até onde ir — algumas tarefas, o fim de uma fase do plano ou a funcionalidade
+Tudo se opera por uma janela: escolhe-se o repositório, ela o prepara de uma vez, e a aba Rodar
+diz até onde ir — algumas tarefas, o fim de uma fase do plano ou a funcionalidade
 inteira. O laço pausa sozinho quando o limite de uso do plano do Claude acaba e retoma quando
 ele reabre.
+
+### E se o time não quiser o portão
+
+A aba Rodar tem a opção **"Só o laço, sem o harness"**. O laço continua fazendo uma tarefa por
+vez, cada uma numa sessão nova, mas ninguém confere nada depois do agente: nem build, nem
+testes, nem revisores. O que sobra é a verificação que o próprio agente faz, que é instrução e
+não comando executado. A janela pede confirmação antes de desligar o portão, e cada commit
+leva no fim a linha `Portao: desligado`, para quem lê o histórico saber que ele não passou por
+nenhuma verificação.
+
+```mermaid
+flowchart LR
+    A["Lista de tarefas<br/>do Spec Kit"] --> B["Próxima tarefa"]
+    B --> C["Sessão nova do agente,<br/>só para esta tarefa"]
+    C --> D{"O agente marcou<br/>a tarefa como feita?"}
+    D -- "sim" --> E["Commit sem conferência,<br/>marcado como sem portão"]
+    D -- "não" --> C
+    D -- "3 vezes sem marcar" --> F["Tarefa bloqueada,<br/>espera uma pessoa"]
+    E --> B
+```
+
+Serve ao time que já confere de outro jeito, por exemplo na revisão do pull request, e quer só
+a execução da lista. O time que já usa o commit automático da extensão git do Spec Kit pode
+deixar que ela faça o commit, e o laço só confere que saiu um commit por tarefa.
 
 ### Por que confiar no resultado
 
 - **O agente não tem permissão para fazer commit. Quem faz é o portão.** Por isso todo commit
   no histórico passou por todas as verificações, e dá para confiar no histórico sem reler cada
   mudança.
-- **Os revisores precisam se defender antes de acusar.** Um revisor de IA que reclama de tudo
-  é tão inútil quanto um que não reclama de nada: o time para de ler. Por isso, antes de
-  apontar um problema de segurança, o revisor é obrigado a escrever para si mesmo duas coisas —
-  o caminho concreto do ataque (quem, com qual entrada, consegue o quê) e o melhor argumento
-  de que aquilo é alarme falso — e só aponta o que sobrevive às duas, com pelo menos 80% de
-  confiança. É o que um bom revisor humano faz antes de barrar o trabalho de um colega. Quando
-  ainda assim erra, o time registra a exceção num arquivo de precedentes, e o revisor passa a
-  respeitá-la.
-- **Os revisores são medidos, não só confiados.** Cada um é testado contra pares de casos
-  quase idênticos, em que um lado deve ser apontado e o outro não — a mesma senha num arquivo
-  que vai para o repositório e num que não vai. O revisor de segurança acertou as 48
+- **Os revisores fazem autocrítica antes de acusar.** Um revisor de IA que reclama de tudo
+  é tão inútil quanto um que não reclama de nada: o time para de ler. Por isso a autocrítica é
+  obrigatória: antes de apontar um problema de segurança, o revisor escreve para si mesmo duas
+  coisas — o caminho concreto do ataque (quem, com qual entrada, consegue o quê) e o melhor
+  argumento de que aquilo é alarme falso — e só aponta o que sobrevive às duas, com pelo menos
+  80% de confiança. É o que um bom revisor humano faz antes de barrar o trabalho de um colega.
+  Quando ainda assim erra, o time registra a exceção num arquivo de precedentes, e o revisor
+  passa a respeitá-la.
+- **Os revisores são aferidos, não só confiados.** Aferir é o que se faz com uma balança:
+  pôr nela pesos conhecidos e conferir se ela marca o que deve. Aqui os pesos são pares de
+  casos quase idênticos, em que um lado deve ser apontado e o outro não — a mesma senha num
+  arquivo que vai para o repositório e num que não vai. Toda vez que a instrução de um revisor
+  muda, ele é aferido de novo. Na última aferição, o revisor de segurança acertou as 48
   avaliações (16 casos, três vezes cada), sem deixar passar nenhum problema e sem alarme
-  falso; o revisor de tarefa, 18 de 18; a auditoria acertou, nas duas rodadas, os três pares
-  de brechas que só aparecem com duas tarefas juntas.
+  falso; o revisor de tarefa, 18 de 18 (6 casos, três vezes cada); a auditoria acertou, nas
+  duas rodadas, os três pares de brechas que só aparecem com duas tarefas juntas.
 - **O próprio LoopProof é testado antes de tocar num projeto real.** Um repositório de prova
   atravessa cada decisão do portão — aprovar, reter, contar tentativa, bloquear, recusar o
   commit — em 779 verificações, sob duas configurações de time diferentes. E o laço já rodou
@@ -110,6 +139,63 @@ não há gate automático. O que existe é o produto (`harness/`), o lugar onde 
 | [CLAUDE.md](CLAUDE.md) | contrato de quem trabalha **neste** repositório |
 | [FATOS.md](FATOS.md) | fatos verificados do ambiente e decisões tomadas |
 | [HISTORICO-V1.md](HISTORICO-V1.md) | o que a v1 mediu, os defeitos que achou rodando e o que faltava quando ela fechou |
+
+### O portão por dentro
+
+O portão roda quando o agente encerra o turno, na ordem abaixo, e para na primeira etapa que
+reprova. A ordem é por custo: o que decide em milissegundos vem antes do que abre uma sessão de
+modelo. Cada reprovação devolve o erro ao agente na mesma sessão e conta uma tentativa; falha
+de infraestrutura (rede, Docker, tempo esgotado) libera o turno sem contar, porque não é culpa
+do agente.
+
+```mermaid
+flowchart TD
+    S["O agente encerra o turno"] --> E["Etapas do perfil:<br/>build e estilo"]
+    E --> T["Testes das suítes que a mudança alcança<br/>(na tarefa que escreve teste, o vermelho esperado)"]
+    T --> X{"A linha da tarefa<br/>tem o [X]?"}
+    X -- "não, 1ª vez" --> LX["Lembrete, sem contar tentativa"]
+    LX --> S
+    X -- "sim" --> P["Prepara o commit<br/>e mede o tamanho"]
+    P --> C["Comentário que cita o planejamento<br/>(T012, FR-003, US1)"]
+    C --> G["gitleaks: senha ou chave no que vai ser commitado"]
+    G --> R1["task-reviewer: o diff faz o que a tarefa pede,<br/>e só isso?"]
+    R1 --> R2["security-reviewer: o diff abre<br/>uma falha de segurança?"]
+    R2 --> K["Commit feito pelo portão"]
+    E & T & P & C & G & R1 & R2 -.->|reprovou| V["O erro volta ao agente;<br/>na 3ª tentativa a tarefa bloqueia"]
+    X -.->|"não, de novo"| V
+```
+
+Revisor que não responde (rede, limite de uso, tempo esgotado) não vira aprovação: o turno
+fica sem veredito, e o commit não sai. Depois do commit, o laço confere que o commit novo é o
+do portão; um commit que apareça por outro caminho é guardado à parte, a branch volta ao que
+era, e a rodada para.
+
+### A auditoria de segurança
+
+O revisor do portão lê o diff de uma tarefa. A auditoria lê o que várias tarefas fizeram
+juntas. Ela pode ser **acionada manualmente**, quando alguém clica em **Auditar agora** na aba
+Auditoria, ou **programada**, no ponto do laço que o perfil escolher. O padrão é só a manual,
+porque cada auditoria abre três sessões do modelo mais forte.
+
+```mermaid
+flowchart TD
+    B["Manual: Auditar agora,<br/>na aba Auditoria"] --> Q{"O que ler"}
+    L["Programada, no laço: checkpoint de fase,<br/>fim da feature ou a cada N tarefas"] --> Q
+    Q -- "acumulado (padrão)" --> A1["O que mudou desde a última auditoria limpa<br/>e o código antigo que isso alcança"]
+    Q -- "repositório" --> A2["O repositório inteiro<br/>(sempre, na primeira auditoria)"]
+    A1 & A2 --> AX["Três eixos, ao mesmo tempo"]
+    AX --> E1["audit-authz:<br/>quem pode o quê"]
+    AX --> E2["audit-input-flow: a entrada de fora<br/>até o ponto sensível"]
+    AX --> E3["audit-secrets-iac: segredos e<br/>infraestrutura, com o gitleaks"]
+    E1 & E2 & E3 --> D{"Algum eixo<br/>achou algo?"}
+    D -- "não" --> OK["Auditoria limpa: o próximo<br/>acumulado parte daqui"]
+    D -- "sim" --> CO["audit-consolidator junta<br/>num relatório único"]
+    CO --> RE["Manual: o relatório vai para quem a acionou.<br/>Programada: a rodada para, ou segue e o<br/>relatório fica para o time, como o perfil disser"]
+```
+
+Eixo que não termina não conta como "nada a sinalizar": a auditoria fica devendo, e a
+próxima rodada começa por ela. O achado que o time decide aceitar vai para o arquivo de
+precedentes, e só ele deixa de voltar.
 
 ---
 
