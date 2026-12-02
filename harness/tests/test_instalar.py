@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -329,6 +330,44 @@ def test_a_tela_de_operacao_vai_junto_e_fica_fora_do_git(repo: Path) -> None:
     assert (harness / "tela.py").is_file()
     assert (harness / "operacao" / "janela.py").is_file()
     assert _git(repo, "status", "--porcelain") == ""
+
+
+# A janela aberta da copia instalada, num processo proprio e so com o caminho de busca dela,
+# como o `uv run .claude/harness/tela.py` a abre: o clone nao pode emprestar um modulo que a
+# instalacao nao traz.
+ABRE_A_JANELA_INSTALADA = """\
+import sys
+from pathlib import Path
+
+harness = Path(sys.argv[1])
+sys.path[:0] = [str(harness / "hooks"), str(harness)]
+from PySide6.QtWidgets import QApplication
+
+from operacao.instalacao import acha
+from operacao.janela import Janela
+
+aplicacao = QApplication([])
+janela = Janela(acha(harness.parents[1]))
+print(janela.abas.count())
+"""
+
+
+@pytest.mark.usefixtures("ambiente")
+def test_a_tela_da_copia_instalada_abre_sem_o_instalador(repo: Path) -> None:
+    pytest.importorskip("PySide6")
+    assert instalar.main(["speckit", str(repo)]) == 0
+    harness = repo / ".claude" / "harness"
+    assert not (harness / "instalar.py").exists()
+    aberta = subprocess.run(
+        [sys.executable, "-I", "-c", ABRE_A_JANELA_INSTALADA, str(harness)],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+        timeout=120,
+        check=False,
+    )
+    assert aberta.returncode == 0, aberta.stderr
+    assert aberta.stdout.strip() == "5"
 
 
 @pytest.mark.usefixtures("ambiente")

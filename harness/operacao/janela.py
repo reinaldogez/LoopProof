@@ -8,7 +8,6 @@ from PySide6.QtWidgets import QMainWindow, QScrollArea, QTabWidget, QWidget
 
 from operacao import preparo
 from operacao.aba_auditoria import AbaAuditoria
-from operacao.aba_instalar import AbaInstalar
 from operacao.aba_modelos import AbaModelos
 from operacao.aba_regras import AbaRegras
 from operacao.aba_rodar import AbaRodar
@@ -33,8 +32,11 @@ class Janela(QMainWindow):
         abas.addTab(_rolavel(AbaRegras(instalacao)), "Regras de commit")
         abas.addTab(AbaAuditoria(instalacao), "Auditoria")
         # Atualizar e reinstalar sao do pacote e do clone, que trazem o instalador; a copia
-        # instalada no repositorio nao o traz.
+        # instalada no repositorio nao o traz, e a aba que o importa nem pode ser carregada
+        # ali.
         if preparo.instalador() is not None:
+            from operacao.aba_instalar import AbaInstalar
+
             instalar = AbaInstalar(instalacao.repositorio)
             instalar.instalado.connect(self._volta_ao_rodar)
             abas.addTab(_rolavel(instalar), "Instalação")
@@ -56,6 +58,8 @@ class JanelaDeInstalacao(QMainWindow):
         super().__init__(parent)
         self.setWindowTitle("LoopProof — instalar")
         self.resize(960, 720)
+        from operacao.aba_instalar import AbaInstalar
+
         self.seguinte: Janela | None = None
         aba = AbaInstalar(inicial)
         aba.instalado.connect(self._abre_a_operacao)
