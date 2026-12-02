@@ -117,9 +117,8 @@ as provas desta versão rodaram no Windows.
 
 ## Em detalhe
 
-> **Em revisão para a v2.** As seções 1 a 3 abaixo ainda misturam a v1 e a v2: a seção 1
-> está sendo reescrita para começar pela janela de um clique, e a 3 ainda descreve a fila
-> própria da v1, que a v2 não lê.
+> **Em revisão para a v2.** As seções 2 e 3 abaixo ainda misturam a v1 e a v2: a 2 cita
+> campos de perfil da v1, e a 3 ainda descreve a fila própria da v1, que a v2 não lê.
 
 Harness para rodar uma fila de tarefas através de um agente, sem humano no turno. Cada
 iteração é um processo novo que lê a fila do disco, executa **uma** tarefa e encerra; um
@@ -201,64 +200,184 @@ precedentes, e só ele deixa de voltar.
 
 ## 1. Como usar
 
-### Pré-requisitos
+### O que precisa existir antes
 
-| Ferramenta | Necessária? | Se faltar |
-|---|---|---|
-| `bash`, `git`, `awk`, `sed` | sim | nada roda |
-| `uv` | sim | o instalador não roda, o laço não começa e o portão **retém o turno**: portão, revisão, fila e instalador são Python |
-| `dotnet` | sim | o portão não tem o que executar |
-| `claude` no `PATH` | sim | o laço não roda, e o portão **retém o commit**: revisor sem veredito, por qualquer motivo, não commita; no limite de uso, o laço espera a reabertura e revisa de novo |
-| `gitleaks` | sim, por omissão | o portão **retém o turno**: nenhum commit fecha. Dispensá-lo é ato explícito, `PERFIL_GITLEAKS=0` com a razão escrita ao lado |
-| `timeout` | recomendada | sem ela o teto de tempo da revisão vem do Python, que encerra o `bash` mas pode deixar o revisor rodando |
+**Na máquina:**
 
-### Instalar num repositório
+- o [`uv`](https://docs.astral.sh/uv/getting-started/installation/), que baixa e abre o
+  LoopProof;
+- o Git; no Windows, o Git for Windows, que traz o Git Bash em que o laço roda;
+- o Claude Code (`claude`), com login feito num plano;
+- o SDK do .NET, porque hoje o portão só sabe compilar e testar .NET.
 
-```bash
-harness/instalar.sh --listar                          # perfis disponíveis
-harness/instalar.sh fcg-catalog /caminho/do/repo
+O `gitleaks` não precisa ser instalado à mão: a janela baixa a versão conferida para dentro da
+instalação.
+
+**No repositório:**
+
+- o Spec Kit iniciado (`specify init --here --integration claude`);
+- uma feature com o `tasks.md` gerado pelo `/speckit.tasks`;
+- a solution .NET, ou uma tarefa da fila que a crie.
+
+A janela confere a máquina e o Spec Kit do repositório antes de instalar, no quadro "O que a
+máquina e o repositório têm".
+Para o que faltar, ela mostra o comando de instalação deste sistema, que você lê e roda; ela não
+instala nada na máquina por conta própria.
+
+### Instalar e soltar a primeira rodada
+
+Num terminal, de qualquer pasta (no Windows, um PowerShell serve):
+
+```
+uvx --from git+https://github.com/reinaldogez/LoopProof@v2 loopproof
 ```
 
-Isso escreve, no repositório de destino:
+Da primeira vez o `uv` baixa o LoopProof e o PySide6 (uns 200 MB) e leva alguns minutos; das
+seguintes, abre em segundos. Nada é instalado no sistema: tudo fica no cache do `uv`.
 
-- `.claude/hooks/`, `.claude/agents/`, `.claude/skills/`, `.claude/ralph.sh`, `.claude/settings.json`
-- `.claude/perfil.sh` — **o único arquivo que muda de um repositório para outro**
-- `.claude/precedentes.md` — o que o revisor não deve reportar naquele repositório
-- `CLAUDE.md` = contrato de método + contrato daquele repositório (o anterior é preservado
-  como `CLAUDE.md.anterior`)
-- `.git/hooks/pre-commit` — a camada de não-vazamento
-- as entradas de exclusão local em `.git/info/exclude`
+1. **Em "Escolher pasta…", escolha a pasta raiz do repositório.** A janela mostra o que a
+   máquina e o repositório têm e o que falta.
+2. **Clique em "Deixar o loop pronto para rodar".** Ele escreve o perfil do repositório com o
+   que a árvore mostra (a solution, as suítes de teste, o `.editorconfig`), baixa o `gitleaks`
+   se faltar, instala e abre a aba Rodar. No meio, uma sessão do `claude` lê o repositório e
+   propõe um perfil melhor; ela leva uns 3 minutos e gasta limite de uso do plano. Se vier
+   limpa, a instalação é refeita com ela; sem `claude`, no limite de uso ou se você clicar em
+   "Parar a proposta e ficar com o modelo", fica o perfil escrito a partir da árvore.
+3. **Leia o ⓘ ao lado do botão: ele diz do que você abre mão em troca do clique.** O perfil
+   fica só nesta máquina, em `.claude/harness/perfil-local/`, fora do git, e o time não o revisa
+   no pull request. Você o revisa depois de instalado, e não antes, pela aba Instalação. Se o
+   repositório já tem perfil, o clique só instala com ele.
+4. **Leia o topo da aba Rodar antes de iniciar.** O que aparece ali:
+   - **"Pronto para rodar."**, ou a lista do que ainda falta na máquina;
+   - **em vermelho, "O portão não vai verificar nada"**, quando não há solution .NET ou falta
+     uma suíte declarada: o laço rodaria, mas sem nenhuma verificação;
+   - **o aviso de que o laço vai commitar direto na `main`**, quando a rodada começa nela (veja
+     [Em que branch o laço commita](#em-que-branch-o-laço-commita));
+   - **as tarefas que o `claude` julgou manuais**, cada uma com a razão, para você aceitar ou
+     recusar. O Spec Kit não tem marca de tarefa manual, e a sessão pode ter errado: até você
+     aceitar, o laço tenta executá-la. Aceita, ela fica para uma pessoa, e o laço a pula.
+5. **Escolha a feature e até onde ir, e clique em "Iniciar".** "Rodar até" aceita N tarefas, o
+   fim de N fases do plano ou a feature inteira. Para a primeira vez, uma tarefa basta para ver
+   o ciclo inteiro: a sessão, o portão, os revisores e o commit. A saída aparece ao vivo, e a
+   aba Tarefas mostra, por tarefa, cada sessão e o que o portão e os revisores decidiram.
 
-Nada disso é versionado no repositório de destino. A exclusão é local e estrutural.
+Cada iteração abre uma sessão do agente e gasta limite de uso do plano. Na única tarefa medida
+de ponta a ponta, a sessão com o portão e os dois revisores custou perto de US$ 0,70.
 
-### Antes da primeira rodada
+### O perfil versionado, para o time revisar
+
+Abaixo do clique, a aba Instalação tem o caminho detalhado, que serve quando o perfil deve ser
+do time. "Propor com o claude" (uma sessão, gasta limite de uso) ou "Começar do modelo" (sem
+sessão) preenchem os três arquivos do perfil: `perfil.sh`, `contrato.md` e `precedentes.md`.
+Eles ficam abertos para edição antes de instalar. Em seguida você escolhe onde o perfil mora:
+
+- **Só nesta máquina:** em `.claude/harness/perfil-local/`, fora do git, como no clique;
+- **Versionado em `.loopproof/`:** o time revisa o perfil no pull request, e todos rodam o mesmo.
+
+Depois de commitado o `.loopproof/`, quem instala no mesmo repositório usa o perfil do time: o
+clique só instala com ele, sem proposta. A seção [2](#2-o-perfil--o-que-varia-por-repositório)
+descreve cada campo do perfil.
+
+Sem janela, os mesmos dois passos pela linha de comando:
 
 ```bash
-harness/verificar-nao-vazamento.sh /caminho/do/repo   # varre o HEAD; se acusar, saneie em tarefa própria
-harness/medir-portao.sh /caminho/do/repo              # tempo de parede do portão contra o teto do gancho
-harness/calibrar-revisor.sh /caminho/do/repo <commit>... --precedentes <arquivo>
+uvx --from git+https://github.com/reinaldogez/LoopProof@v2 loopproof propor /caminho/do/repo /caminho/do/repo/.loopproof
+uvx --from git+https://github.com/reinaldogez/LoopProof@v2 loopproof instalar --do-repositorio /caminho/do/repo
 ```
 
-A calibração roda o revisor sobre commits **já entregues e aprovados**, duas vezes cada um —
-com e sem o arquivo de precedentes. Ali todo finding é falso positivo por definição, e a
-comparação das duas colunas diz quais linhas do arquivo são carregadas, quais nunca foram
-necessárias e quais estão escritas de um jeito que o revisor não reconhece. Só leitura: nada é
-escrito no repositório alvo, nem commit, nem ramo.
+O `propor` abre a sessão do `claude`; com `--sem-agente`, ele só escreve os modelos com o que a
+árvore mostra, e sai com 3 para dizer que não houve proposta.
 
-### Rodar o laço
+### O que fica no repositório, e como tirar
+
+**Nos commits**, só o código de cada tarefa e o `[X]` dela no `tasks.md`. Nada do harness entra
+no histórico.
+
+**Na pasta do repositório**, fora do git:
+
+- `.claude/harness/`: o laço, os ganchos, a janela, o perfil instalado, o estado do laço
+  (`estado/`) e os logs de cada sessão (`logs/`);
+- os seis agentes em `.claude/agents/`: os dois revisores do portão, os três eixos da auditoria
+  e o consolidador;
+- um bloco entre `# >>> harness` e `# <<< harness` no `.git/info/exclude`, que tira tudo isso
+  do `git status` só nesta cópia. Ele também lista o `.claude/settings.local.json`, o arquivo de
+  permissões locais do Claude Code, que o harness não escreve.
+
+**O que não é tocado:** nenhum gancho do git, nada no `.gitignore`, no `CLAUDE.md`, no
+`.claude/settings.json` nem em `.specify/`. O que o harness muda numa sessão chega só às
+sessões que o laço abre, pela linha de comando.
+
+**Fora do repositório**, as conversas de cada sessão ficam em `~/.claude/projects/`, como as de
+qualquer sessão do Claude Code.
+
+**Quando o laço guarda trabalho**, ele o guarda em referências do git sob `refs/harness/`: o
+trabalho de uma tarefa bloqueada, um commit que apareceu fora do portão ou uma alteração na
+instalação. `git for-each-ref refs/harness` as lista, e o laço diz, quando guarda, como
+recuperar.
+
+**Para tirar**, apague `.claude/harness/` e os seis agentes, e o bloco do `exclude`:
 
 ```bash
-cd /caminho/do/repo
-.claude/harness/ralph.sh 8                        # teto de 8 iterações
-.claude/harness/ralph.sh --iniciar-em 02:00 8     # espera até as 02:00 e começa
-.claude/harness/ralph.sh --espera-maxima 2h 8     # pausa no limite de uso por até 2 h (padrão 6h)
+sed -i '/^# >>> harness/,/^# <<< harness/d' .git/info/exclude
+```
+
+Com perfil versionado, o `.loopproof/` é do time e sai por commit, como qualquer arquivo.
+
+### Em que branch o laço commita
+
+**Na branch em que a rodada começa**, por padrão. O Spec Kit só cria branch por feature com a
+extensão `git`, então quem roda na `main` commita na `main`. A aba Rodar avisa isso antes de
+iniciar. Na aba Regras de commit dá para trocar:
+
+- **a branch dos commits:** a atual; uma por feature (`laco/<feature>`), criada na primeira
+  rodada e retomada nas seguintes; ou uma por rodada (`laco/<feature>/<data e hora>`);
+- **as branches protegidas:** padrões de nome, como `main` ou `release/*`, em que o laço se
+  recusa a começar;
+- **o push ao fim da rodada**, desligado por padrão. Ele nunca envia para uma branch protegida
+  e nunca pergunta senha nem abre janela de login: credencial que falta vira erro na hora, e a
+  rodada não fica parada esperando ninguém.
+
+Um commit por fase ou por história de usuário não é opção, de propósito. Cada commit do laço é
+uma tarefa verificada inteira: o portão reprovou, revisou e mediu aquele diff. Quem quer um
+commit por história na `main` faz o merge do pull request por squash, no fluxo normal do time.
+
+### Trabalho à mão junto do laço
+
+O harness só age nas sessões que o laço abre. Uma sessão do Claude Code aberta por uma pessoa no
+mesmo repositório não tem portão nem recusa de commit, e o `git commit` à mão funciona como
+sempre. Para alternar trabalho seu com o laço:
+
+- **Restrinja o `/speckit.implement` à tarefa**, por exemplo `/speckit.implement só a T003`.
+  Sozinho, ele implementa a feature inteira, e não sabe quais tarefas são manuais.
+- **Marque o `[X]` da tarefa feita e commite antes de soltar o laço.** O laço recusa começar
+  com a árvore suja e diz o que está pendente.
+- **Tarefa que é sempre de uma pessoa** fica manual: pelas sugestões da aba Rodar ou na lista
+  `PERFIL_MANUAL` do perfil. O laço a pula, e ela não segura a fase.
+- **O commit à mão não passa pelo portão.** Depois de um trecho feito à mão, uma auditoria
+  manual ("Auditar agora", na aba Auditoria) lê, no escopo padrão, o que mudou desde a última
+  auditoria limpa, inclusive esses commits.
+
+### Rodar pelo terminal
+
+O laço também roda sem a janela, de um Git Bash na raiz do repositório. Não o solte de dentro
+de uma sessão do agente: cada iteração já abre a sua.
+
+```bash
+.claude/harness/ralph.sh                          # até a fila do laço acabar, no teto de 8 sessões
+.claude/harness/ralph.sh --ate-tarefas 2          # para depois de 2 tarefas commitadas
+.claude/harness/ralph.sh --ate-fases 1 20         # até o fim da primeira fase, no teto de 20 sessões
+.claude/harness/ralph.sh --iniciar-em 02:00       # espera até as 02:00 e começa
+.claude/harness/ralph.sh --espera-maxima 2h       # pausa no limite de uso por até 2 h (padrão 6h)
 .claude/harness/ralph.sh --retomar                # continua a sessão que parou no limite de uso
+.claude/harness/ralph.sh --help                   # todas as opções
 ```
 
-Solte de um Git Bash, não de dentro de uma sessão do agente — cada iteração já abre a sua.
+O número no fim é o teto de sessões, por baixo de tudo: uma reprovação gasta uma sessão sem
+concluir tarefa. A janela calcula esse teto pelo que "Rodar até" alcança na fila; pelo terminal,
+o padrão é 8.
 
 O laço recusa começar com a árvore de trabalho suja (`RALPH_PERMITIR_SUJO=1` ignora), e para
-nomeando a tarefa se encontrar alguma bloqueada.
+nomeando a tarefa quando uma bloqueada segura o resto da fila.
 
 **Limite de uso do plano.** Toda sessão declara no fluxo de eventos o estado da janela de uso.
 Quando ela estoura, a sessão parada não é a tarefa falhando: o trabalho está na árvore, a tarefa
@@ -286,51 +405,56 @@ entre rodadas, não dispara nada; o revisor próprio do time é um agente com ou
 em `PERFIL_REVISORES`, e a reinstalação guarda em `.claude/harness/agentes-editados/` a cópia de
 um agente do harness editada à mão antes de restaurá-la.
 
-### Tela de operação
+### A janela, aba por aba
+
+O mesmo comando `uvx` da instalação abre a janela de um repositório já instalado, com o caminho
+dele no fim (`... loopproof /caminho/do/repo`). A cópia instalada também abre, de dentro do
+repositório, sem a aba Instalação:
 
 ```bash
-cd /caminho/do/repo
 uv run .claude/harness/tela.py
 ```
 
-Uma janela em PySide6 para quem opera, com quatro abas:
-
-- **Rodar** — escolhe a feature e o teto de iterações e solta o laço, com a saída ao vivo. A
-  feature viaja pela variável `SPECIFY_FEATURE_DIRECTORY` do Spec Kit: nada é escrito no
-  repositório. A caixa "Só o laço, sem o harness" grava `PERFIL_SO_LACO`, depois de mostrar o
-  que deixa de ser verificado. "Começar às" passa `--iniciar-em`; "Retomar quando o limite de
-  uso reabrir" e a espera máxima passam `--espera-maxima` (desmarcada, zero); "Continuar a
-  sessão parada no limite" passa `--retomar`. Enquanto o laço espera — o horário de início ou a
-  reabertura do limite —, a aba conta o tempo que falta, lido do que o próprio laço anuncia.
-- **Tarefas** — as tarefas da feature com o estado do laço, as sessões de cada uma e a execução
+- **Rodar:** a feature, o progresso por fase, "Rodar até", quantas reprovações uma tarefa
+  aguenta antes de bloquear, "Só o laço, sem o harness" (que pede confirmação e mostra o que
+  deixa de ser verificado), o horário de início, a retomada no limite de uso e a saída ao vivo.
+  Enquanto o laço espera — o horário de início ou a reabertura do limite —, a aba conta o tempo
+  que falta. A feature viaja pela variável `SPECIFY_FEATURE_DIRECTORY` do Spec Kit: nada é
+  escrito no repositório.
+- **Tarefas:** as tarefas da feature com o estado do laço, as sessões de cada uma e a execução
   legível de cada sessão (o que o agente fez, o que o portão e os revisores decidiram); a
-  sessão em andamento se atualiza sozinha. Uma sessão pode ser aberta no Claude Code numa cópia
+  sessão em andamento se atualiza sozinha. "Abrir a sessão no Claude Code" abre uma cópia dela
   (`claude --resume <sessão> --fork-session`), sem tocar na original.
-- **Modelos** — o modelo do agente do laço e dos dois revisores.
-- **Regras de commit** — como sai a mensagem do commit da tarefa (formato, id, tipo por seção
-  ou fase, rodapés), com a prévia numa tarefa de exemplo antes de gravar; o autor e a
-  assinatura; a branch dos commits, as branches protegidas e o push; o tamanho máximo do
-  commit de uma tarefa; o que nunca entra no commit; quem commita no modo só o laço. Um botão
-  confere a mensagem escolhida contra o gancho `commit-msg` do repositório antes de gravar.
+- **Modelos:** o modelo do agente do laço, dos dois revisores e da auditoria.
+- **Regras de commit:** como sai a mensagem do commit da tarefa (formato, id, tipo por seção ou
+  fase, rodapés), com a prévia numa tarefa de exemplo; o autor e a assinatura; a branch dos
+  commits, as protegidas e o push; o tamanho máximo do commit de uma tarefa; o que nunca entra
+  no commit; quem commita no modo só o laço. A mensagem escolhida pode ser conferida contra o
+  gancho `commit-msg` do repositório antes de gravar.
+- **Auditoria:** quando a auditoria programada roda, o que ela lê e o que o laço faz com um
+  achado; e "Auditar agora", a auditoria manual.
+- **Instalação:** só pelo `uvx` (ou por um clone deste repositório), porque é ela que traz o
+  instalador. Mostra a versão instalada e a oferecida, o perfil, e instala ou atualiza.
 
-A tela só lê e grava o perfil instalado, num bloco próprio no fim dele, que a reinstalação
-conserva; editar o perfil à mão dá o mesmo resultado. O PySide6 vem declarado
-no próprio script, e o `uv` o baixa uma vez (~200 MB) num ambiente isolado. O laço não depende
-da tela. No Linux, o Qt 6 pode pedir a biblioteca `xcb-cursor`: a tela avisa o comando de
-instalação antes de abrir.
-
-### Abrir uma conversa num repositório instalado
-
-Sessão que só pergunta, lê ou revisa não cumpre tarefa de fila, e o portão não tem turno a
-verificar. O vínculo por sessão já cobre isso sozinho — o marcador de turno é de quem o
-gravou, e o portão libera a conversa alheia com um aviso. Para a sessão que editou código e
-ainda assim não quer o portão, `RALPH_SEM_PORTAO=1` libera o turno sem rodar etapa nenhuma e
-sem tocar em marcador.
+A janela só lê e grava o perfil instalado, num bloco próprio no fim dele, que a reinstalação
+conserva; editar o perfil à mão dá o mesmo resultado. O laço não depende da janela. No Linux, o
+Qt 6 pode pedir a biblioteca `xcb-cursor`: a janela avisa o comando de instalação antes de
+abrir.
 
 ### Desbloquear uma tarefa
 
-Ato humano, e é só isto: ler a linha `Bloqueio:`, resolver a causa fora do laço, repor
-`Estado: pendente` e `Tentativas: 0`. A linha `Bloqueio:` some sozinha — é parte do estado.
+Depois de três reprovações, a tarefa fica bloqueada, e o desbloqueio é de uma pessoa. O laço
+diz o motivo quando bloqueia, e a aba Tarefas o mostra na linha da tarefa.
+
+1. **Resolva a causa fora do laço:** corrija o código, o ambiente ou a própria tarefa no
+   `tasks.md`.
+2. **Recupere o trabalho guardado, se quiser partir dele.** O laço guarda o que a sessão deixou
+   na árvore e imprime o comando, no formato
+   `git cherry-pick --no-commit <referência> && git reset -q`.
+3. **Volte a tarefa para o laço** no arquivo `.claude/harness/estado/<feature>.json`: na entrada
+   da tarefa, troque `"estado": "bloqueada"` por `"estado": "em-andamento"`, ponha
+   `"tentativas": 0` e apague a linha `"bloqueio"`. A próxima rodada começa por ela. A lista
+   `"sessoes"` fica: é o índice dos logs das tentativas anteriores.
 
 ---
 
