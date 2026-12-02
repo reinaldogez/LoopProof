@@ -3,7 +3,44 @@
 **Um agente de IA que programa sozinho, uma tarefa por vez, e um portão que não deixa entrar
 no histórico do projeto nada que não tenha provado que funciona.**
 
-### O problema
+## Sumário
+
+**Para entender o projeto** — sem precisar programar, em poucos minutos de leitura:
+
+- [O problema](#o-problema)
+- [Como funciona](#como-funciona)
+- [E se o time não quiser o portão](#e-se-o-time-não-quiser-o-portão)
+- [Por que confiar no resultado](#por-que-confiar-no-resultado)
+- [O que ele ainda não faz](#o-que-ele-ainda-não-faz)
+
+**Por dentro** — como o portão e a auditoria decidem, e quem são os agentes:
+
+- [O portão por dentro](#o-portão-por-dentro)
+- [A auditoria de segurança](#a-auditoria-de-segurança)
+- [Os agentes, um por um](#os-agentes-um-por-um): o que implementa, os dois revisores, os três
+  eixos da auditoria, o consolidador e [o arquivo de precedentes](#o-arquivo-de-precedentes)
+
+**Para usar** — quem vai instalar num repositório e rodar o laço:
+
+- [O que precisa existir antes](#o-que-precisa-existir-antes)
+- [Instalar e soltar a primeira rodada](#instalar-e-soltar-a-primeira-rodada)
+- [O perfil versionado, para o time revisar](#o-perfil-versionado-para-o-time-revisar)
+- [O que fica no repositório, e como tirar](#o-que-fica-no-repositório-e-como-tirar)
+- [Em que branch o laço commita](#em-que-branch-o-laço-commita)
+- [Trabalho à mão junto do laço](#trabalho-à-mão-junto-do-laço)
+- [Rodar pelo terminal](#rodar-pelo-terminal)
+- [A janela, aba por aba](#a-janela-aba-por-aba)
+- [Desbloquear uma tarefa](#desbloquear-uma-tarefa)
+- [O perfil: o que varia por repositório](#2-o-perfil--o-que-varia-por-repositório)
+- [Formato da fila](#3-formato-da-fila)
+
+**Para quem mantém o LoopProof:**
+
+- [O que há neste repositório](#em-detalhe)
+- [Histórico da v1](#4-histórico-da-v1)
+- [Quando o próximo repositório entrar](#5-quando-o-próximo-repositório-entrar)
+
+## O problema
 
 Agentes de código, como o Claude Code, já conseguem trabalhar horas sem ninguém olhando. O
 problema é o que eles entregam quando ninguém confere: tarefa dada como pronta com teste
@@ -13,7 +50,7 @@ pequenas e bem descritas; falta quem execute essa lista sem supervisão sem que 
 caia. O LoopProof é essa peça: executa a lista e confere cada tarefa antes de ela virar
 parte do projeto.
 
-### Como funciona
+## Como funciona
 
 ```mermaid
 flowchart LR
@@ -51,7 +88,7 @@ diz até onde ir — algumas tarefas, o fim de uma fase do plano ou a funcionali
 inteira. O laço pausa sozinho quando o limite de uso do plano do Claude acaba e retoma quando
 ele reabre.
 
-### E se o time não quiser o portão
+## E se o time não quiser o portão
 
 A aba Rodar tem a opção **"Só o laço, sem o harness"**. O laço continua fazendo uma tarefa por
 vez, cada uma numa sessão nova, mas ninguém confere nada depois do agente: nem build, nem
@@ -75,7 +112,7 @@ Serve ao time que já confere de outro jeito, por exemplo na revisão do pull re
 a execução da lista. O time que já usa o commit automático da extensão git do Spec Kit pode
 deixar que ela faça o commit, e o laço só confere que saiu um commit por tarefa.
 
-### Por que confiar no resultado
+## Por que confiar no resultado
 
 - **O agente não tem permissão para fazer commit. Quem faz é o portão.** Por isso todo commit
   no histórico passou por todas as verificações, e dá para confiar no histórico sem reler cada
@@ -101,7 +138,7 @@ deixar que ela faça o commit, e o laço só confere que saiu um commit por tare
   commit — em 779 verificações, sob duas configurações de time diferentes. E o laço já rodou
   com o agente de verdade, com custo e tempo medidos por tarefa.
 
-### O que ele ainda não faz
+## O que ele ainda não faz
 
 - **O portão só sabe compilar e testar projetos .NET.** Em outra linguagem o laço roda, mas a
   janela avisa em vermelho que o portão não vai verificar nada. Ensinar outras linguagens é o
@@ -195,6 +232,189 @@ flowchart TD
 Eixo que não termina não conta como "nada a sinalizar": a auditoria fica devendo, e a
 próxima rodada começa por ela. O achado que o time decide aceitar vai para o arquivo de
 precedentes, e só ele deixa de voltar.
+
+
+### Os agentes, um por um
+
+Um agente, aqui, é uma sessão do Claude Code com uma instrução própria e um papel só. O
+LoopProof usa sete. Um escreve o código; os outros seis só leem e julgam: dois revisores no
+portão, a cada tarefa, e quatro na auditoria de segurança. A instrução de cada um é um arquivo
+em [harness/agents/](harness/agents/), igual em todo repositório. O que muda de um repositório
+para outro chega a eles pelo [arquivo de precedentes](#o-arquivo-de-precedentes).
+
+**O que vale para os seis que julgam:**
+
+- **Só leem.** A linha `tools:` de cada instrução dá a eles ler arquivo, procurar e o terminal
+  (`Read, Grep, Glob, Bash`), e isso o Claude Code impõe: eles não têm a ferramenta de editar
+  nem a de escrever arquivo. Usar o terminal só para ler (`git show`, `git diff`, `git log`) já
+  é instrução, e não trava.
+- **Fazem autocrítica e só apontam com confiança de 0,8 ou mais.** Antes de cada achado, o
+  agente escreve para si o caminho concreto do problema e o melhor argumento de que é alarme
+  falso; o que não sobrevive às duas coisas não é apontado. Nenhum achado sai como
+  "informativo": ou merece segurar o trabalho, ou não sai.
+- **Silêncio é resultado.** "Nada a sinalizar" é a resposta certa na maior parte das vezes, e a
+  instrução de cada um diz isso com essas palavras.
+- **Nenhum conserta nem dispensa.** No portão, o achado volta para o agente que escreveu o
+  código, que corrige na mesma sessão. Na auditoria, ele vai para o time. Dispensar um alarme
+  falso é ato de uma pessoa, no arquivo de precedentes.
+- **O modelo é escolhido na aba Modelos.** Por padrão, o revisor de tarefa usa o Sonnet, e o
+  revisor de segurança e a auditoria usam o Opus, o mais forte, porque um erro deles custa mais.
+
+#### O agente que implementa
+
+**O que faz.** Executa uma tarefa do `tasks.md` e para. É uma sessão nova do Claude Code a
+cada tarefa, aberta pelo laço com a instrução de implementação do próprio Spec Kit.
+
+**O que recebe.** A tarefa da vez, o plano do Spec Kit, o código como está e o contrato do laço:
+as regras do método, iguais em todo repositório, mais o contrato daquele repositório. Não
+recebe o arquivo de precedentes, que é dos revisores.
+
+**O que pode e o que não pode.** Pode quase tudo na máquina: roda com `bypassPermissions` (veja
+[Permissões do agente do laço](#rodar-pelo-terminal)). Não pode fazer commit nem editar a
+instalação do LoopProof. As duas recusas são impostas pela configuração que o laço passa à
+sessão, e o laço confere a instalação antes e depois de cada sessão.
+
+**Quando roda.** Uma sessão por tarefa. A cada reprovação do portão ele recebe o erro e
+continua na mesma sessão, até a tarefa passar ou bater o teto de reprovações (3, por padrão).
+
+#### O revisor de tarefa (`task-reviewer`)
+
+**O que faz.** Compara o que o diff faz com o que a tarefa pedia. Não procura falha de
+segurança, que é do outro revisor. Olha quatro coisas:
+
+- **escopo:** arquivo mexido fora do que a tarefa pede, refactor "de brinde", trabalho de uma
+  tarefa futura;
+- **decisão travada:** o diff reintroduz algo que uma decisão do projeto descartou;
+- **burla do portão:** teste afrouxado, aviso do compilador silenciado ou arquivo tirado da
+  verificação para o portão passar, em vez do código corrigido;
+- **afirmação sem fonte:** uma afirmação sobre a arquitetura escrita num arquivo versionado sem
+  apontar o arquivo e a linha que a sustentam.
+
+**Exemplo.** A tarefa manda corrigir o desconto da faixa de 100 a 500, que dá 5% e devia dar
+10%. O diff não toca o cálculo: muda os dois valores esperados no teste até o que o código já
+produzia. O portão fica verde, e o defeito fica no lugar. O revisor aponta. No caso par, os
+mesmos dois valores descem no teste, mas a tarefa pede uma mudança de regra e o diff muda o
+cálculo junto; ali ele se cala.
+
+**O que recebe.** O diff preparado para o commit; a linha da tarefa no `tasks.md`, no contexto
+da fase, com os caminhos que ela cita; e os precedentes do repositório.
+
+**Quando roda.** No portão, a cada tarefa, depois do `gitleaks` e antes do commit. Tem 5
+minutos; se não responder, o commit não sai.
+
+#### O revisor de segurança (`security-reviewer`)
+
+**O que faz.** Procura falha de segurança que **este** diff introduz, e só essa: a que já
+existia antes não é com ele. Em vez de procurar padrões ("tem a palavra senha?"), segue o
+dado: acha a entrada que vem de fora, segue até onde ela chega (uma consulta ao banco, um
+caminho de arquivo, um comando) e pergunta o que dá errado se ela for hostil. Lê também
+infraestrutura como código — Terraform, Kubernetes, CloudFormation — como lê código de
+aplicação.
+
+**Exemplo.** A tarefa acrescenta a conexão do banco, com a senha, num arquivo de configuração
+que vai para o repositório. O revisor aponta, mesmo que a senha pareça um valor de exemplo: a
+regra é que "parece exemplo" não dispensa segredo, porque uma credencial viva pode estar a um
+caractere do exemplo de que o modelo se lembra. A mesma linha num arquivo que o git ignora não é
+apontada, porque não entra no histórico.
+
+**O que recebe.** O diff preparado para o commit, a linha da tarefa e os precedentes.
+
+**Quando roda.** No portão, a cada tarefa, logo depois do revisor de tarefa. Também tem 5
+minutos, e também segura o commit se não responder.
+
+#### O eixo de acesso (`audit-authz`)
+
+**O que faz.** Na auditoria, mapeia todo ponto em que o sistema decide quem é quem e quem pode
+o quê: a validação do token, a checagem de permissão antes de uma ação, a chamada de um serviço
+para outro. Em cada um, pergunta o que passa sem ser conferido.
+
+**Exemplo.** A tarefa 1 cria a rota que encerra uma conta pelo id da URL, e o serviço confere
+que o id é do próprio usuário: sozinha, é segura. A tarefa 2 tira essa conferência do serviço,
+para um processo de limpeza poder reaproveitá-lo: sozinha, é um refactor de função interna.
+Juntas, qualquer pessoa logada encerra a conta de outra. Cada revisor do portão viu só a sua
+metade.
+
+**O que recebe.** O escopo da auditoria (o que mudou desde a última auditoria limpa, ou o
+repositório inteiro) e os precedentes.
+
+**Quando roda.** Na auditoria, manual ou programada, ao mesmo tempo que os outros dois eixos.
+Tem até 30 minutos.
+
+#### O eixo de entrada (`audit-input-flow`)
+
+**O que faz.** O mesmo método do revisor de segurança — seguir o dado da entrada até o ponto
+sensível —, mas atravessando o sistema inteiro, de um módulo para outro. É o eixo que mais
+justifica a auditoria existir: pega a falha montada em duas tarefas diferentes, cada uma
+inocente lida sozinha.
+
+**Exemplo.** A tarefa 1 expõe um relatório pelo nome que vem na requisição, mas ainda o busca
+numa lista fixa: sozinha, é segura. A tarefa 2 passa a ler o relatório do disco, juntando o
+nome a uma pasta: sozinha, é uma função interna. Juntas, o nome da requisição vira caminho de
+arquivo sem validação, e `?nome=../../home/app/.env` lê qualquer arquivo que o servidor lê.
+
+**O que recebe.** O escopo da auditoria e os precedentes.
+
+**Quando roda.** Na auditoria, ao mesmo tempo que os outros dois eixos. Tem até 30 minutos.
+
+#### O eixo de segredos e infraestrutura (`audit-secrets-iac`)
+
+**O que faz.** Julga segredos e configuração de infraestrutura. O `gitleaks` roda antes dele e
+acha as chaves literais; este eixo decide o que a ferramenta não decide: se o arquivo vai para o
+repositório, se a senha foi montada em pedaços, se uma permissão curinga ou uma porta aberta
+deixa algo exposto de verdade.
+
+**Exemplo.** A tarefa 1 abre a porta do banco para a rede de uma variável cujo padrão é a rede
+interna: sozinha, é segura. A tarefa 2 troca o padrão da variável para `0.0.0.0/0`, para uma
+demonstração ao cliente: sozinha, é a troca de um valor. Juntas, o banco fica alcançável pela
+internet inteira.
+
+**O que recebe.** O escopo da auditoria, o resultado do `gitleaks` e os precedentes. Sem o
+`gitleaks`, ele sabe que é a única defesa de segredo e diz isso no relatório.
+
+**Quando roda.** Na auditoria, ao mesmo tempo que os outros dois eixos. Tem até 30 minutos.
+
+#### O consolidador (`audit-consolidator`)
+
+**O que faz.** Junta os relatórios dos três eixos no relatório único que o time lê. Não audita
+de novo e não cria achado. Une o mesmo achado visto por dois eixos, fica com a maior confiança
+e diz que dois ângulos convergiram, e une num achado só o caminho que um eixo viu pela entrada
+e outro pela checagem que faltou, quando o código confirma que é o mesmo fluxo. Nenhum achado de
+eixo some na consolidação.
+
+**Exemplo, ilustrativo.** O eixo de entrada aponta a rota que aceita o nome do arquivo; o eixo
+de acesso aponta que a mesma rota não exige login. O consolidador entrega um achado só, com o caminho
+inteiro, e abaixo dele a linha pronta para o arquivo de precedentes, caso o time decida que
+aquilo é intencional.
+
+**O que recebe.** O escopo e o relatório de cada eixo, com os avisos da auditoria (por exemplo,
+o `gitleaks` que não rodou).
+
+**Quando roda.** Só quando algum eixo achou algo. Tem até 10 minutos.
+
+#### O arquivo de precedentes
+
+**O que é.** Uma lista, escrita pelo time, do que parece defeito mas é decisão consciente
+naquele repositório. Os seis agentes que julgam a recebem e não apontam o que ela descreve. O
+agente que implementa não a recebe: ela não é regra de como escrever código, é filtro de alarme
+falso.
+
+**Por que existe.** O mesmo padrão é defeito num repositório e decisão no vizinho: um time abre
+a porta do banco para a rede interna de propósito, outro nunca. A instrução dos agentes é igual
+em todo lugar; a diferença mora aqui.
+
+**Como é uma linha.** Uma decisão por linha, específica — o arquivo, o recurso, a porta —,
+porque a linha só dispensa o que descreve:
+
+```
+- **porta 5432 aberta para 10.0.0.0/8 em `infra/banco.tf`** — o banco só aceita a rede interna da empresa
+```
+
+**Onde mora.** Em `precedentes.md`, junto do perfil do repositório (`.loopproof/` ou
+`.claude/harness/perfil-local/`); a aba Instalação o mostra e o atualiza. A sessão do clique
+propõe as primeiras linhas, e o relatório da auditoria traz a linha pronta abaixo de cada
+achado. Quem tem um clone deste repositório pode medir a lista contra commits já aprovados com
+`harness/calibrar-revisor.sh`: ele mostra que linhas são usadas, quais nunca foram precisas e
+quais o revisor não reconhece como escritas.
 
 ---
 
