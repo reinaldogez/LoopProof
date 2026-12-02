@@ -32,7 +32,7 @@ no histórico do projeto nada que não tenha provado que funciona.**
 - [A janela, aba por aba](#a-janela-aba-por-aba)
 - [Desbloquear uma tarefa](#desbloquear-uma-tarefa)
 - [O perfil: o que varia por repositório](#2-o-perfil--o-que-varia-por-repositório)
-- [Formato da fila](#3-formato-da-fila)
+- [A fila: o `tasks.md` do Spec Kit](#3-a-fila-o-tasksmd-do-spec-kit)
 
 **Para quem mantém o LoopProof:**
 
@@ -154,9 +154,6 @@ as provas desta versão rodaram no Windows.
 ---
 
 ## Em detalhe
-
-> **Em revisão para a v2.** As seções 2 e 3 abaixo ainda misturam a v1 e a v2: a 2 cita
-> campos de perfil da v1, e a 3 ainda descreve a fila própria da v1, que a v2 não lê.
 
 Harness para rodar uma fila de tarefas através de um agente, sem humano no turno. Cada
 iteração é um processo novo que lê a fila do disco, executa **uma** tarefa e encerra; um
@@ -477,7 +474,7 @@ seguintes, abre em segundos. Nada é instalado no sistema: tudo fica no cache do
    propõe um perfil melhor; ela leva uns 3 minutos e gasta limite de uso do plano. Se vier
    limpa, a instalação é refeita com ela; sem `claude`, no limite de uso ou se você clicar em
    "Parar a proposta e ficar com o modelo", fica o perfil escrito a partir da árvore.
-3. **Leia o ⓘ ao lado do botão: ele diz do que você abre mão em troca do clique.** O perfil
+3. **Leia o ⓘ ao lado: ele diz do que você abre mão em troca do clique.** O perfil
    fica só nesta máquina, em `.claude/harness/perfil-local/`, fora do git, e o time não o revisa
    no pull request. Você o revisa depois de instalado, e não antes, pela aba Instalação. Se o
    repositório já tem perfil, o clique só instala com ele.
@@ -698,76 +695,175 @@ na entrada da tarefa, apague as linhas `"estado"` e `"bloqueio"` e ponha `"tenta
 
 ## 2. O perfil — o que varia por repositório
 
-O critério de aceite da portabilidade é **instalar num repositório novo sem editar nenhum
-`.sh`**. Tudo que varia está declarado em `perfil.sh`:
+O perfil são três arquivos, e é tudo o que muda de um repositório para outro:
 
-| Variável | O quê |
-|---|---|
-| `PERFIL_NOME` | nome do perfil, usado nas mensagens do portão |
-| `PERFIL_ALVO` | a solution que `{alvo}` substitui nas etapas do portão; vazio quando não há |
-| `PERFIL_FILA` | caminho da fila de tarefas, relativo à raiz |
-| `PERFIL_FATOS` | arquivo de fatos verificados do repositório, oferecido ao agente |
-| `PERFIL_PORTAO` | etapas do portão, na ordem, com `{alvo}` substituído pela solution |
-| `PERFIL_SUITES` / `PERFIL_SUITES_MODO` | suítes declaradas e como selecioná-las (`todas`, `referencia`, `nenhuma`) |
-| `PERFIL_ENV` | variáveis exportadas para o portão (por exemplo, desligar um gancho de pré-commit concorrente) |
-| `PERFIL_NAO_VAZAMENTO` | liga ou desliga as varreduras de não-vazamento (padrão: desligada) |
-| `PERFIL_GITLEAKS` | exige ou dispensa a varredura determinística de segredo (padrão: **exige**) |
-| `PERFIL_REVISORES` | quais revisores rodam no turno. **Omitir dá os dois** (`task-reviewer` e `security-reviewer`); declarar restringe |
-| `PERFIL_PRECEDENTES` | arquivo de precedentes do revisor |
-| `PERFIL_TENTATIVAS_TETO` / `PERFIL_REENTRADA_TETO` | quando bloquear a tarefa e quando desistir de reverificar |
-| `PERFIL_MODELO_LACO` / `PERFIL_MODELO_REVISOR_SEGURANCA` / `PERFIL_MODELO_REVISOR_TAREFA` / `PERFIL_MODELO_AUDITORIA` | o modelo do agente que executa a tarefa, o de cada revisor e o dos agentes da auditoria, passados na linha de comando de cada sessão: editar vale na próxima iteração, sem reinstalar (o instalador também escreve o `model:` das definições, para quem as chama à mão). Padrão: Opus, Opus, Sonnet e Opus |
-| `PERFIL_AUDITORIA` / `PERFIL_AUDITORIA_A_CADA` / `PERFIL_AUDITORIA_ESCOPO` / `PERFIL_AUDITORIA_ACHADO` | a auditoria de segurança do que várias tarefas compuseram (três agentes, um por eixo, e um consolidador). Quando: `sob-demanda` (o padrão: só pelo botão da janela), `checkpoint` (ao fim de cada fase que o Spec Kit fecha com `**Checkpoint**:`), `fim-da-feature` ou `a-cada` com o número de tarefas. O que lê: `acumulado` (o padrão: o que mudou desde a última auditoria limpa e o código que isso alcança) ou `repositorio`. Achado: `para` (o padrão) ou `segue`, com o relatório em `.claude/harness/auditoria/`. Opção desconhecida, ou `a-cada` sem número, torna o perfil inválido |
-| `PERFIL_SO_LACO` | `1` roda só o laço, sem o harness: o portão inteiro sai (build, estilo, testes, vermelho esperado, procedência, segredo, revisores, conferência do `[X]`), a sessão continua sem poder commitar, e o laço commita a tarefa que ganhou o `[X]` com o rodapé `Portao: desligado`; sessão sem o `[X]` conta tentativa. O laço anuncia o modo a cada rodada e grava `portao: desligado` em cada sessão. Padrão: `0` |
-| `PERFIL_SO_LACO_COMMIT` | quem commita no modo só o laço: `laco` (o padrão) ou `extensao-git`, para o time que já usa o auto-commit da extensão git do Spec Kit. No segundo, o laço deixa de exigir o auto-commit desligado, libera o script dela à sessão e confere que cada sessão deixou um commit só, com o `[X]` da tarefa; nenhum conta tentativa, mais de um é guardado como commit por fora e a rodada para |
-| `PERFIL_COMMIT_FORMATO` / `PERFIL_COMMIT_MODELO` / `PERFIL_COMMIT_ID` / `PERFIL_COMMIT_TIPOS` / `PERFIL_COMMIT_RODAPES` | a mensagem do commit da tarefa: `titulo` (a descrição, o padrão), `conventional` (`tipo: descrição`, com o tipo pela primeira regra `chave=tipo` contida na seção ou na fase; padrão `Tests=test`, `Setup=chore`, `*=feat`) ou `modelo` (texto livre com `{id}`, `{titulo}`, `{feature}`, `{historia}`, `{fase}`); `PERFIL_COMMIT_ID=1` põe o id da tarefa no título; os rodapés `tarefa` e `sessao` entram como trailer (`Tarefa: T002`, `Sessao: <id>`). Formato ou rodapé desconhecido torna o perfil inválido. Antes da rodada, o laço passa a mensagem da primeira tarefa aberta pelo gancho `commit-msg` do repositório (onde o `core.hooksPath` apontar), e não começa se ele recusar |
-| `PERFIL_COMMIT_AUTOR_NOME` / `PERFIL_COMMIT_AUTOR_EMAIL` / `PERFIL_COMMIT_ASSINATURA` | quem assina o commit da tarefa: vazio herda o `git config` de quem roda; declarados (os dois juntos), separam no histórico o que o laço commitou, como autor e como quem commita. Assinatura `herda` (o padrão), `nunca` ou `exigir`; com assinatura, o laço confere antes da rodada que ela funciona sem pedir senha, e não começa se não funcionar |
-| `PERFIL_COMMIT_BRANCH` / `PERFIL_BRANCHES_PROTEGIDAS` / `PERFIL_PUSH` / `PERFIL_PUSH_REMOTO` | em que branch o laço commita: `atual` (o padrão), `feature` (`laco/<feature>`, retomada nas rodadas seguintes) ou `rodada` (`laco/<feature>/<carimbo>`); em branch protegida (padrões de nome, como `main` ou `release/*`; vazio por omissão) a rodada não começa. O push é `nunca` (o padrão) ou `fim-da-rodada`, para o remoto declarado (`origin`), qualquer que seja o fim da rodada, e nunca para branch protegida |
-| `PERFIL_COMMIT_MAX_ARQUIVOS` / `PERFIL_COMMIT_MAX_LINHAS` | tamanho máximo do commit de uma tarefa, em arquivos e em linhas acrescentadas mais removidas; acima disso o portão retém e conta tentativa, com a lista do que entrou. `0` é sem teto, o padrão |
+- **`perfil.sh`:** variáveis `PERFIL_*` em bash, descritas abaixo;
+- **`contrato.md`:** as regras daquele repositório para o agente que implementa, somadas às
+  regras do método, que são iguais em todo lugar;
+- **`precedentes.md`:** o que os revisores e a auditoria não devem apontar naquele repositório
+  (veja [o arquivo de precedentes](#o-arquivo-de-precedentes)).
 
-Se um `.sh` precisar de edição para instalar em algum repositório, o que forçou a edição ainda
-é perfil disfarçado de método, e vira item de trabalho.
+Eles moram em `.loopproof/`, versionados para o time revisar, ou em
+`.claude/harness/perfil-local/`, só nesta máquina. A instalação os copia para
+`.claude/harness/`, e é a cópia instalada que o laço lê. A janela grava as escolhas dela num
+bloco próprio no fim do `perfil.sh` instalado, que a reinstalação conserva: o que se muda na
+janela vale nesta máquina, mesmo com o perfil versionado. Para o time inteiro, a mudança vai no
+`.loopproof/perfil.sh`, por commit.
 
-As duas varreduras têm padrões **opostos**, e a diferença é o que cada omissão custa.
-Não-vazamento é regra de alguns repositórios — ligá-la por omissão reprovaria todo commit
-justamente do repositório que versiona o próprio método. Segredo no índice é dano em qualquer
-repositório, então quem omite ganha o check; dispensá-lo é ato explícito, com a razão escrita
-ao lado.
+Variável omitida fica com o padrão, e todo padrão é conservador: o que não foi declarado ou não
+tem efeito, ou falha alto. Nenhum padrão faz o portão passar por omissão.
 
-`PERFIL_GITLEAKS` depende de um binário que o instalador **não** instala: `gitleaks` é
-dependência de ambiente, exigida e documentada, nunca empacotada. No portão a ausência é
-**fail-closed** — sem o binário nenhum turno fecha com commit, porque quem segue é um laço que
-commita sozinho e não há humano lendo aviso. A mesma ausência numa auditoria sob demanda apenas
-avisa: lá existe quem leia.
+O perfil não tem caminho de fila: a feature e o `tasks.md` vêm de onde o Spec Kit diz (veja a
+[seção 3](#3-a-fila-o-tasksmd-do-spec-kit)).
 
-`PERFIL_REVISORES` erra para o mesmo lado, e por motivo próprio: **revisar de menos por omissão
-é a direção errada de errar**, então quem quiser menos declara menos e a decisão fica escrita.
-Nome que não corresponda a uma definição instalada é recusado pelo instalador, e o portão, se o
-perfil for editado depois, segura o commit dizendo o nome que não achou: nenhum commit sai sem o
-veredito de todos os revisores do perfil.
+**O portão**
+
+| Variável | O quê | Padrão |
+|---|---|---|
+| `PERFIL_NOME` | nome do perfil, nas mensagens do portão | vazio |
+| `PERFIL_ALVO` | a solution ou o projeto .NET que `{alvo}` substitui nas etapas | descoberto na árvore |
+| `PERFIL_PORTAO` | as etapas antes dos testes, na ordem, com `{alvo}` | `dotnet build {alvo}` e `dotnet format style {alvo} --verify-no-changes` |
+| `PERFIL_ENV` | variáveis que os comandos do portão recebem | nenhuma |
+| `PERFIL_SUITES` | os projetos de teste, relativos à raiz | nenhum |
+| `PERFIL_SUITES_MODO` | `todas`; `referencia`, só as suítes que alcançam o projeto mudado (e todas, se nenhuma alcança); ou `nenhuma`, que declara que o repositório ainda não tem teste. Sem suíte declarada e sem `nenhuma`, o portão retém o turno | `todas` |
+| `PERFIL_GITLEAKS` | `1` exige a varredura de segredo; `0` a dispensa | `1` |
+| `PERFIL_REVISORES` | os revisores do portão; declarar restringe | os dois |
+| `PERFIL_PRECEDENTES` | o arquivo de precedentes, relativo a `.claude/harness/` | nenhum |
+| `PERFIL_TENTATIVAS_TETO` | reprovações até a tarefa bloquear (aba Rodar) | `3` |
+| `PERFIL_REENTRADA_TETO` | quantas vezes o portão reverifica dentro de um mesmo turno antes de liberar sem commit | `6` |
+| `PERFIL_IGNORAVEL` | saída de compilação que nunca entra no commit nem suja a árvore | `bin`, `obj`, `publish`, `*.zip` |
+| `PERFIL_NAO_VAZAMENTO` / `PERFIL_NOMES_PLANEJAMENTO` | recusa no pré-commit o arquivo de planejamento; para repositórios que não versionam o planejamento | desligada |
+
+**A fila**
+
+| Variável | O quê | Padrão |
+|---|---|---|
+| `PERFIL_MANUAL` | tarefas que o laço nunca executa, com a feature na frente (`001-pagamentos/T007`), porque os ids do Spec Kit recomeçam em cada feature. As sugestões aceitas na aba Rodar vêm parar aqui | nenhuma |
+
+**Os modelos** (aba Modelos)
+
+| Variável | O quê | Padrão |
+|---|---|---|
+| `PERFIL_MODELO_LACO` | o modelo do agente que implementa | Opus |
+| `PERFIL_MODELO_REVISOR_TAREFA` | o do revisor de tarefa | Sonnet |
+| `PERFIL_MODELO_REVISOR_SEGURANCA` | o do revisor de segurança | Opus |
+| `PERFIL_MODELO_AUDITORIA` | o dos três eixos e do consolidador | Opus |
+
+Os modelos vão na linha de comando de cada sessão: mudar vale na próxima iteração, sem
+reinstalar.
+
+**A auditoria** (aba Auditoria)
+
+| Variável | O quê | Padrão |
+|---|---|---|
+| `PERFIL_AUDITORIA` | quando o laço audita: `sob-demanda` (só a manual), `checkpoint` (ao fim de cada fase que o Spec Kit fecha com `**Checkpoint**:`), `fim-da-feature` ou `a-cada` | `sob-demanda` |
+| `PERFIL_AUDITORIA_A_CADA` | com `a-cada`, de quantas em quantas tarefas | `0` |
+| `PERFIL_AUDITORIA_ESCOPO` | `acumulado` (o que mudou desde a última auditoria limpa e o código que isso alcança) ou `repositorio` | `acumulado` |
+| `PERFIL_AUDITORIA_ACHADO` | `para` a rodada, ou `segue` e deixa o relatório em `.claude/harness/auditoria/` | `para` |
+
+**O commit** (aba Regras de commit)
+
+| Variável | O quê | Padrão |
+|---|---|---|
+| `PERFIL_COMMIT_FORMATO` | `titulo` (a descrição da tarefa), `conventional` (`tipo: descrição`) ou `modelo` | `titulo` |
+| `PERFIL_COMMIT_MODELO` | com `modelo`, o texto, com `{id}`, `{titulo}`, `{feature}`, `{historia}` e `{fase}` | `{titulo}` |
+| `PERFIL_COMMIT_ID` | `1` põe o id da tarefa no título | `0` |
+| `PERFIL_COMMIT_TIPOS` | com `conventional`, o tipo pela seção ou fase, em `chave=tipo`, na ordem | `Tests=test`, `Setup=chore`, `*=feat` |
+| `PERFIL_COMMIT_RODAPES` | `tarefa` (`Tarefa: T002`) e `sessao` (`Sessao: <id>`) | nenhum |
+| `PERFIL_COMMIT_AUTOR_NOME` / `PERFIL_COMMIT_AUTOR_EMAIL` | os dois juntos separam no histórico o que o laço commitou | o `git config` de quem roda |
+| `PERFIL_COMMIT_ASSINATURA` | `herda` (o `git config` decide), `nunca` ou `exigir`. Com assinatura, o laço confere antes da rodada que ela funciona sem pedir senha | `herda` |
+| `PERFIL_COMMIT_BRANCH` | `atual`, `feature` (`laco/<feature>`) ou `rodada` (`laco/<feature>/<data e hora>`) | `atual` |
+| `PERFIL_BRANCHES_PROTEGIDAS` | padrões de nome (`main`, `release/*`) em que a rodada não começa | nenhuma |
+| `PERFIL_PUSH` / `PERFIL_PUSH_REMOTO` | `nunca` ou `fim-da-rodada`, para o remoto declarado; nunca para branch protegida | `nunca`, `origin` |
+| `PERFIL_COMMIT_MAX_ARQUIVOS` / `PERFIL_COMMIT_MAX_LINHAS` | tamanho máximo do commit de uma tarefa; acima, o portão retém e conta tentativa. `0` é sem teto | `0` |
+
+Formato ou rodapé desconhecido torna o perfil inválido. Antes da rodada, o laço passa a
+mensagem da primeira tarefa aberta pelo gancho `commit-msg` do repositório, onde o
+`core.hooksPath` apontar, e não começa se ele recusar.
+
+**Só o laço** (aba Rodar)
+
+| Variável | O quê | Padrão |
+|---|---|---|
+| `PERFIL_SO_LACO` | `1` tira o portão inteiro (build, estilo, testes, procedência, segredo, revisores e a conferência do `[X]`); o laço commita a tarefa que ganhou o `[X]`, com o rodapé `Portao: desligado`, e a sessão continua sem poder commitar | `0` |
+| `PERFIL_SO_LACO_COMMIT` | quem commita nesse modo: `laco`, ou `extensao-git`, para o time que já usa o commit automático da extensão `git` do Spec Kit; aí o laço confere que cada sessão deixou um commit só, com o `[X]` da tarefa | `laco` |
+
+**A instalação**
+
+| Variável | O quê | Padrão |
+|---|---|---|
+| `PERFIL_EXCLUIR` | linhas a mais no `.git/info/exclude`, além dos arquivos que o instalador grava | nenhuma |
+
+**Por que os padrões são estes.** As duas varreduras têm padrões opostos, e a diferença é o que
+cada omissão custa. Arquivo de planejamento no commit é regra de alguns repositórios: ligada por
+omissão, ela reprovaria todo commit de quem versiona o planejamento, e todo consumidor do Spec
+Kit versiona. Segredo no commit é dano em qualquer repositório, então quem omite ganha a
+varredura, e dispensá-la é ato explícito, com a razão escrita ao lado.
+
+O `gitleaks` é dependência de ambiente, e não parte da instalação; a janela só o baixa, numa
+versão fixa e conferida, para dentro de `.claude/harness/bin/`. No portão, faltar o `gitleaks`
+retém o turno: quem segue é um laço que commita sozinho, e um aviso que ninguém lê é o mesmo que
+não verificar. Na auditoria manual, a mesma falta só avisa, porque ali há quem leia.
+
+`PERFIL_REVISORES` erra para o mesmo lado, por motivo próprio: revisar de menos por omissão é a
+direção errada de errar, então quem quiser menos declara menos, e a decisão fica escrita. Nome
+que não corresponda a um agente instalado é recusado pelo instalador; se o perfil for editado
+depois, o portão segura o commit dizendo o nome que não achou.
+
+**O critério de aceite da portabilidade** é instalar num repositório novo sem editar nenhum
+`.sh`: só o perfil e os dois contratos. Se algum `.sh` precisar de edição, o que forçou a edição
+ainda é perfil disfarçado de método, e vira item de trabalho.
 
 ---
 
-## 3. Formato da fila
+## 3. A fila: o `tasks.md` do Spec Kit
 
-O parser exige cabeçalho de nível dois com travessão e os campos logo abaixo:
+A v2 não tem fila própria. O laço lê o `tasks.md` da feature que o Spec Kit aponta — a variável
+`SPECIFY_FEATURE_DIRECTORY`, e na falta dela o `.specify/feature.json` —, como o `/speckit.tasks`
+o escreveu. A janela passa a feature escolhida pela mesma variável, sem escrever nada no
+repositório.
+
+O arquivo é lido exatamente no formato do template do Spec Kit, sem nada a mais:
 
 ```markdown
-## T01 — Título que vira a mensagem do commit
+## Phase 3: User Story 1 - Pagar com cartão (Priority: P1)
 
-Fila: loop
-Estado: pendente
-Tentativas: 0
-Depende de: —
+### Tests for User Story 1
 
-Texto livre da tarefa.
+- [ ] T010 [P] [US1] Teste do contrato de pagamento em tests/contract/test_pagamento.py
 
-**Pronto quando:** asserção verificável — executada por você, não pelo portão.
+### Implementation for User Story 1
 
-**NÃO ESTÁ NO ESCOPO:** o que o diff não pode tocar. O revisor cobra isto.
+- [ ] T012 [US1] Serviço de pagamento em src/services/pagamento.py (depends on T010)
+
+**Checkpoint**: a história 1 funciona sozinha
 ```
 
-`Fila: manual` nunca é executada nem alterada pelo laço. Uma fila em formato diferente não é
-lida — nasce ao lado da antiga, não como edição dela.
+**O que o laço tira de cada parte:**
+
+- **a ordem do arquivo:** a próxima tarefa é a primeira aberta;
+- **`[P]`, `[US1]` e `(depends on ...)`:** quando uma tarefa bloqueia, o laço só passa à frente
+  para outra paralela, de outra história, que não depende da bloqueada nem cita um caminho que
+  ela cita. Fase sem história, como Setup e Foundational, segura tudo o que vem depois;
+- **os caminhos citados na linha:** são o escopo da tarefa para o revisor de tarefa. Tarefa sem
+  caminho citado é julgada pela descrição;
+- **a fase e o `**Checkpoint**:`:** são o "fim de N fases" de "Rodar até" e o ponto da auditoria
+  programada por checkpoint;
+- **o subtítulo `Tests for User Story N`:** marca a tarefa de teste. Nela, o portão aceita o
+  teste vermelho que a própria tarefa escreveu, porque o Spec Kit pede o teste antes da
+  implementação; qualquer outro vermelho reprova;
+- **a seção ou a fase:** dão o tipo do commit no formato `conventional`.
+
+**O que o laço escreve no `tasks.md`:** nada além do `[X]` da tarefa, que o próprio implement
+marca ao concluí-la. O portão confere que a tarefa da vez ganhou o `[X]` e nenhuma outra. O que
+é do laço — tarefa em andamento, tentativas, motivo de bloqueio, sessões — mora fora da fila, em
+`.claude/harness/estado/<feature>.json`.
+
+**Tarefa manual** não existe no template do Spec Kit. Ela mora no perfil, em `PERFIL_MANUAL`, e
+a sessão do clique sugere as que deduz, para você aceitar ou recusar na aba Rodar.
+
+**Um `tasks.md` reescrito fora do template é recusado**, e não adivinhado: o laço commita
+sozinho, e tomar a linha errada como tarefa é pior que parar.
 
 ---
 
