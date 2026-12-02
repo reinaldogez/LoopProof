@@ -55,7 +55,7 @@ parte do projeto.
 ```mermaid
 flowchart LR
     A["Lista de tarefas<br/>do Spec Kit"] --> B["Próxima tarefa"]
-    B --> C["Sessão nova do agente,<br/>só para esta tarefa"]
+    B --> C["Sessão nova do Claude Code:<br/>/speckit-implement só desta tarefa"]
     C --> D{"O portão<br/>confere"}
     D -- "tudo passou" --> E["Commit"]
     D -- "algo falhou" --> C
@@ -65,11 +65,12 @@ flowchart LR
 
 1. **O time planeja como já planeja**, com o Spec Kit: especificação, plano técnico e a lista
    de tarefas.
-2. **O LoopProof pega a próxima tarefa e abre uma sessão nova do agente só para ela.** Uma
-   tarefa por vez, cada uma com o contexto limpo: o agente lê o plano do Spec Kit e o código
-   como estão agora, e a conversa da tarefa anterior — as tentativas, os erros, as hipóteses
-   descartadas — não ocupa a memória de trabalho do modelo nem puxa a decisão seguinte para o
-   mesmo engano.
+2. **O LoopProof pega a próxima tarefa e manda o próprio Spec Kit implementá-la.** Ele abre
+   uma sessão nova do Claude Code que chama o `/speckit-implement`, o mesmo comando que o time
+   usaria à mão, restrito a essa tarefa só. Cada tarefa começa com o contexto limpo: o
+   implement lê o plano e o código como estão agora, e a conversa da tarefa anterior — as
+   tentativas, os erros, as hipóteses descartadas — não ocupa a memória de trabalho do modelo
+   nem puxa a decisão seguinte para o mesmo engano.
 3. **Quando o agente diz que terminou, um portão automático confere o trabalho:** compila,
    confere o estilo do código, roda os testes, procura senha ou chave esquecida, mede o tamanho
    da mudança e pede a dois revisores — outros agentes de IA, com outra função — que leiam o
@@ -100,7 +101,7 @@ nenhuma verificação.
 ```mermaid
 flowchart LR
     A["Lista de tarefas<br/>do Spec Kit"] --> B["Próxima tarefa"]
-    B --> C["Sessão nova do agente,<br/>só para esta tarefa"]
+    B --> C["Sessão nova do Claude Code:<br/>/speckit-implement só desta tarefa"]
     C --> D{"O agente marcou<br/>a tarefa como feita?"}
     D -- "sim" --> E["Commit sem conferência,<br/>marcado como sem portão"]
     D -- "não" --> C
@@ -236,11 +237,12 @@ precedentes, e só ele deixa de voltar.
 
 ### Os agentes, um por um
 
-Um agente, aqui, é uma sessão do Claude Code com uma instrução própria e um papel só. O
-LoopProof usa sete. Um escreve o código; os outros seis só leem e julgam: dois revisores no
-portão, a cada tarefa, e quatro na auditoria de segurança. A instrução de cada um é um arquivo
-em [harness/agents/](harness/agents/), igual em todo repositório. O que muda de um repositório
-para outro chega a eles pelo [arquivo de precedentes](#o-arquivo-de-precedentes).
+Um agente, aqui, é uma sessão do Claude Code com uma instrução própria e um papel só. Sete
+trabalham no laço. Um escreve o código, e esse não é do LoopProof: é o `/speckit-implement` do
+próprio Spec Kit. Os outros seis são do LoopProof e só leem e julgam: dois revisores no portão,
+a cada tarefa, e quatro na auditoria de segurança. A instrução de cada um desses seis é um
+arquivo em [harness/agents/](harness/agents/), igual em todo repositório. O que muda de um
+repositório para outro chega a eles pelo [arquivo de precedentes](#o-arquivo-de-precedentes).
 
 **O que vale para os seis que julgam:**
 
@@ -262,12 +264,24 @@ para outro chega a eles pelo [arquivo de precedentes](#o-arquivo-de-precedentes)
 
 #### O agente que implementa
 
-**O que faz.** Executa uma tarefa do `tasks.md` e para. É uma sessão nova do Claude Code a
-cada tarefa, aberta pelo laço com a instrução de implementação do próprio Spec Kit.
+**O que faz.** Não é um agente do LoopProof: é o `/speckit-implement` do próprio Spec Kit, o
+mesmo comando que o time rodaria à mão. O laço escolhe a tarefa e abre uma sessão nova do
+Claude Code com o pedido:
 
-**O que recebe.** A tarefa da vez, o plano do Spec Kit, o código como está e o contrato do laço:
-as regras do método, iguais em todo repositório, mais o contrato daquele repositório. Não
-recebe o arquivo de precedentes, que é dos revisores.
+```
+/speckit-implement Execute somente a tarefa T003. Não execute nenhuma outra tarefa.
+```
+
+Sozinho, o implement faria a feature inteira numa sessão só; o pedido o restringe a uma tarefa,
+e o portão recusa o turno se ele marcar outra como feita. Ler o `tasks.md`, o plano e a
+especificação continua sendo trabalho da instrução do Spec Kit, que o LoopProof não reescreve
+nem substitui. No Spec Kit mais antigo, o comando se chama `/speckit.implement`; o laço descobre
+qual o repositório instalou.
+
+**O que o LoopProof acrescenta à sessão.** O contrato do laço, somado à instrução de sistema: as
+regras do método, iguais em todo repositório, mais o contrato daquele repositório. E a
+configuração da sessão, com os ganchos do portão e as recusas abaixo. A sessão não recebe o
+arquivo de precedentes, que é dos revisores.
 
 **O que pode e o que não pode.** Pode quase tudo na máquina: roda com `bypassPermissions` (veja
 [Permissões do agente do laço](#rodar-pelo-terminal)). Não pode fazer commit nem editar a
