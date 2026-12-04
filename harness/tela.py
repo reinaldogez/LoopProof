@@ -80,11 +80,15 @@ def main(argv: list[str]) -> int:
 
     from operacao.janela import Janela, JanelaDeInstalacao
 
-    # Sem um id proprio o Windows agrupa a janela sob o Python e mostra o icone dele.
-    if sys.platform == "win32":
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("loopproof.tela")
-    aplicacao = QApplication(sys.argv[:1])
     icone = AQUI / "operacao" / "icone.svg"
+    # Sem um id proprio o Windows agrupa a janela sob o Python e mostra o icone dele. O id so
+    # entra com o icone: o Windows guarda o icone da primeira janela de cada id e nao o troca
+    # depois, entao uma abertura sem icone deixaria o id com o generico para sempre.
+    if sys.platform == "win32" and icone.is_file():
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "loopproof.janela"
+        )
+    aplicacao = QApplication(sys.argv[:1])
     if icone.is_file():
         aplicacao.setWindowIcon(QIcon(str(icone)))
     janela: QMainWindow = (

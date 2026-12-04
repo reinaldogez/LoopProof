@@ -329,6 +329,7 @@ def test_a_tela_de_operacao_vai_junto_e_fica_fora_do_git(repo: Path) -> None:
     harness = repo / ".claude" / "harness"
     assert (harness / "tela.py").is_file()
     assert (harness / "operacao" / "janela.py").is_file()
+    assert (harness / "operacao" / "icone.svg").is_file()
     assert _git(repo, "status", "--porcelain") == ""
 
 

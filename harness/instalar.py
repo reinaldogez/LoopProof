@@ -309,6 +309,9 @@ class Instalacao:
         _copia(AQUI / "tela.py", self.alvo / "tela.py")
         for modulo in sorted((AQUI / "operacao").glob("*.py")):
             _copia(modulo, self.alvo / "operacao" / modulo.name)
+        icone = AQUI / "operacao" / "icone.svg"
+        if icone.is_file():
+            _copia(icone, self.alvo / "operacao" / icone.name)
         _copia(
             AQUI / "ralph-como-achar-a-conversa.md",
             self.alvo / "ralph-como-achar-a-conversa.md",
