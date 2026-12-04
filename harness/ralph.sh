@@ -444,6 +444,8 @@ roda_sessao() {
     abertura=(--resume "$sid")
     pedido="O limite de uso reabriu. Continue a tarefa $tarefa de onde parou e encerre quando ela estiver feita. Não execute nenhuma outra tarefa. (ralph $stamp · iteração $i · retomada)"
   fi
+  # O pedido vai pelo argumento. Quem abre o laço por um processo com a entrada num cano aberto,
+  # como a janela, faria o `claude -p` esperar três segundos por ela e avisar no relato.
   claude -p "$pedido" \
       "${abertura[@]}" \
       --settings "$configuracao_da_sessao" \
@@ -452,6 +454,7 @@ roda_sessao() {
       --model "$PERFIL_MODELO_LACO" \
       --output-format stream-json --verbose --include-partial-messages \
       --debug-file "$log.log" \
+      </dev/null \
     | tee -a "$log.jsonl" "$parte" \
     | render
   st="${PIPESTATUS[0]}"
