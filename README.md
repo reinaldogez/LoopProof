@@ -460,7 +460,7 @@ instala nada na máquina por conta própria.
 Num terminal, de qualquer pasta (no Windows, um PowerShell serve):
 
 ```
-uvx --from git+https://github.com/reinaldogez/LoopProof@v2 loopproof
+uvx --from git+https://github.com/reinaldogez/LoopProof@v2.0.0 loopproof
 ```
 
 Da primeira vez o `uv` baixa o LoopProof e o PySide6 (uns 200 MB) e leva alguns minutos; das
@@ -512,8 +512,8 @@ descreve cada campo do perfil.
 Sem janela, os mesmos dois passos pela linha de comando:
 
 ```bash
-uvx --from git+https://github.com/reinaldogez/LoopProof@v2 loopproof propor /caminho/do/repo /caminho/do/repo/.loopproof
-uvx --from git+https://github.com/reinaldogez/LoopProof@v2 loopproof instalar --do-repositorio /caminho/do/repo
+uvx --from git+https://github.com/reinaldogez/LoopProof@v2.0.0 loopproof propor /caminho/do/repo /caminho/do/repo/.loopproof
+uvx --from git+https://github.com/reinaldogez/LoopProof@v2.0.0 loopproof instalar --do-repositorio /caminho/do/repo
 ```
 
 O `propor` abre a sessão do `claude`; com `--sem-agente`, ele só escreve os modelos com o que a
