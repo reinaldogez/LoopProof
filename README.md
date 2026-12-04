@@ -619,6 +619,14 @@ encerra dizendo quando reabre, e `--retomar` continua dali depois. Estouro sem h
 reabertura no evento encerra sem adivinhar. As esperas, inclusive a do `--iniciar-em`, são do
 próprio processo: a máquina precisa ficar ligada e sem suspender até lá.
 
+**O que está provado e o que não está.** O laço decide pelo evento de limite que toda sessão do
+Claude Code emite, e não pelo texto de alguma mensagem. O estado normal desse evento aparece em
+toda rodada real. O estado de limite estourado nunca foi visto numa rodada de verdade: os
+cenários do fixture o imitam pela documentação, e ninguém estoura o limite de propósito para
+testar, porque isso gastaria horas do plano. Da primeira vez que acontecer em uso normal, o log
+da sessão em `.claude/harness/logs/` guarda o evento como veio, e é ele que confirma o formato.
+Até lá, um estado que o laço não reconheça não pausa nada: a sessão termina como qualquer outra.
+
 O mesmo vale para o revisor que o portão não conseguiu rodar pelo limite: o commit fica
 esperando, sem tentativa contada, e o laço retoma a sessão depois da reabertura para o portão
 revisar de novo. Revisor sem veredito por qualquer outro motivo — rede, teto de tempo, binário
